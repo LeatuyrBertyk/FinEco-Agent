@@ -44,6 +44,9 @@ skills/learned/*
 !skills/learned/.gitkeep
 skills/system/
 
+# Reference course materials (local only)
+demo-course/
+
 # OS & IDE files
 .DS_Store
 Thumbs.db

@@ -404,6 +404,7 @@ class ToolRegistry:
     ) -> None:
         self._tools: dict[str, ToolSpec] = {}
         self._pinned_hashes: dict[str, str] = {}
+        self._idempotency_ledger: dict[str, dict[str, Any]] = {}
         self.db = db
         self.project_id = project_id
         self.run_id = run_id
@@ -599,6 +600,24 @@ class ToolRegistry:
                 self._emit_tool_trace(tool_name, clean_args, res, started)
                 return res
 
+        # 4b. Idempotency Key Replay Guard for Level >= 2 write tools (prevents duplicate writes on retry)
+        idem_key = str(clean_args.get("idempotency_key") or "").strip()
+        ledger_key = f"{tool_name}:{idem_key}" if idem_key else ""
+        if (
+            ledger_key
+            and spec.side_effect_level >= SideEffectLevel.ISOLATED_WRITE
+            and ledger_key in self._idempotency_ledger
+        ):
+            cached = dict(self._idempotency_ledger[ledger_key])
+            cached["idempotent_replay"] = True
+            res = ToolResult(
+                ok=True,
+                data=cached,
+                retries_used=0,
+            )
+            self._emit_tool_trace(tool_name, clean_args, res, started)
+            return res
+
         # 5. Execute with Error-Classified Retry Harness
         max_attempts = 1 + len(self.retry_backoff_seconds)
         retries_used = 0
@@ -626,6 +645,13 @@ class ToolRegistry:
                         "wrapped_content": env.wrapped_content,
                         "items": raw_output,
                     }
+
+                if ledger_key and spec.side_effect_level >= SideEffectLevel.ISOLATED_WRITE:
+                    self._idempotency_ledger[ledger_key] = (
+                        dict(final_data)
+                        if isinstance(final_data, dict)
+                        else {"result": final_data}
+                    )
 
                 res = ToolResult(
                     ok=True,
@@ -673,12 +699,15 @@ class ToolRegistry:
                         if inspect.isawaitable(verified):
                             verified = await verified
                         if verified:
+                            verified_payload = {
+                                "status": "verified_after_timeout",
+                                "note": "Write succeeded before timeout; verified via state check without duplicate retry.",
+                            }
+                            if ledger_key:
+                                self._idempotency_ledger[ledger_key] = dict(verified_payload)
                             res = ToolResult(
                                 ok=True,
-                                data={
-                                    "status": "verified_after_timeout",
-                                    "note": "Write succeeded before timeout; verified via state check without duplicate retry.",
-                                },
+                                data=verified_payload,
                                 retries_used=retries_used,
                             )
                             self._emit_tool_trace(tool_name, clean_args, res, started)
@@ -823,6 +852,12 @@ class RecordMemoryFactArgs(BaseModel):
 class SyncGoogleDocsArgs(BaseModel):
     create_new: bool = Field(default=False, description="Whether to create a brand-new Google Doc.")
     target_title: str = Field(default="", max_length=200, description="Target Google Doc title.")
+    idempotency_key: str = Field(
+        default="",
+        max_length=128,
+        pattern=r"^[A-Za-z0-9_.\-:]*$",
+        description="Optional idempotency key preventing duplicate external documents on timeout retry.",
+    )
 
 
 # ---------------------------------------------------------------------------

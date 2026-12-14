@@ -640,6 +640,46 @@ class MemoryManager:
                 updated += cur.rowcount
         return updated
 
+    def forget(
+        self,
+        memory_key: str,
+        *,
+        scope: MemoryScope = "session",
+        project_id: str | None = None,
+        reason: str = "Explicitly forgotten.",
+    ) -> int:
+        """Explicitly forget/retire active memory record(s) for `memory_key` while preserving audit history."""
+        clean_key = re.sub(r"[^a-z0-9_.\-:]+", "_", memory_key.strip().lower()).strip("_")
+        if not clean_key:
+            return 0
+        if scope == "session" and not project_id:
+            raise ValueError("project_id is required when forgetting session memory.")
+        now = _utc_now_iso()
+        with self.db.connect() as conn:
+            if scope == "session":
+                cur = conn.execute(
+                    """
+                    UPDATE session_memory
+                    SET status = 'expired',
+                        superseded_reason = ?,
+                        updated_at = ?
+                    WHERE project_id = ? AND memory_key = ? AND status = 'active'
+                    """,
+                    (reason.strip() or "Explicitly forgotten.", now, project_id, clean_key),
+                )
+            else:
+                cur = conn.execute(
+                    """
+                    UPDATE long_term_memory
+                    SET status = 'expired',
+                        superseded_reason = ?,
+                        updated_at = ?
+                    WHERE memory_key = ? AND status = 'active'
+                    """,
+                    (reason.strip() or "Explicitly forgotten.", now, clean_key),
+                )
+            return int(cur.rowcount)
+
     def get_active_by_key(
         self,
         memory_key: str,

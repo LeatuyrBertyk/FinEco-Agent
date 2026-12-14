@@ -598,6 +598,37 @@ def _extract_response_text(response: Any) -> str:
     return "\n".join(parts_text).strip()
 
 
+def _format_validation_error_hint(exc: Exception, response_schema: type[BaseModel]) -> str:
+    """Format a concise, field-level validation hint so the LLM can repair its JSON on retry."""
+    cause = exc.__cause__ if isinstance(exc, LLMStructuredOutputError) and exc.__cause__ else exc
+    if isinstance(cause, ValidationError):
+        parts: list[str] = []
+        for err in cause.errors()[:6]:
+            loc = ".".join(str(p) for p in err.get("loc", ())) or "root"
+            parts.append(f"{loc}: {err.get('msg', 'invalid value')}")
+        return "; ".join(parts)
+    if isinstance(cause, json.JSONDecodeError):
+        return f"invalid JSON at line {cause.lineno} col {cause.colno}: {cause.msg}"
+    return str(exc)[:300]
+
+
+def _append_schema_repair_feedback(
+    contents: str | Sequence[Any],
+    *,
+    error_hint: str,
+    schema_name: str,
+) -> str | list[Any]:
+    """Append concise Pydantic/JSON validation feedback to `contents` for error-guided schema retry."""
+    repair_note = (
+        f"\n\n[SCHEMA VALIDATION RETRY]\n"
+        f"Your previous response failed validation against `{schema_name}`: {error_hint}.\n"
+        "Return ONLY a single strictly valid JSON object fixing those fields (no prose, no markdown fences)."
+    )
+    if isinstance(contents, str):
+        return f"{contents}{repair_note}"
+    return [*list(contents), repair_note]
+
+
 def _parse_json_into_schema(raw_text: str, response_schema: type[T]) -> T:
     """Parse raw JSON text (cleaning `<think>`, code fences, or prose wrapper) into `response_schema`."""
     if not raw_text or not raw_text.strip():
@@ -1731,7 +1762,18 @@ class LLMClient:
             system_instruction=system_instruction,
         )
 
+        last_schema_error: list[str] = [""]
+
         async def _call(active_model: str) -> T:
+            effective_contents = (
+                _append_schema_repair_feedback(
+                    contents,
+                    error_hint=last_schema_error[0],
+                    schema_name=response_schema.__name__,
+                )
+                if last_schema_error[0]
+                else contents
+            )
             config = self._build_generate_content_config(
                 model=active_model,
                 system_instruction=system_instruction,
@@ -1743,10 +1785,14 @@ class LLMClient:
             )
             response = await self._invoke_generate_content(
                 model=active_model,
-                contents=contents,
+                contents=effective_contents,
                 config=config,
             )
-            return _parse_structured_response(response, response_schema)
+            try:
+                return _parse_structured_response(response, response_schema)
+            except LLMStructuredOutputError as exc:
+                last_schema_error[0] = _format_validation_error_hint(exc, response_schema)
+                raise
 
         async def _openai_fallback() -> T:
             raw_text = await self._invoke_openai_compat_chat(
@@ -1756,7 +1802,22 @@ class LLMClient:
                 temperature=temperature,
                 max_output_tokens=max_output_tokens,
             )
-            return _parse_json_into_schema(raw_text, response_schema)
+            try:
+                return _parse_json_into_schema(raw_text, response_schema)
+            except LLMStructuredOutputError as exc:
+                hint = _format_validation_error_hint(exc, response_schema)
+                repaired_text = await self._invoke_openai_compat_chat(
+                    contents=_append_schema_repair_feedback(
+                        contents,
+                        error_hint=hint,
+                        schema_name=response_schema.__name__,
+                    ),
+                    system_instruction=system_instruction,
+                    response_schema=response_schema,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                )
+                return _parse_json_into_schema(repaired_text, response_schema)
 
         if provider == "9router":
             try:
@@ -1772,7 +1833,32 @@ class LLMClient:
                     is_primary=True,
                     is_9router=True,
                 )
-                return _parse_json_into_schema(raw_text, response_schema)
+                try:
+                    return _parse_json_into_schema(raw_text, response_schema)
+                except LLMStructuredOutputError as schema_exc:
+                    hint = _format_validation_error_hint(schema_exc, response_schema)
+                    self._emit_retry_log(
+                        f"9Router ({routed_model}) schema validation failed ({hint}); "
+                        "retrying once with error feedback.",
+                        level="warning",
+                    )
+                    repaired_text = await self._invoke_openai_compat_chat(
+                        contents=_append_schema_repair_feedback(
+                            contents,
+                            error_hint=hint,
+                            schema_name=response_schema.__name__,
+                        ),
+                        system_instruction=system_instruction,
+                        response_schema=response_schema,
+                        temperature=temperature,
+                        max_output_tokens=max_output_tokens,
+                        base_url=self.settings.resolved_nine_router_base_url,
+                        api_key=self.settings.resolved_nine_router_api_key,
+                        model=routed_model,
+                        is_primary=True,
+                        is_9router=True,
+                    )
+                    return _parse_json_into_schema(repaired_text, response_schema)
             except Exception as exc:
                 if self._client is not None or self._get_configured_api_keys():
                     fallback_gemini = self.settings.resolved_model_data_code
@@ -1804,7 +1890,31 @@ class LLMClient:
                     model=routed_model,
                     is_primary=True,
                 )
-                return _parse_json_into_schema(raw_text, response_schema)
+                try:
+                    return _parse_json_into_schema(raw_text, response_schema)
+                except LLMStructuredOutputError as schema_exc:
+                    hint = _format_validation_error_hint(schema_exc, response_schema)
+                    self._emit_retry_log(
+                        f"Primary Prose Writer ({routed_model}) schema validation failed ({hint}); "
+                        "retrying once with error feedback.",
+                        level="warning",
+                    )
+                    repaired_text = await self._invoke_openai_compat_chat(
+                        contents=_append_schema_repair_feedback(
+                            contents,
+                            error_hint=hint,
+                            schema_name=response_schema.__name__,
+                        ),
+                        system_instruction=system_instruction,
+                        response_schema=response_schema,
+                        temperature=temperature,
+                        max_output_tokens=max_output_tokens,
+                        base_url=self.settings.resolved_prose_writer_base_url,
+                        api_key=self.settings.resolved_prose_writer_api_key,
+                        model=routed_model,
+                        is_primary=True,
+                    )
+                    return _parse_json_into_schema(repaired_text, response_schema)
             except Exception as exc:
                 if self._client is not None or self._get_configured_api_keys():
                     msg = (

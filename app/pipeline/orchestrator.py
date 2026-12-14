@@ -355,6 +355,7 @@ class PipelineOrchestrator:
         max_revisions: int | None = None,
         max_revision_iterations: int | None = None,
         min_rubric_score: int = DEFAULT_MIN_RUBRIC_SCORE,
+        use_react_section_writer: bool = False,
     ) -> None:
         self.settings = settings or get_settings()
         self.db = db
@@ -408,6 +409,7 @@ class PipelineOrchestrator:
             self.max_revisions = MAX_REVISIONS_PER_SECTION
             self.max_revision_iterations = MAX_REVISION_ITERATIONS
         self.min_rubric_score = min_rubric_score
+        self.use_react_section_writer = bool(use_react_section_writer)
 
         self._project_locks: dict[str, asyncio.Lock] = {}
 
@@ -809,6 +811,20 @@ class PipelineOrchestrator:
                                 return persisted_outline
 
                     stage_rank = _STAGE_ORDER.get(effective_stage, 0)
+                    wf_state_pre = (
+                        WorkflowState(
+                            project_id=project.id,
+                            max_section_attempts=self.max_revision_iterations,
+                        )
+                        if force_restart
+                        else (
+                            WorkflowState.load_latest(self.db, project.id)
+                            or WorkflowState(
+                                project_id=project.id,
+                                max_section_attempts=self.max_revision_iterations,
+                            )
+                        )
+                    )
 
                     # Stage 1: Ingestion
                     has_local_inputs = any(
@@ -823,6 +839,7 @@ class PipelineOrchestrator:
                     if should_run_stage1:
                         active_stage_ref[0] = StageStatus.INGESTING
                         await self._run_stage1_ingestion(project, workspace)
+                        wf_state_pre.save_checkpoint(self.db, node_name="ingestion")
 
                     # Stage 2: Planning
                     existing_plan = (
@@ -838,6 +855,7 @@ class PipelineOrchestrator:
                         plan = await self._run_stage2_planning(
                             project, profile, workspace
                         )
+                        wf_state_pre.save_checkpoint(self.db, node_name="planning")
                     else:
                         assert existing_plan is not None
                         plan = existing_plan
@@ -862,6 +880,7 @@ class PipelineOrchestrator:
                         await self._run_stage3_research_and_visuals(
                             project, plan, workspace
                         )
+                        wf_state_pre.save_checkpoint(self.db, node_name="research")
                     else:
                         self._log(
                             project.id,
@@ -935,6 +954,7 @@ class PipelineOrchestrator:
                             exc,
                         )
 
+                    wf_state_pre.save_checkpoint(self.db, node_name="outline_gate")
                     self._transition(
                         project.id,
                         StageStatus.AWAITING_OUTLINE_APPROVAL,
@@ -1247,6 +1267,43 @@ class PipelineOrchestrator:
                             section, research_notes
                         )
 
+                        # SecurityGuard taint tracking & indirect prompt injection inspection on external/uploaded sources
+                        for chunk in local_chunks:
+                            env = run_security.ingest_untrusted(
+                                chunk.content,
+                                source=f"local_chunk:{chunk.source_file}",
+                            )
+                            if env.injection_detected:
+                                run_trace.emit(
+                                    "security",
+                                    case_id=section.id,
+                                    tool="search_local_sources",
+                                    result={
+                                        "source": env.source,
+                                        "injection_detected": True,
+                                        "rules": [f.rule_id for f in env.findings],
+                                    },
+                                )
+                        for note in section_notes:
+                            takeaways = " ".join(note.key_takeaways) if note.key_takeaways else ""
+                            note_blob = f"{note.title}\n{note.abstract}\n{takeaways}".strip()
+                            env = run_security.ingest_untrusted(
+                                note_blob,
+                                source=f"research_note:{note.cite_key}",
+                            )
+                            if env.injection_detected:
+                                run_trace.emit(
+                                    "security",
+                                    case_id=section.id,
+                                    tool="search_academic_papers",
+                                    result={
+                                        "source": env.source,
+                                        "injection_detected": True,
+                                        "rules": [f.rule_id for f in env.findings],
+                                    },
+                                )
+                        wf_state.tainted = run_security.is_tainted
+
                         self.event_bus.publish(
                             project.id,
                             "section_updated",
@@ -1268,40 +1325,68 @@ class PipelineOrchestrator:
                         for iteration in range(1, self.max_revision_iterations + 1):
                             wf_state.increment_section_attempt(section.id)
                             # Layer 0: One-Writer Drafting (record local source lookup in trace for D5 trajectory)
-                            if local_chunks:
-                                run_trace.emit(
-                                    "tool_call",
-                                    case_id=section.id,
-                                    tool="search_local_sources",
-                                    args={"query": section.title, "top_k": len(local_chunks)},
-                                    result={"count": len(local_chunks)},
+                            if self.use_react_section_writer:
+                                sec_res = await self.section_writer.research_and_draft_section(
+                                    project=project,
+                                    profile=profile,
+                                    outline=outline,
+                                    section=section,
+                                    workspace=workspace,
+                                    local_chunks=local_chunks,
+                                    research_notes=section_notes,
+                                    asset_catalog=asset_catalog,
+                                    previous_summary=rolling_summary,
+                                    iteration=iteration,
+                                    previous_draft_md=previous_draft_md,
+                                    critic_report=last_report,
+                                    deterministic_errors=last_det_errors,
+                                    deterministic_warnings=last_det_warnings,
+                                    rubric_gaps=last_rubric_gaps,
+                                    tabular_summaries=tabular_summaries,
+                                    source_metadata=source_metadata,
+                                    quant_results=quant_results,
+                                    extracted_tables=extracted_tables,
+                                    trace_logger=run_trace,
+                                    security_guard=run_security,
+                                    run_id=wf_state.run_id,
+                                    enable_react_loop=True,
                                 )
-                            draft = await self.writer.draft_section(
-                                project=project,
-                                profile=profile,
-                                outline=outline,
-                                section=section,
-                                local_chunks=local_chunks,
-                                research_notes=section_notes,
-                                asset_catalog=asset_catalog,
-                                previous_summary=rolling_summary,
-                                iteration=iteration,
-                                previous_draft_md=previous_draft_md,
-                                critic_report=last_report,
-                                deterministic_errors=last_det_errors,
-                                deterministic_warnings=last_det_warnings,
-                                rubric_gaps=last_rubric_gaps,
-                                tabular_summaries=tabular_summaries,
-                                source_metadata=source_metadata,
-                                quant_results=quant_results,
-                                extracted_tables=extracted_tables,
-                            )
-                            SectionDraftWriteGuard.write_draft(
-                                writer_role=SectionDraftWriteGuard.AUTHORIZED_WRITER,
-                                workspace=workspace,
-                                section_id=section.id,
-                                content_md=draft.content_md,
-                            )
+                                draft = sec_res.draft
+                            else:
+                                if local_chunks:
+                                    run_trace.emit(
+                                        "tool_call",
+                                        case_id=section.id,
+                                        tool="search_local_sources",
+                                        args={"query": section.title, "top_k": len(local_chunks)},
+                                        result={"count": len(local_chunks)},
+                                    )
+                                draft = await self.writer.draft_section(
+                                    project=project,
+                                    profile=profile,
+                                    outline=outline,
+                                    section=section,
+                                    local_chunks=local_chunks,
+                                    research_notes=section_notes,
+                                    asset_catalog=asset_catalog,
+                                    previous_summary=rolling_summary,
+                                    iteration=iteration,
+                                    previous_draft_md=previous_draft_md,
+                                    critic_report=last_report,
+                                    deterministic_errors=last_det_errors,
+                                    deterministic_warnings=last_det_warnings,
+                                    rubric_gaps=last_rubric_gaps,
+                                    tabular_summaries=tabular_summaries,
+                                    source_metadata=source_metadata,
+                                    quant_results=quant_results,
+                                    extracted_tables=extracted_tables,
+                                )
+                                SectionDraftWriteGuard.write_draft(
+                                    writer_role=SectionDraftWriteGuard.AUTHORIZED_WRITER,
+                                    workspace=workspace,
+                                    section_id=section.id,
+                                    content_md=draft.content_md,
+                                )
 
                             # Layer 1: Deterministic Validator + Programmatic DoD Verifier (D1-D6)
                             validation = validate_markdown_draft(
@@ -1369,8 +1454,11 @@ class PipelineOrchestrator:
                                 report, min_rubric_score=self.min_rubric_score
                             )
                             if not must_revise:
-                                save_draft_section(
-                                    workspace, section.id, draft.content_md
+                                SectionDraftWriteGuard.write_draft(
+                                    writer_role=SectionDraftWriteGuard.AUTHORIZED_WRITER,
+                                    workspace=workspace,
+                                    section_id=section.id,
+                                    content_md=draft.content_md,
                                 )
                                 final_draft = draft.model_copy(
                                     update={
@@ -1401,8 +1489,11 @@ class PipelineOrchestrator:
                             last_rubric_gaps = list(report.rubric_gaps)
 
                             if iteration < self.max_revision_iterations:
-                                save_draft_section(
-                                    workspace, section.id, draft.content_md
+                                SectionDraftWriteGuard.write_draft(
+                                    writer_role=SectionDraftWriteGuard.AUTHORIZED_WRITER,
+                                    workspace=workspace,
+                                    section_id=section.id,
+                                    content_md=draft.content_md,
                                 )
                                 self.event_bus.publish(
                                     project.id,
@@ -1427,8 +1518,11 @@ class PipelineOrchestrator:
                                     stage=StageStatus.DRAFTING,
                                 )
                             else:
-                                save_draft_section(
-                                    workspace, section.id, draft.content_md
+                                SectionDraftWriteGuard.write_draft(
+                                    writer_role=SectionDraftWriteGuard.AUTHORIZED_WRITER,
+                                    workspace=workspace,
+                                    section_id=section.id,
+                                    content_md=draft.content_md,
                                 )
                                 final_status: Literal["approved", "failed"] = (
                                     "approved"

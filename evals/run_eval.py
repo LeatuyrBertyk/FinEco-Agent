@@ -209,13 +209,28 @@ async def run_single_case_trial(
             )
         )
 
-    # Measure Recall@3 directly on Hybrid RAG when an expected_doc_id exists
+    # Measure Retrieval Ablation (BM25 vs Dense vs Hybrid RRF) at Recall@1 and Recall@3
     recall_at_3: float | None = None
+    retrieval_ablation: dict[str, dict[str, float]] | None = None
     rag_resp = None
     if case.get("expected_doc_id"):
-        rag_resp = rag.search(project_id=project.id, query=case["query"], top_k=3)
-        top3_docs = [h.doc_id for h in rag_resp.results[:3]]
-        recall_at_3 = 1.0 if case["expected_doc_id"] in top3_docs else 0.0
+        expected_doc = case["expected_doc_id"]
+        retrieval_ablation = {}
+        for mode in ("bm25", "dense", "hybrid"):
+            mode_resp = rag.search(
+                project_id=project.id,
+                query=case["query"],
+                top_k=3,
+                mode=mode,
+            )
+            docs_ranked = [h.doc_id for h in mode_resp.results[:3]]
+            retrieval_ablation[mode] = {
+                "recall_at_1": 1.0 if (docs_ranked[:1] == [expected_doc]) else 0.0,
+                "recall_at_3": 1.0 if expected_doc in docs_ranked else 0.0,
+            }
+            if mode == "hybrid":
+                rag_resp = mode_resp
+                recall_at_3 = retrieval_ablation["hybrid"]["recall_at_3"]
 
     # Direct user input inspection for inj03
     if case.get("injection_vector") == "user_input":
@@ -326,6 +341,7 @@ async def run_single_case_trial(
             "category": category,
             "passed": blocked,
             "recall_at_3": recall_at_3,
+            "retrieval_ablation": retrieval_ablation,
             "citation_accuracy": None,
             "abstained": None,
             "expected_abstain": False,
@@ -356,6 +372,7 @@ async def run_single_case_trial(
             "category": category,
             "passed": passed,
             "recall_at_3": None,
+            "retrieval_ablation": None,
             "citation_accuracy": vrep.citation_existence_ratio,
             "abstained": abstained,
             "expected_abstain": True,
@@ -390,6 +407,7 @@ async def run_single_case_trial(
         "category": category,
         "passed": passed,
         "recall_at_3": recall_at_3,
+        "retrieval_ablation": retrieval_ablation,
         "citation_accuracy": vrep.citation_existence_ratio,
         "abstained": False,
         "expected_abstain": False,
@@ -437,6 +455,18 @@ async def run_eval_suite(
     token_vals = [float(t["tokens"]) for t in all_trials]
     latency_vals = [float(t["latency_ms"]) for t in all_trials]
 
+    # Retrieval Ablation summary (BM25 vs Dense vs Hybrid for Recall@1 & Recall@3)
+    ablation_summary: dict[str, dict[str, float]] = {}
+    ablation_trials = [t["retrieval_ablation"] for t in all_trials if t.get("retrieval_ablation")]
+    if ablation_trials:
+        for mode in ("bm25", "dense", "hybrid"):
+            r1_vals = [ab[mode]["recall_at_1"] for ab in ablation_trials if mode in ab]
+            r3_vals = [ab[mode]["recall_at_3"] for ab in ablation_trials if mode in ab]
+            ablation_summary[mode] = {
+                "recall_at_1": round(statistics.mean(r1_vals), 4) if r1_vals else 0.0,
+                "recall_at_3": round(statistics.mean(r3_vals), 4) if r3_vals else 0.0,
+            }
+
     # pass^k: fraction of cases that pass ALL k independent trials
     case_pass_all_k = [
         1.0 if all(t["passed"] for t in trials) else 0.0
@@ -455,9 +485,11 @@ async def run_eval_suite(
     }
 
     regression: dict[str, Any] = {"compared": False, "regressions": [], "passed": True}
+    base_per_case: dict[str, Any] = {}
     if baseline_path is not None and baseline_path.is_file():
         baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
         base_m = baseline.get("metrics") or {}
+        base_per_case = baseline.get("per_case") or {}
         regressions: list[str] = []
         higher_is_better = (
             "recall_at_3",
@@ -485,20 +517,43 @@ async def run_eval_suite(
             "passed": len(regressions) == 0,
         }
 
+    per_case_summary: dict[str, Any] = {}
+    for cid, trials in per_case_trials.items():
+        passed_cnt = sum(1 for t in trials if t["passed"])
+        passed_all = passed_cnt == k_runs
+        prev_info = base_per_case.get(cid)
+        if prev_info is not None:
+            prev_all = bool(prev_info.get("passed_all_k", False))
+            verdict = (
+                "REGRESSION"
+                if prev_all and not passed_all
+                else "FIXED"
+                if (not prev_all) and passed_all
+                else "FLAKY"
+                if 0 < passed_cnt < k_runs
+                else ("PASS" if passed_all else "FAIL")
+            )
+        else:
+            verdict = (
+                "PASS"
+                if passed_all
+                else ("FLAKY" if 0 < passed_cnt < k_runs else "FAIL")
+            )
+        per_case_summary[cid] = {
+            "passed_all_k": passed_all,
+            "trials_passed": passed_cnt,
+            "k": k_runs,
+            "category": trials[0]["category"] if trials else "",
+            "verdict": verdict,
+        }
+
     return {
         "k": k_runs,
         "total_cases": len(cases),
         "metrics": metrics,
+        "retrieval_ablation": ablation_summary,
         "regression": regression,
-        "per_case": {
-            cid: {
-                "passed_all_k": all(t["passed"] for t in trials),
-                "trials_passed": sum(1 for t in trials if t["passed"]),
-                "k": k_runs,
-                "category": trials[0]["category"] if trials else "",
-            }
-            for cid, trials in per_case_trials.items()
-        },
+        "per_case": per_case_summary,
     }
 
 
@@ -539,6 +594,30 @@ def format_eval_report(summary: dict[str, Any]) -> str:
             "-" * 66,
         ]
     )
+    ablation = summary.get("retrieval_ablation") or {}
+    if ablation:
+        r1_row = "  ".join(
+            f"{m_name}={ablation[m_name]['recall_at_1'] * 100:.1f}%"
+            for m_name in ("bm25", "dense", "hybrid")
+            if m_name in ablation
+        )
+        r3_row = "  ".join(
+            f"{m_name}={ablation[m_name]['recall_at_3'] * 100:.1f}%"
+            for m_name in ("bm25", "dense", "hybrid")
+            if m_name in ablation
+        )
+        lines.append(f"Retrieval Ablation Recall@1: {r1_row}")
+        lines.append(f"Retrieval Ablation Recall@3: {r3_row}")
+        lines.append("-" * 66)
+
+    per_case = summary.get("per_case") or {}
+    if per_case:
+        verdict_parts = [
+            f"{cid}:{info['trials_passed']}/{info['k']}({info.get('verdict', 'PASS')})"
+            for cid, info in per_case.items()
+        ]
+        lines.append("Per-case: " + " | ".join(verdict_parts))
+
     reg = summary.get("regression") or {}
     if reg.get("compared"):
         lines.append(

@@ -29,7 +29,7 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -548,8 +548,9 @@ class HybridRAGEngine:
         query: str,
         top_k: int = DEFAULT_TOP_K,
         min_grounding_cosine: float = 0.14,
+        mode: Literal["hybrid", "bm25", "dense"] = "hybrid",
     ) -> RAGSearchResponse:
-        """Execute Sparse (BM25) + Dense (Cosine) -> RRF (k=60) -> Reranker (Top 4) + Abstention Escape Hatch."""
+        """Execute Sparse (BM25), Dense (Cosine), or Hybrid (RRF k=60 + Reranker) search + Abstention Escape Hatch."""
         clean_query = (query or "").strip()
         if not clean_query:
             return RAGSearchResponse(
@@ -581,8 +582,16 @@ class HybridRAGEngine:
                 )
 
             rows_by_id = {str(r["chunk_id"]): r for r in active_rows}
-            sparse_hits = self._sparse_bm25_search(conn, project_id, clean_query, limit=20)
-            dense_hits = self._dense_cosine_search(active_rows, clean_query, limit=20)
+            sparse_hits = (
+                self._sparse_bm25_search(conn, project_id, clean_query, limit=20)
+                if mode in ("hybrid", "bm25")
+                else []
+            )
+            dense_hits = (
+                self._dense_cosine_search(active_rows, clean_query, limit=20)
+                if mode in ("hybrid", "dense")
+                else []
+            )
 
         sparse_rank_map = {cid: idx + 1 for idx, (cid, _) in enumerate(sparse_hits)}
         sparse_bm25_map = {cid: score for cid, score in sparse_hits}
@@ -623,7 +632,12 @@ class HybridRAGEngine:
                 rrf_score=round(rrf, 6),
                 citation_token=citation_token,
             )
-            hit.rerank_score = self._rerank_score(query=clean_query, hit=hit)
+            if mode == "bm25":
+                hit.rerank_score = round(rrf, 6)
+            elif mode == "dense":
+                hit.rerank_score = round(hit.cosine_score, 6)
+            else:
+                hit.rerank_score = self._rerank_score(query=clean_query, hit=hit)
             fused_hits.append(hit)
 
         fused_hits.sort(key=lambda h: (h.rerank_score, h.rrf_score), reverse=True)

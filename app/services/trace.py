@@ -216,16 +216,38 @@ def summarize_project_observability(
 
     verifier_failed_sections: set[str] = set()
     recent_spans: list[dict[str, Any]] = []
+    peak_context_tokens = 0
+    by_case: dict[str, dict[str, int]] = {}
 
     for span in spans:
         total_tokens_in += span.tokens_in
         total_tokens_out += span.tokens_out
         total_cached_tokens += span.cached_tokens
 
+        case_key = span.case_id or "global"
+        cstats = by_case.setdefault(
+            case_key,
+            {
+                "model_calls": 0,
+                "tool_calls": 0,
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "peak_context_tokens": 0,
+            },
+        )
+        cstats["tokens_in"] += span.tokens_in
+        cstats["tokens_out"] += span.tokens_out
+
         if span.type == "model_call":
             model_calls += 1
+            cstats["model_calls"] += 1
+            if span.tokens_in > peak_context_tokens:
+                peak_context_tokens = span.tokens_in
+            if span.tokens_in > cstats["peak_context_tokens"]:
+                cstats["peak_context_tokens"] = span.tokens_in
         elif span.type == "tool_call":
             tool_calls += 1
+            cstats["tool_calls"] += 1
             if span.error:
                 tool_errors += 1
         elif span.type == "compaction":
@@ -298,7 +320,9 @@ def summarize_project_observability(
         "tokens_in": total_tokens_in,
         "tokens_out": total_tokens_out,
         "cached_tokens": total_cached_tokens,
+        "peak_context_tokens": peak_context_tokens,
         "cache_hit_ratio_pct": cache_hit_ratio,
+        "by_case": by_case,
         "tool_calls": tool_calls,
         "tool_errors": tool_errors,
         "verifier_runs": verifier_runs,

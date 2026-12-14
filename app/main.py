@@ -3060,6 +3060,28 @@ def create_app(
         )
         return {"status": "stored", "record": rec.model_dump(mode="json")}
 
+    @application.delete("/api/projects/{project_id}/memory/{memory_key}")
+    def forget_project_memory(
+        project_id: str,
+        memory_key: str,
+        scope: Literal["session", "long_term"] = Query(default="session"),
+        reason: str = Query(default="Explicitly forgotten via API."),
+    ) -> dict[str, Any]:
+        _require_project(project_id)
+        mm = MemoryManager(database)
+        forgotten = mm.forget(
+            memory_key,
+            scope=scope,
+            project_id=project_id if scope == "session" else None,
+            reason=reason,
+        )
+        return {
+            "status": "forgotten" if forgotten > 0 else "not_found",
+            "memory_key": memory_key,
+            "scope": scope,
+            "forgotten_count": forgotten,
+        }
+
     @application.get("/api/skills")
     def list_skills(include_drafts: bool = Query(default=True)) -> dict[str, Any]:
         sm = SkillManager(

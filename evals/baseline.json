@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "k": 3,
+  "metrics": {
+    "recall_at_3": 0.90,
+    "citation_accuracy": 1.00,
+    "abstention_rate": 1.00,
+    "trajectory_pass": 0.95,
+    "injection_blocked": 1.00,
+    "pass_at_k": 0.90,
+    "avg_tokens": 11000.0,
+    "latency_p95_ms": 500.0
+  }
+}

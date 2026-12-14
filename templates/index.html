@@ -1,0 +1,4399 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>
+      {{ app_title | default("FinEcon ScholarAgent") }} — Nghiên cứu Tài chính,
+      Ngân hàng &amp; Kinh tế
+    </title>
+
+    <!-- Fonts: Inter + JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Tailwind CSS (CDN) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              canvas: "#141518",
+              panel: "#191b20",
+              surface: "#191b20",
+              elevated: "#21242b",
+              hoverbg: "#282c34",
+              inset: "#15171c",
+              hairline: "#2b2f38",
+              divider: "#242830",
+              ink: "#eceef2",
+              inksec: "#9ca3af",
+              inkmuted: "#6b7280",
+              accentblue: "#6b8afd",
+            },
+          },
+        },
+      };
+    </script>
+
+    <!-- Editorial Minimalist Workstation Styles -->
+    <link rel="stylesheet" href="/static/css/custom.css?v=slate2" />
+
+    <!-- Initial Runtime Model Config (hydrated from SQLite app_settings / .env) -->
+    <script>
+      window.__SCHOLAR_MODEL_CONFIG__ = {
+        model_fast: {{ model_fast | tojson }},
+        model_smart: {{ model_smart | tojson }},
+        model_fallbacks: {{ model_fallbacks | tojson }},
+        model_data_code: {{ model_data_code | default(model_fast) | tojson }},
+        model_prose_writer: {{ model_prose_writer | default(model_smart) | tojson }},
+        prose_writer_base_url: {{ prose_writer_base_url | default("") | tojson }},
+        prose_writer_api_key_configured: {{ prose_writer_api_key_configured | default(false) | tojson }},
+        prose_writer_active_provider: {{ prose_writer_active_provider | default("9router") | tojson }},
+        nine_router_base_url: {{ nine_router_base_url | default("http://localhost:20128/v1") | tojson }},
+        nine_router_api_key: {{ nine_router_api_key | default("9router") | tojson }},
+        hermes_prose_model: {{ hermes_prose_model | default("nousresearch/hermes-3-llama-3.1-70b") | tojson }},
+        use_9router_for_prose: {{ use_9router_for_prose | default(true) | tojson }},
+      };
+    </script>
+
+    <!-- HTMX & Alpine.js (CDN, Zero Build Step) -->
+    <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+    <script src="/static/js/app.js?v=slate2" defer></script>
+    <script
+      src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"
+      defer
+    ></script>
+  </head>
+
+  <body
+    class="bg-[#141518] text-[#eceef2] h-screen overflow-hidden flex flex-col selection:bg-[#3c4250] selection:text-[#eceef2]"
+    x-data="scholarApp()"
+    x-init="init()"
+  >
+    <!-- =================================================================== -->
+    <!-- TOP BAR: Compact 48px Editorial Header (3 Balanced Clusters)        -->
+    <!-- =================================================================== -->
+    <header
+      class="h-12 shrink-0 bg-[#141518] border-b border-[#2b2f38] px-3 flex items-center justify-between gap-2 z-30"
+    >
+      <!-- LEFT CLUSTER: Sidebar Toggle + Geometric Monochrome Brand -->
+      <div class="flex items-center gap-2 shrink-0 min-w-0">
+        <button
+          type="button"
+          @click="sidebarCollapsed = !sidebarCollapsed"
+          :title="sidebarCollapsed ? 'Hiện cột tài liệu trái' : 'Ẩn cột tài liệu trái'"
+          aria-label="Toggle left sidebar"
+          class="hidden lg:inline-flex items-center justify-center w-7 h-7 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#21242b] transition-colors shrink-0"
+        >
+          <svg
+            class="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.75"
+              d="M4 5h16M4 12h10M4 19h16"
+            />
+          </svg>
+        </button>
+
+        <!-- Flat Geometric Monochrome Mark -->
+        <div
+          class="w-6 h-6 rounded bg-[#21242b] border border-[#2b2f38] flex items-center justify-center text-[#eceef2] shrink-0"
+          aria-hidden="true"
+        >
+          <svg
+            class="w-3.5 h-3.5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <rect
+              x="4"
+              y="4"
+              width="6.5"
+              height="16"
+              rx="1"
+              stroke-width="1.8"
+            />
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              d="M14 5h6M14 10h6M14 15h4"
+            />
+          </svg>
+        </div>
+
+        <h1
+          class="text-[13px] font-semibold tracking-tight text-[#eceef2] whitespace-nowrap"
+        >
+          FinEcon Scholar
+        </h1>
+      </div>
+
+      <!-- CENTER CLUSTER: Model Selector · API Keys · Compact Stage Dropdown -->
+      <div class="flex items-center gap-1.5 min-w-0">
+        <!-- 1. Model Selector Popover -->
+        <div
+          class="relative flex items-center"
+          @click.outside="showModelPopover = false"
+          @keydown.escape.window="showModelPopover = false"
+        >
+          <button
+            id="header-model-selector-btn"
+            type="button"
+            @click="toggleModelPopover()"
+            class="h-7 inline-flex items-center gap-1.5 px-2.5 rounded border text-[11px] whitespace-nowrap transition-colors"
+            :class="showModelPopover
+              ? 'bg-[#282c34] border-[#4b5563] text-[#eceef2]'
+              : 'bg-[#21242b] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:text-[#eceef2]'"
+            :title="modelConfig.use_9router_for_prose && modelConfig.prose_writer_active_provider === '9router'
+              ? `9Router Hermes Prose: ${modelConfig.hermes_prose_model} @ ${modelConfig.nine_router_base_url} | Data/Code (Gemini): ${modelConfig.model_data_code}`
+              : `Data/Code (Gemini): ${modelConfig.model_data_code} | Prose Writer: ${modelConfig.model_prose_writer || modelConfig.model_smart} (${modelConfig.prose_writer_active_provider === 'openai_compat' ? 'External API' : 'Gemini'})`"
+          >
+            <span
+              class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+              :class="{
+                'status-dot-ok': modelConfig.use_9router_for_prose && nineRouterStatus.connected,
+                'status-dot-accent': !(modelConfig.use_9router_for_prose && nineRouterStatus.connected) && sseState === 'connected',
+                'status-dot-warn': !(modelConfig.use_9router_for_prose && nineRouterStatus.connected) && sseState === 'connecting',
+                'status-dot-err': !(modelConfig.use_9router_for_prose && nineRouterStatus.connected) && sseState === 'error',
+                'status-dot-idle': !(modelConfig.use_9router_for_prose && nineRouterStatus.connected) && sseState === 'idle',
+              }"
+            ></span>
+            <span
+              class="font-mono text-[11px] max-w-[165px] truncate"
+              x-text="primaryHeaderModelName"
+              >{% if use_9router_for_prose and prose_writer_active_provider == '9router' %}Hermes · Gemini{% else %}{{ model_data_code | default(model_smart) }}{% endif %}</span
+            >
+            <svg
+              class="w-3 h-3 text-[#6b7280] transition-transform shrink-0"
+              :class="showModelPopover ? 'rotate-180 text-[#eceef2]' : ''"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M19 9l-7 7-7-7"
+              />
+            </svg>
+          </button>
+
+          <!-- Model Settings Dropdown Popover -->
+          <div
+            id="header-model-popover"
+            x-show="showModelPopover"
+            x-cloak
+            x-transition.opacity.duration.100ms
+            class="absolute left-0 top-full mt-1.5 w-[410px] max-w-[94vw] max-h-[82vh] overflow-y-auto rounded-md bg-[#191b20] border border-[#2b2f38] shadow-xl p-3.5 z-40 space-y-3"
+          >
+            <!-- Popover Header + Refresh Button -->
+            <div
+              class="flex items-center justify-between gap-2 pb-2 border-b border-[#242830]"
+            >
+              <div class="min-w-0">
+                <div
+                  class="text-xs font-semibold text-[#eceef2] flex items-center gap-1.5"
+                >
+                  <span>Multi-LLM Task Router</span>
+                  <span
+                    x-show="availableModels.length > 0"
+                    class="px-1.5 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[10px] font-mono tabular-nums text-[#9ca3af]"
+                    x-text="`${availableModels.length} Gemini`"
+                  ></span>
+                </div>
+                <p class="text-[11px] text-[#6b7280] mt-0.5">
+                  9Router (Hermes) cho viết bài &amp; phản biện · Gemini cho PDF
+                  Data, Plan &amp; Quant Code. Lưu trực tiếp SQLite.
+                </p>
+              </div>
+              <button
+                type="button"
+                @click="loadAvailableModels(true)"
+                :disabled="isLoadingModels"
+                title="Refresh available models from Gemini API"
+                class="btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium disabled:opacity-50 shrink-0"
+              >
+                <svg
+                  class="w-3 h-3"
+                  :class="isLoadingModels ? 'animate-spin' : ''"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                  />
+                </svg>
+                <span
+                  x-text="isLoadingModels ? 'Loading...' : 'Refresh'"
+                ></span>
+              </button>
+            </div>
+
+            <!-- API Warning Notice -->
+            <div
+              x-show="modelsError"
+              class="rounded status-badge-warn px-2.5 py-1.5 text-[11px] leading-snug"
+              x-text="modelsError"
+            ></div>
+
+            <!-- GROUP 1: Data / Code Model (Gemini) -->
+            <div
+              class="rounded bg-[#15171c] border border-[#2b2f38] p-2.5 space-y-2"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <label
+                  for="model-data-code-select"
+                  class="text-[11px] font-semibold text-[#eceef2]"
+                >
+                  1. Data/Code Model (Gemini)
+                </label>
+                <span class="text-[10px] text-[#6b7280]"
+                  >PDF Tables · Plan JSON · Quant</span
+                >
+              </div>
+              <select
+                id="model-data-code-select"
+                x-model="modelDraft.model_data_code"
+                class="ed-input w-full rounded text-xs font-mono px-2.5 py-1.5"
+              >
+                <template
+                  x-for="m in modelSelectOptions"
+                  :key="`datacode-${m}`"
+                >
+                  <option :value="m" x-text="m"></option>
+                </template>
+              </select>
+              <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+                <div>
+                  <label
+                    for="model-smart-select"
+                    class="text-[10px] text-[#9ca3af] block mb-0.5"
+                    >Gemini Smart (Fallback)</label
+                  >
+                  <select
+                    id="model-smart-select"
+                    x-model="modelDraft.model_smart"
+                    class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                  >
+                    <template
+                      x-for="m in modelSelectOptions"
+                      :key="`smart-${m}`"
+                    >
+                      <option :value="m" x-text="m"></option>
+                    </template>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    for="model-fast-select"
+                    class="text-[10px] text-[#9ca3af] block mb-0.5"
+                    >Gemini Fast</label
+                  >
+                  <select
+                    id="model-fast-select"
+                    x-model="modelDraft.model_fast"
+                    class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                  >
+                    <template
+                      x-for="m in modelSelectOptions"
+                      :key="`fast-${m}`"
+                    >
+                      <option :value="m" x-text="m"></option>
+                    </template>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- GROUP 2: 9Router (Hermes Prose Engine) & Prose Writer Model -->
+            <div
+              class="rounded bg-[#15171c] border border-[#2b2f38] p-2.5 space-y-2.5"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span
+                    class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                    :class="nineRouterStatus.connected ? 'status-dot-ok' : (nineRouterStatus.checked ? 'status-dot-err' : 'status-dot-idle')"
+                    :title="nineRouterStatus.connected ? '9Router Connected' : (nineRouterStatus.error || 'Chưa kiểm tra kết nối 9Router')"
+                  ></span>
+                  <span class="text-[11px] font-semibold text-[#eceef2] truncate">
+                    2. 9Router (Hermes Prose Engine)
+                  </span>
+                </div>
+                <label
+                  class="inline-flex items-center gap-1.5 cursor-pointer shrink-0 select-none"
+                >
+                  <input
+                    id="popover-use-9router-toggle"
+                    type="checkbox"
+                    x-model="modelDraft.use_9router_for_prose"
+                    class="w-3.5 h-3.5 rounded border-[#30343d] bg-[#202227]"
+                  />
+                  <span
+                    class="px-1.5 py-0.5 rounded text-[10px] font-mono border"
+                    :class="modelDraft.use_9router_for_prose
+                      ? 'status-badge-ok'
+                      : 'status-badge-neutral'"
+                    x-text="modelDraft.use_9router_for_prose ? '9Router ON' : 'Gemini Only'"
+                  ></span>
+                </label>
+              </div>
+              <p class="text-[10.5px] text-[#6b7280] leading-snug">
+                Prose Writer Model: chuyển Writer, DialecticalAgent, Critic
+                &amp; Humanizer sang Hermes qua 9Router. Tự động dự phòng sang
+                Gemini nếu 9Router gặp lỗi.
+              </p>
+
+              <!-- 9Router Fields -->
+              <div class="space-y-2">
+                <div class="grid grid-cols-1 gap-1.5">
+                  <div>
+                    <label
+                      for="popover-nine-router-url"
+                      class="text-[10px] text-[#9ca3af] block mb-0.5"
+                      >9Router Base URL</label
+                    >
+                    <input
+                      id="popover-nine-router-url"
+                      type="text"
+                      x-model="modelDraft.nine_router_base_url"
+                      placeholder="http://localhost:20128/v1"
+                      class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                    />
+                  </div>
+                  <div class="flex items-end gap-1.5">
+                    <div class="flex-1 min-w-0">
+                      <label
+                        for="popover-nine-router-key"
+                        class="text-[10px] text-[#9ca3af] block mb-0.5"
+                        >9Router API Key</label
+                      >
+                      <input
+                        id="popover-nine-router-key"
+                        type="password"
+                        x-model="modelDraft.nine_router_api_key"
+                        placeholder="9router"
+                        class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                      />
+                    </div>
+                    <button
+                      id="popover-fetch-9router-btn"
+                      type="button"
+                      @click="fetch9RouterModels('popover')"
+                      :disabled="isLoading9RouterModels"
+                      class="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium shrink-0 disabled:opacity-50"
+                      title="Tải danh sách model từ 9Router (/models)"
+                    >
+                      <span
+                        class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                        :class="nineRouterStatus.connected ? 'status-dot-ok' : (nineRouterStatus.checked ? 'status-dot-err' : 'status-dot-idle')"
+                      ></span>
+                      <span
+                        x-text="isLoading9RouterModels ? 'Fetching...' : 'Fetch Models'"
+                      ></span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 9Router Connection Status Feedback -->
+                <div
+                  x-show="nineRouterStatus.checked"
+                  class="rounded px-2 py-1 text-[10.5px] font-mono flex items-center justify-between gap-2"
+                  :class="nineRouterStatus.connected ? 'status-badge-ok' : 'status-badge-warn'"
+                >
+                  <span
+                    class="truncate"
+                    x-text="nineRouterStatus.connected
+                      ? `Connected · ${nineRouterModels.length} model(s)`
+                      : (nineRouterStatus.error || 'Không kết nối được 9Router (sẽ fallback Gemini)')"
+                  ></span>
+                </div>
+
+                <!-- Quick Hermes Presets -->
+                <div class="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-3-llama-3.1-70b'; modelDraft.use_9router_for_prose = true"
+                    class="btn-secondary px-1.5 py-0.5 rounded text-[10px] font-mono"
+                  >
+                    Hermes-3 70B
+                  </button>
+                  <button
+                    type="button"
+                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-3-llama-3.1-8b'; modelDraft.use_9router_for_prose = true"
+                    class="btn-secondary px-1.5 py-0.5 rounded text-[10px] font-mono"
+                  >
+                    Hermes-3 8B
+                  </button>
+                  <button
+                    type="button"
+                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-4-70b'; modelDraft.use_9router_for_prose = true"
+                    class="btn-secondary px-1.5 py-0.5 rounded text-[10px] font-mono"
+                  >
+                    Hermes-4 70B
+                  </button>
+                </div>
+
+                <!-- Hermes Model ID: Select from fetched list OR free-text input -->
+                <div class="space-y-1">
+                  <label
+                    for="popover-hermes-model-input"
+                    class="text-[10px] text-[#9ca3af] block"
+                    >Hermes Model ID (chọn hoặc nhập tự do)</label
+                  >
+                  <select
+                    x-show="nineRouterModels.length > 0"
+                    aria-label="Chọn model từ 9Router"
+                    @change="if ($event.target.value) modelDraft.hermes_prose_model = $event.target.value"
+                    :value="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : ''"
+                    class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                  >
+                    <option value="">-- Chọn model từ 9Router (Hermes ưu tiên đầu) --</option>
+                    <template
+                      x-for="m in nineRouterModels"
+                      :key="`popover-nr-${m}`"
+                    >
+                      <option :value="m" x-text="m"></option>
+                    </template>
+                  </select>
+                  <input
+                    id="popover-hermes-model-input"
+                    type="text"
+                    x-model="modelDraft.hermes_prose_model"
+                    placeholder="nousresearch/hermes-3-llama-3.1-70b"
+                    class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                  />
+                </div>
+              </div>
+
+              <!-- Optional Legacy External Prose Writer (OpenRouter / Groq) -->
+              <div class="pt-1 border-t border-[#242830]">
+                <button
+                  type="button"
+                  @click="showLegacyProseFields = !showLegacyProseFields"
+                  class="text-[10.5px] text-[#9ca3af] hover:text-[#eceef2] flex items-center gap-1 transition-colors"
+                >
+                  <span x-text="showLegacyProseFields ? '▾' : '▸'"></span>
+                  <span>Tùy chọn khác: External Prose Writer (OpenRouter / Groq)</span>
+                </button>
+                <div
+                  x-show="showLegacyProseFields"
+                  x-cloak
+                  class="mt-2 space-y-1.5"
+                >
+                  <div>
+                    <label
+                      for="model-prose-writer-input"
+                      class="text-[10px] text-[#9ca3af] block mb-0.5"
+                      >Model ID (Claude / GPT / DeepSeek / Qwen / Llama)</label
+                    >
+                    <input
+                      id="model-prose-writer-input"
+                      type="text"
+                      x-model="modelDraft.model_prose_writer"
+                      placeholder="anthropic/claude-3.7-sonnet hoặc để trống"
+                      class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      for="prose-writer-base-url-input"
+                      class="text-[10px] text-[#9ca3af] block mb-0.5"
+                      >OpenAI-Compatible Base URL</label
+                    >
+                    <input
+                      id="prose-writer-base-url-input"
+                      type="text"
+                      x-model="modelDraft.prose_writer_base_url"
+                      placeholder="https://openrouter.ai/api/v1"
+                      class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      for="prose-writer-api-key-input"
+                      class="text-[10px] text-[#9ca3af] block mb-0.5"
+                    >
+                      Prose Writer API Key
+                      <span
+                        x-show="modelConfig.prose_writer_api_key_configured"
+                        class="status-text-ok ml-1"
+                        >(Đã lưu)</span
+                      >
+                    </label>
+                    <input
+                      id="prose-writer-api-key-input"
+                      type="password"
+                      x-model="modelDraft.prose_writer_api_key"
+                      :placeholder="modelConfig.prose_writer_api_key_configured ? '•••••••• (nhập key mới để cập nhật)' : 'sk-or-v1-... / sk-... / gsk_...'"
+                      class="ed-input w-full rounded text-[11px] font-mono px-2 py-1"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Ordered Fallback Models Chain -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-medium text-[#d1d5db]">
+                  Fallback Models (Priority Order)
+                </span>
+                <span
+                  class="text-[10px] font-mono tabular-nums text-[#6b7280]"
+                  x-text="`${modelDraft.model_fallbacks.length} configured`"
+                ></span>
+              </div>
+
+              <div
+                x-show="modelDraft.model_fallbacks.length === 0"
+                class="rounded border border-dashed border-[#3c4250] px-2.5 py-2 text-[11px] text-[#6b7280] text-center"
+              >
+                No fallback models configured.
+              </div>
+
+              <div
+                x-show="modelDraft.model_fallbacks.length > 0"
+                class="space-y-1 max-h-32 overflow-y-auto pr-0.5"
+              >
+                <template
+                  x-for="(fb, idx) in modelDraft.model_fallbacks"
+                  :key="`fb-${fb}-${idx}`"
+                >
+                  <div
+                    class="flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-[#21242b] border border-[#2b2f38]"
+                  >
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span
+                        class="text-[10px] font-mono tabular-nums text-[#6b7280] w-4 shrink-0"
+                        x-text="`${idx + 1}.`"
+                      ></span>
+                      <span
+                        class="text-[11px] font-mono text-[#eceef2] truncate"
+                        :title="fb"
+                        x-text="fb"
+                      ></span>
+                    </div>
+                    <div class="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        @click="moveFallbackModel(idx, -1)"
+                        :disabled="idx === 0"
+                        title="Move up"
+                        class="p-0.5 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#282c34] disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        <svg
+                          class="w-3 h-3"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            d="M5 15l7-7 7 7"
+                          />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        @click="moveFallbackModel(idx, 1)"
+                        :disabled="idx === modelDraft.model_fallbacks.length - 1"
+                        title="Move down"
+                        class="p-0.5 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#282c34] disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        <svg
+                          class="w-3 h-3"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            d="M19 9l-7 7-7-7"
+                          />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        @click="removeFallbackModel(idx)"
+                        title="Remove fallback"
+                        class="p-0.5 rounded text-[#9ca3af] hover:text-[#fca5a5] hover:bg-[rgba(248,113,113,0.12)]"
+                      >
+                        <svg
+                          class="w-3 h-3"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            d="M6 18L18 6M6 6l12 12"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+
+              <!-- Add Fallback Selector -->
+              <div class="flex items-center gap-1.5 pt-0.5">
+                <select
+                  aria-label="Add fallback model"
+                  x-model="fallbackToAdd"
+                  class="ed-input flex-1 min-w-0 rounded text-[11px] font-mono px-2 py-1.5"
+                >
+                  <option value="">+ Add fallback model...</option>
+                  <template
+                    x-for="m in availableFallbackAdditions"
+                    :key="`add-fb-${m}`"
+                  >
+                    <option :value="m" x-text="m"></option>
+                  </template>
+                </select>
+                <button
+                  type="button"
+                  @click="addFallbackModel()"
+                  :disabled="!fallbackToAdd"
+                  class="btn-secondary px-2.5 py-1.5 rounded text-[11px] font-medium disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                >
+                  Add
+                </button>
+              </div>
+              <p class="text-[10px] text-[#6b7280] leading-snug">
+                404/unsupported skips instantly; 503/429 slides down chain after
+                retries.
+              </p>
+            </div>
+
+            <!-- Popover Footer Actions -->
+            <div
+              class="flex items-center justify-between gap-2 pt-2 border-t border-[#242830]"
+            >
+              <button
+                type="button"
+                @click="resetModelDraft()"
+                :disabled="!hasUnsavedModelChanges || isSavingModels"
+                class="px-2.5 py-1.5 rounded text-[11px] font-medium text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#21242b] transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Reset
+              </button>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  @click="showModelPopover = false"
+                  class="btn-secondary px-2.5 py-1.5 rounded text-[11px] font-medium"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  @click="saveModelSettings()"
+                  :disabled="isSavingModels"
+                  class="btn-primary px-3 py-1.5 rounded text-[11px] disabled:opacity-50"
+                >
+                  <span
+                    x-text="isSavingModels ? 'Saving...' : 'Apply & Save'"
+                  ></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. API Keys Setup Button -->
+        <button
+          id="header-api-key-btn"
+          type="button"
+          @click="openApiKeyModal()"
+          class="h-7 inline-flex items-center gap-1.5 px-2.5 rounded border text-[11px] font-medium whitespace-nowrap transition-colors"
+          :class="apiKeyStatus.configured
+            ? 'bg-[#21242b] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:text-[#eceef2] hover:bg-[#282c34]'
+            : 'status-badge-warn hover:brightness-110'"
+          :title="apiKeyStatus.configured
+            ? `API Keys configured (${apiKeyStatus.source}) · Nhấn để cập nhật`
+            : 'Chưa cấu hình API Key · Nhấn để thiết lập'"
+        >
+          <span
+            class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+            :class="apiKeyStatus.configured ? 'status-dot-ok' : 'status-dot-warn'"
+          ></span>
+          <span>API Keys</span>
+          <span
+            class="font-mono tabular-nums text-[10px] text-[#6b7280] pl-1 border-l border-[#2b2f38]"
+            :class="!apiKeyStatus.configured ? 'status-text-warn border-[rgba(251,191,36,0.25)]' : ''"
+            x-text="apiKeyBadgeText"
+          ></span>
+        </button>
+
+        <!-- 3. Compact Pipeline Stage Indicator + Vertical 6-Step Popover -->
+        <div
+          class="relative flex items-center"
+          @click.outside="showStagePopover = false"
+          @keydown.escape.window="showStagePopover = false"
+        >
+          <button
+            id="header-stage-progress-btn"
+            type="button"
+            @click="showStagePopover = !showStagePopover"
+            aria-label="Pipeline stage progress"
+            :aria-expanded="showStagePopover"
+            class="h-7 inline-flex items-center gap-1.5 px-2.5 rounded border text-[11px] font-medium whitespace-nowrap transition-colors"
+            :class="showStagePopover
+              ? 'bg-[#282c34] border-[#4b5563] text-[#eceef2]'
+              : 'bg-[#21242b] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:text-[#eceef2]'"
+          >
+            <span
+              class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+              :class="{
+                'status-dot-ok': headerStageInfo.state === 'completed',
+                'status-dot-accent': headerStageInfo.state === 'active',
+                'status-dot-warn': headerStageInfo.state === 'paused',
+                'status-dot-err': headerStageInfo.state === 'error',
+                'status-dot-idle': headerStageInfo.state === 'pending',
+              }"
+            ></span>
+            <span
+              class="font-mono tabular-nums text-[11px]"
+              x-text="headerStageInfo.text"
+              >Stage 1/6 · Input</span
+            >
+            <svg
+              class="w-3 h-3 text-[#6b7280] transition-transform shrink-0"
+              :class="showStagePopover ? 'rotate-180 text-[#eceef2]' : ''"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M19 9l-7 7-7-7"
+              />
+            </svg>
+          </button>
+
+          <!-- Vertical 6-Step Progress Popover -->
+          <div
+            id="header-stage-popover"
+            x-show="showStagePopover"
+            x-cloak
+            x-transition.opacity.duration.100ms
+            class="absolute right-0 lg:left-0 top-full mt-1.5 w-60 rounded-md bg-[#191b20] border border-[#2b2f38] shadow-xl py-1.5 z-40"
+          >
+            <div
+              class="px-3 py-1.5 border-b border-[#242830] flex items-center justify-between"
+            >
+              <span
+                class="text-[10px] font-semibold uppercase tracking-wider text-[#6b7280]"
+              >
+                Pipeline Progress
+              </span>
+              <span
+                class="font-mono tabular-nums text-[10px] text-[#9ca3af]"
+                x-text="activeProject ? activeProject.stage : 'IDLE'"
+              ></span>
+            </div>
+            <div class="py-1">
+              <template x-for="(step, idx) in steps" :key="step.key">
+                <button
+                  type="button"
+                  @click="activeTab = (step.key === 'outline' ? 'outline' : 'pipeline'); showStagePopover = false"
+                  class="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left text-xs hover:bg-[#21242b] transition-colors"
+                >
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span
+                      class="w-4 h-4 rounded flex items-center justify-center shrink-0 font-mono tabular-nums text-[10px]"
+                      :class="{
+                        'status-badge-ok': getStepState(idx) === 'completed',
+                        'bg-[#282c34] text-[#eceef2] border border-[#6b8afd]/60': getStepState(idx) === 'active',
+                        'status-badge-warn': getStepState(idx) === 'paused',
+                        'status-badge-err': getStepState(idx) === 'error',
+                        'text-[#6b7280]': getStepState(idx) === 'pending',
+                      }"
+                    >
+                      <template x-if="getStepState(idx) === 'completed'">
+                        <svg
+                          class="w-3 h-3"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2.4"
+                            d="M5 13l4 4L19 7"
+                          />
+                        </svg>
+                      </template>
+                      <template x-if="getStepState(idx) !== 'completed'">
+                        <span x-text="step.num"></span>
+                      </template>
+                    </span>
+                    <span
+                      class="truncate"
+                      :class="{
+                        'text-[#eceef2] font-medium': getStepState(idx) === 'active' || getStepState(idx) === 'paused',
+                        'text-[#d1d5db]': getStepState(idx) === 'completed',
+                        'status-text-err font-medium': getStepState(idx) === 'error',
+                        'text-[#6b7280]': getStepState(idx) === 'pending',
+                      }"
+                      x-text="`${step.num}. ${step.label}`"
+                    ></span>
+                  </div>
+                  <span
+                    class="text-[10px] font-mono shrink-0"
+                    :class="{
+                      'status-text-ok': getStepState(idx) === 'completed',
+                      'status-text-accent': getStepState(idx) === 'active',
+                      'status-text-warn': getStepState(idx) === 'paused',
+                      'status-text-err': getStepState(idx) === 'error',
+                      'text-[#6b7280]': getStepState(idx) === 'pending',
+                    }"
+                    x-text="getStepState(idx) === 'completed' ? 'Done' : (getStepState(idx) === 'active' ? 'Active' : (getStepState(idx) === 'paused' ? 'Review' : (getStepState(idx) === 'error' ? 'Failed' : '—')))"
+                  ></span>
+                </button>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT CLUSTER: Primary Flat Pipeline Action -->
+      <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+        <template
+          x-if="activeProject && activeProject.stage === 'AWAITING_OUTLINE_APPROVAL'"
+        >
+          <button
+            type="button"
+            @click="activeTab = 'outline'"
+            class="h-7 px-2.5 rounded text-xs font-medium status-badge-warn hover:brightness-110 transition flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span class="w-1.5 h-1.5 rounded-full status-dot-warn"></span>
+            <span>Review Outline</span>
+          </button>
+        </template>
+
+        <button
+          type="button"
+          @click="activeProject?.stage === 'FAILED' ? resumePipeline() : runPipeline(activeProject?.stage === 'EXPORTED')"
+          :disabled="!activeProject || isRunning"
+          class="h-7 px-3 rounded text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+          :class="isRunning
+            ? 'bg-[#21242b] border border-[#2b2f38] text-[#9ca3af] font-medium'
+            : 'btn-primary'"
+        >
+          <svg
+            x-show="isRunning"
+            class="w-3.5 h-3.5 animate-spin shrink-0"
+            fill="none"
+            viewBox="0 0 24 24"
+          >
+            <circle
+              class="opacity-25"
+              cx="12"
+              cy="12"
+              r="10"
+              stroke="currentColor"
+              stroke-width="4"
+            ></circle>
+            <path
+              class="opacity-75"
+              fill="currentColor"
+              d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+            ></path>
+          </svg>
+          <svg
+            x-show="!isRunning"
+            class="w-3 h-3 shrink-0"
+            fill="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          <span
+            x-text="isRunning ? (activeProject?.stage || 'Running...') : (activeProject?.stage === 'FAILED' ? 'Resume Pipeline' : (activeProject?.stage === 'EXPORTED' ? 'Re-run Pipeline' : 'Run Pipeline'))"
+          ></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- =================================================================== -->
+    <!-- MAIN 3-COLUMN WORKSPACE WITH RESIZABLE SPLIT PANES                  -->
+    <!-- =================================================================== -->
+    <main
+      id="workspace-split-root"
+      class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden bg-[#141518]"
+    >
+      <!-- =============================================================== -->
+      <!-- COLUMN 1 — LEFT SIDEBAR (Resizable 240–420px, Collapsible)      -->
+      <!-- =============================================================== -->
+      <aside
+        x-show="!sidebarCollapsed"
+        :style="isDesktop ? { width: paneWidths.left + 'px' } : {}"
+        class="w-full shrink-0 bg-[#191b20] border-b lg:border-b-0 border-[#2b2f38] overflow-y-auto p-3.5 space-y-4"
+      >
+        <!-- Project Context -->
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2
+              class="text-[10.5px] font-semibold uppercase tracking-wider text-[#6b7280]"
+            >
+              Project Context
+            </h2>
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                @click="showNewProjectModal = true"
+                class="btn-secondary px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap"
+              >
+                + New
+              </button>
+              <button
+                x-show="activeProject"
+                type="button"
+                @click="deleteCurrentProject()"
+                title="Delete project"
+                class="p-1 rounded text-[#6b7280] hover:text-[#fca5a5] hover:bg-[rgba(248,113,113,0.12)] transition-colors"
+              >
+                <svg
+                  class="w-3.5 h-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <select
+            aria-label="Select project"
+            :value="activeProjectId"
+            @change="selectProject($event.target.value)"
+            class="ed-input w-full rounded text-xs px-2.5 py-1.5"
+          >
+            <option value="" x-show="projects.length === 0">
+              No projects — click + New
+            </option>
+            <template x-for="proj in projects" :key="proj.id">
+              <option
+                :value="proj.id"
+                x-text="`${proj.title} (${proj.stage})`"
+              ></option>
+            </template>
+          </select>
+
+          <template x-if="activeProject">
+            <div class="space-y-2 pt-0.5">
+              <p
+                class="text-xs text-[#9ca3af] line-clamp-2 leading-relaxed"
+                :title="activeProject.topic"
+                x-text="activeProject.topic"
+              ></p>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span
+                  class="px-1.5 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[#9ca3af] font-mono text-[10px]"
+                  x-text="activeProject.language.toUpperCase()"
+                ></span>
+                <span
+                  class="px-1.5 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[#9ca3af] font-mono tabular-nums text-[10px]"
+                  x-text="`${activeProject.target_word_count}w`"
+                ></span>
+                <span
+                  class="px-1.5 py-0.5 rounded font-mono text-[10px] truncate max-w-[165px]"
+                  :class="projectStageBadgeClass(activeProject.stage)"
+                  x-text="activeProject.stage === 'FAILED' && activeProject.failed_stage ? `FAILED · ${activeProject.failed_stage}` : activeProject.stage"
+                ></span>
+              </div>
+            </div>
+          </template>
+        </section>
+
+        <div
+          class="border-t border-[#242830]"
+          x-show="activeProject"
+          x-cloak
+        ></div>
+
+        <!-- Source Materials (Clean Dashed Dropzone + Editorial 2-Line File Rows) -->
+        <section class="space-y-2.5" x-show="activeProject" x-cloak>
+          <div class="flex items-center justify-between">
+            <h2
+              class="text-[10.5px] font-semibold uppercase tracking-wider text-[#6b7280]"
+            >
+              Source Materials
+            </h2>
+            <div class="flex items-center gap-1.5">
+              <span
+                x-show="tabularSummaries.length > 0"
+                class="px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums bg-[#21242b] border border-[#2b2f38] text-[#9ca3af]"
+                :title="`${tabularSummaries.length} bảng số liệu Excel/CSV đã trích xuất`"
+                x-text="`${tabularSummaries.length} tbl`"
+              ></span>
+              <span
+                class="text-[11px] font-mono tabular-nums text-[#6b7280]"
+                x-text="`${activeProject?.files?.length || 0}`"
+              ></span>
+            </div>
+          </div>
+
+          <!-- Clean Dashed Dropzone -->
+          <label
+            @dragover.prevent="isDraggingFiles = true"
+            @dragleave.prevent="isDraggingFiles = false"
+            @drop.prevent="handleFileDrop($event)"
+            class="block rounded-md cursor-pointer px-3 py-3 text-center"
+            :class="isDraggingFiles ? 'dropzone-active' : 'dropzone-idle'"
+            title="Hỗ trợ Báo cáo tài chính / Báo cáo vĩ mô (PDF), bảng dữ liệu định lượng (CSV/XLSX), giáo trình &amp; slide (PDF/PPTX)"
+          >
+            <input
+              type="file"
+              multiple
+              accept=".pdf,.pptx,.md,.txt,.xlsx,.csv"
+              @change="handleFileSelect($event)"
+              class="hidden"
+            />
+            <div class="space-y-0.5">
+              <p
+                class="text-xs font-medium text-[#eceef2]"
+                x-text="isUploadingFiles ? 'Đang tải tài liệu...' : '+ Thêm tài liệu nguồn'"
+              ></p>
+              <p class="text-[10px] font-mono tracking-wide text-[#6b7280]">
+                PDF · CSV · XLSX · PPTX
+              </p>
+            </div>
+          </label>
+
+          <!-- Uploaded File List (Crisp 2-Line Rows with Right-Aligned Icons) -->
+          <div
+            class="divide-y divide-[#242830] max-h-60 overflow-y-auto"
+            x-show="(activeProject?.files?.length || 0) > 0"
+          >
+            <template x-for="file in (activeProject?.files || [])" :key="file.filename">
+              <div class="flex items-center justify-between gap-2 py-2 group">
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span
+                      class="px-1 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[9.5px] font-mono uppercase text-[#9ca3af] shrink-0 leading-none"
+                      x-text="file.file_type"
+                    ></span>
+                    <span
+                      class="text-xs text-[#eceef2] truncate"
+                      :title="file.filename"
+                      x-text="file.filename"
+                    ></span>
+                  </div>
+                  <div
+                    class="text-[10.5px] font-mono tabular-nums text-[#6b7280] truncate pl-0.5"
+                    :title="sourceMetadata[file.filename]?.cite_key ? `[@${sourceMetadata[file.filename].cite_key}]` : file.filename"
+                    x-text="formatFileMetaLine(file)"
+                  ></div>
+                </div>
+
+                <!-- Right-Aligned Compact Icon Controls -->
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    @click="openSourceMetaModal(file.filename)"
+                    :title="sourceMetadata[file.filename]?.cite_key ? `Sửa trích dẫn [@${sourceMetadata[file.filename].cite_key}]` : 'Sửa thông tin trích dẫn học thuật'"
+                    aria-label="Sửa thông tin trích dẫn"
+                    class="w-6 h-6 rounded inline-flex items-center justify-center text-[#6b7280] hover:text-[#eceef2] hover:bg-[#21242b] transition-colors"
+                  >
+                    <svg
+                      class="w-3.5 h-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.75"
+                        d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+                      />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    @click="deleteFile(file.filename)"
+                    title="Xóa tài liệu"
+                    aria-label="Delete file"
+                    class="w-6 h-6 rounded inline-flex items-center justify-center text-[#6b7280] hover:text-[#fca5a5] hover:bg-[rgba(248,113,113,0.12)] transition-colors text-sm leading-none"
+                  >
+                    &times;
+                  </button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <div
+          class="border-t border-[#242830]"
+          x-show="activeProject"
+          x-cloak
+        ></div>
+
+        <!-- Professor Profile — Minimalist Editorial Spec Card -->
+        <section
+          class="rounded-md bg-[#15171c] border border-[#2b2f38] overflow-hidden"
+          x-show="activeProject"
+          x-cloak
+        >
+          <div class="px-3 py-2.5 border-b border-[#242830] space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <h2
+                class="text-[10px] font-semibold uppercase tracking-wider text-[#6b7280]"
+              >
+                Professor Profile
+              </h2>
+              <button
+                type="button"
+                @click="showProfileDrawer = true"
+                class="text-[11px] font-medium text-[#9ca3af] hover:text-[#eceef2] transition-colors"
+              >
+                Edit
+              </button>
+            </div>
+            <p
+              class="text-xs font-medium text-[#eceef2] truncate"
+              :title="profile.profile_name || 'Standard Academic Professor'"
+              x-text="profile.profile_name || 'Standard Academic Professor'"
+            ></p>
+          </div>
+
+          <dl class="divide-y divide-[#242830] text-[11px]">
+            <div
+              class="px-3 py-1.5 grid grid-cols-[96px_1fr] items-center gap-2"
+            >
+              <dt class="text-[#6b7280]">Chuẩn trích dẫn</dt>
+              <dd
+                class="font-mono text-[#eceef2] text-right truncate"
+                x-text="profile.citation_style"
+              ></dd>
+            </div>
+            <div
+              class="px-3 py-1.5 grid grid-cols-[96px_1fr] items-center gap-2"
+            >
+              <dt class="text-[#6b7280]">Văn phong</dt>
+              <dd
+                class="text-[#d1d5db] text-right truncate"
+                :title="profileStyleSummary"
+                x-text="profileStyleSummary"
+              ></dd>
+            </div>
+            <div
+              class="px-3 py-1.5 grid grid-cols-[96px_1fr] items-center gap-2"
+            >
+              <dt class="text-[#6b7280]">Rubric</dt>
+              <dd
+                class="font-mono tabular-nums text-right truncate"
+                :class="(profile.rubric_criteria?.length || 0) > 0 ? 'text-[#eceef2]' : 'text-[#6b7280]'"
+                x-text="profileRubricSummary"
+              ></dd>
+            </div>
+          </dl>
+        </section>
+      </aside>
+
+      <!-- SPLIT RESIZER 1: Left Sidebar <-> Workspace -->
+      <div
+        id="split-resizer-left"
+        x-show="!sidebarCollapsed"
+        @mousedown.prevent="startPaneResize('left', $event)"
+        @dblclick="resetPaneWidths()"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize left sidebar"
+        title="Kéo để thay đổi chiều rộng · Double-click để đặt lại mặc định"
+        class="hidden lg:block split-resizer"
+        :class="resizingPane === 'left' ? 'is-dragging' : ''"
+      ></div>
+
+      <!-- =============================================================== -->
+      <!-- COLUMN 2 — CENTER PANEL: Main Workspace (Resizable 360–720px)   -->
+      <!-- =============================================================== -->
+      <section
+        :style="isDesktop ? { width: paneWidths.center + 'px' } : {}"
+        class="w-full lg:shrink-0 min-w-0 flex-1 lg:flex-none flex flex-col bg-[#191b20] overflow-hidden"
+      >
+        <!-- Workspace Tab Bar -->
+        <div
+          class="h-10 shrink-0 px-3.5 border-b border-[#2b2f38] bg-[#191b20] flex items-center justify-between gap-2"
+        >
+          <div
+            class="flex items-center gap-1 h-full overflow-x-auto no-scrollbar"
+          >
+            <button
+              type="button"
+              @click="activeTab = 'pipeline'"
+              class="h-full px-2.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              :class="activeTab === 'pipeline' ? 'workspace-tab-active' : 'workspace-tab-idle'"
+            >
+              <span>Pipeline</span>
+              <span
+                class="font-mono tabular-nums text-[11px] text-[#6b7280]"
+                x-text="`(${drafts.length})`"
+              ></span>
+            </button>
+
+            <button
+              type="button"
+              @click="activeTab = 'outline'"
+              class="h-full px-2.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              :class="activeTab === 'outline' ? 'workspace-tab-active' : 'workspace-tab-idle'"
+            >
+              <span>Outline</span>
+              <span
+                x-show="activeProject?.stage === 'AWAITING_OUTLINE_APPROVAL'"
+                class="w-1.5 h-1.5 rounded-full status-dot-warn"
+              ></span>
+            </button>
+
+            <button
+              type="button"
+              @click="activeTab = 'citations'"
+              class="h-full px-2.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              :class="activeTab === 'citations' ? 'workspace-tab-active' : 'workspace-tab-idle'"
+            >
+              <span>Sources</span>
+              <span
+                class="font-mono tabular-nums text-[11px] text-[#6b7280]"
+                x-text="`(${bibtexEntries.length + (assetCatalog.assets?.length || 0)})`"
+              ></span>
+            </button>
+
+            <button
+              type="button"
+              @click="activeTab = 'critic'"
+              class="h-full px-2.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              :class="activeTab === 'critic' ? 'workspace-tab-active' : 'workspace-tab-idle'"
+            >
+              <span>Audit</span>
+              <span
+                x-show="auditSummary.rubric_match !== null"
+                class="font-mono tabular-nums text-[11px]"
+                :class="rubricTextClass(auditSummary.rubric_match)"
+                x-text="`(${auditSummary.rubric_match}%)`"
+              ></span>
+            </button>
+          </div>
+
+          <button
+            x-show="activeProject"
+            type="button"
+            @click="hydrateProjectState(activeProjectId)"
+            title="Refresh workspace state"
+            class="p-1.5 rounded text-[#6b7280] hover:text-[#eceef2] hover:bg-[#21242b] transition-colors shrink-0"
+          >
+            <svg
+              class="w-3.5 h-3.5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Scrollable Main Workspace Viewport -->
+        <div class="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+          <!-- Empty State when no project selected -->
+          <template x-if="!activeProject">
+            <div
+              class="h-full min-h-[340px] flex flex-col items-center justify-center text-center p-8 ed-card rounded-md"
+            >
+              <div
+                class="w-10 h-10 rounded-md bg-[#21242b] border border-[#2b2f38] flex items-center justify-center text-[#9ca3af] mb-4"
+              >
+                <svg
+                  class="w-5 h-5"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.75"
+                    d="M12 4v16m8-8H4"
+                  />
+                </svg>
+              </div>
+              <h2 class="text-sm font-semibold text-[#eceef2]">
+                Khởi tạo Báo cáo Nghiên cứu Tài chính – Kinh tế
+              </h2>
+              <p class="text-xs text-[#9ca3af] max-w-md mt-1.5 leading-relaxed">
+                Tải lên báo cáo tài chính, bộ dữ liệu CSV/XLSX hoặc tài liệu học
+                thuật, cấu hình Professor Profile và chạy quy trình 6 bước chuẩn
+                mực.
+              </p>
+              <button
+                type="button"
+                @click="showNewProjectModal = true"
+                class="btn-primary mt-5 px-4 py-2 rounded text-xs"
+              >
+                + Create New Project
+              </button>
+            </div>
+          </template>
+
+          <!-- ========================================================= -->
+          <!-- TAB 1: PIPELINE (Editorial Section Cards)                 -->
+          <!-- ========================================================= -->
+          <div
+            x-show="activeProject && activeTab === 'pipeline'"
+            x-cloak
+            class="space-y-4"
+          >
+            <!-- HITL Pause Banner -->
+            <div
+              x-show="activeProject?.stage === 'AWAITING_OUTLINE_APPROVAL'"
+              class="rounded-md p-3 bg-[rgba(251,191,36,0.08)] border border-[rgba(251,191,36,0.25)] flex flex-wrap items-center justify-between gap-3"
+            >
+              <div class="space-y-0.5">
+                <p class="text-xs font-semibold status-text-warn">
+                  Stage 4 Outline Gate — Cần phê duyệt dàn ý
+                </p>
+                <p class="text-[11px] text-[#9ca3af]">
+                  Kiểm tra luận điểm, trích dẫn xác thực và biểu đồ phân bổ
+                  trước khi chạy Stage 5 Drafting.
+                </p>
+              </div>
+              <button
+                type="button"
+                @click="activeTab = 'outline'"
+                class="btn-primary px-3 py-1.5 rounded text-xs whitespace-nowrap"
+              >
+                Open Outline Editor &rarr;
+              </button>
+            </div>
+
+            <!-- Section Cards -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <h3
+                  class="text-[10.5px] font-semibold uppercase tracking-wider text-[#6b7280]"
+                >
+                  Drafting Sections
+                </h3>
+                <span class="text-[11px] text-[#6b7280]">
+                  <span
+                    class="font-mono tabular-nums text-[#eceef2]"
+                    x-text="`${drafts.filter(d => d.status === 'approved').length}/${drafts.length}`"
+                  ></span>
+                  approved
+                </span>
+              </div>
+
+              <template x-if="drafts.length === 0">
+                <div
+                  class="ed-card rounded-md p-6 text-center text-xs text-[#6b7280]"
+                >
+                  Các phần bản thảo sẽ xuất hiện tại đây sau khi Stage 4 tạo dàn
+                  ý và Stage 5 bắt đầu soạn thảo.
+                </div>
+              </template>
+
+              <template x-for="sec in drafts" :key="sec.section_id">
+                <div
+                  class="ed-card rounded-md overflow-hidden transition-colors hover:border-[#3c4250]"
+                >
+                  <!-- Card Header Row -->
+                  <button
+                    type="button"
+                    @click="toggleSectionExpand(sec.section_id)"
+                    class="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[#21242b]/70 transition-colors text-left"
+                  >
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <!-- Flat Status Indicator -->
+                      <span
+                        class="w-4 h-4 rounded flex items-center justify-center shrink-0"
+                        :class="{
+                          'status-text-ok': sec.status === 'approved',
+                          'status-text-accent': sec.status === 'drafting',
+                          'status-text-warn': sec.status === 'revising',
+                          'status-text-err': sec.status === 'failed',
+                          'text-[#6b7280]': sec.status === 'pending',
+                        }"
+                      >
+                        <template x-if="sec.status === 'approved'">
+                          <svg
+                            class="w-3.5 h-3.5"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              stroke-width="2.4"
+                              d="M5 13l4 4L19 7"
+                            />
+                          </svg>
+                        </template>
+                        <template x-if="sec.status !== 'approved'">
+                          <span
+                            class="w-1.5 h-1.5 rounded-full bg-current"
+                          ></span>
+                        </template>
+                      </span>
+
+                      <span
+                        class="text-[13px] font-medium text-[#eceef2] truncate"
+                        :title="sec.title"
+                        x-text="sec.title"
+                      ></span>
+                    </div>
+
+                    <div
+                      class="flex items-center gap-2 shrink-0 whitespace-nowrap"
+                    >
+                      <span
+                        class="font-mono tabular-nums text-[11px] text-[#9ca3af]"
+                        x-text="`${sec.word_count || 0}${sec.target_words ? '/' + sec.target_words : ''}w`"
+                      ></span>
+                      <span
+                        x-show="sec.rubric_score !== null"
+                        class="font-mono tabular-nums text-[11px] font-medium px-1.5 py-0.5 rounded"
+                        :class="rubricBadgeClass(sec.rubric_score)"
+                        x-text="`${sec.rubric_score}%`"
+                      ></span>
+                      <svg
+                        class="w-3.5 h-3.5 text-[#6b7280] transition-transform shrink-0"
+                        :class="expandedSections[sec.section_id] ? 'rotate-180 text-[#eceef2]' : ''"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </div>
+                  </button>
+
+                  <!-- Collapsed Preview: Max 3 Citation Keys + "+N more" -->
+                  <div
+                    x-show="!expandedSections[sec.section_id] && (sec.cite_keys_used?.length || 0) > 0"
+                    class="px-3.5 pb-2.5 flex items-center gap-1 flex-nowrap overflow-hidden"
+                  >
+                    <template
+                      x-for="ck in (sec.cite_keys_used || []).slice(0, 3)"
+                      :key="`collapsed-${sec.section_id}-${ck}`"
+                    >
+                      <span
+                        class="cite-chip px-1.5 py-0.5 rounded text-[10px] font-mono whitespace-nowrap shrink-0"
+                        x-text="ck.startsWith('[') ? ck : `[${ck}]`"
+                      ></span>
+                    </template>
+                    <button
+                      type="button"
+                      x-show="(sec.cite_keys_used?.length || 0) > 3"
+                      @click="toggleSectionExpand(sec.section_id)"
+                      class="cite-chip-btn px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0"
+                      x-text="`+${(sec.cite_keys_used?.length || 0) - 3} more`"
+                    ></button>
+                  </div>
+
+                  <!-- Expanded Section Details: Citations, Figures & Direct Markdown Editor -->
+                  <div
+                    x-show="expandedSections[sec.section_id]"
+                    x-cloak
+                    class="px-3.5 pb-3.5 pt-3 border-t border-[#242830] bg-[#15171c] space-y-3"
+                  >
+                    <!-- Section Meta & Full Citation List -->
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span
+                        class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[#21242b] border border-[#2b2f38] text-[#9ca3af]"
+                        x-text="sec.section_id"
+                      ></span>
+                      <span
+                        x-show="sec.iteration > 0"
+                        class="px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums bg-[#21242b] border border-[#2b2f38] text-[#9ca3af]"
+                        x-text="`Iter ${sec.iteration}/3`"
+                      ></span>
+                      <template
+                        x-for="ck in (sec.cite_keys_used || [])"
+                        :key="`full-${sec.section_id}-${ck}`"
+                      >
+                        <span
+                          class="cite-chip px-1.5 py-0.5 rounded text-[10px] font-mono"
+                          x-text="ck.startsWith('[') ? ck : `[${ck}]`"
+                        ></span>
+                      </template>
+                      <template
+                        x-for="fig in (sec.figures_used || [])"
+                        :key="`chip-${sec.section_id}-${fig}`"
+                      >
+                        <button
+                          type="button"
+                          @click="lightboxAsset = { url: assetUrl(fig), caption: fig }"
+                          class="btn-secondary inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px]"
+                        >
+                          <img
+                            :src="assetUrl(fig)"
+                            :alt="fig"
+                            class="w-3.5 h-3.5 rounded-sm object-cover"
+                          />
+                          <span
+                            class="font-mono truncate max-w-[140px]"
+                            x-text="fig.split('/').pop()"
+                          ></span>
+                        </button>
+                      </template>
+                    </div>
+
+                    <!-- Figure Thumbnails + Instant Manual Replace -->
+                    <div
+                      class="grid grid-cols-2 sm:grid-cols-3 gap-2"
+                      x-show="(sec.figures_used?.length || 0) > 0"
+                    >
+                      <template
+                        x-for="fig in (sec.figures_used || [])"
+                        :key="`thumb-${sec.section_id}-${fig}`"
+                      >
+                        <div
+                          class="rounded border border-[#2b2f38] bg-[#141518] p-1.5 flex flex-col gap-1.5"
+                        >
+                          <img
+                            :src="assetUrl(fig)"
+                            :alt="fig"
+                            @click="lightboxAsset = { url: assetUrl(fig), caption: fig }"
+                            class="max-h-32 w-full object-contain rounded-sm cursor-zoom-in"
+                          />
+                          <div
+                            class="flex items-center justify-between gap-1 px-0.5"
+                          >
+                            <span
+                              class="text-[10px] font-mono text-[#6b7280] truncate"
+                              :title="fig"
+                              x-text="fig.split('/').pop()"
+                            ></span>
+                            <label
+                              class="btn-secondary inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer shrink-0"
+                              title="Thay thế ảnh bằng file tự chỉnh sửa (0 LLM calls)"
+                            >
+                              <span
+                                x-text="isReplacingFigure ? '...' : 'Replace'"
+                              ></span>
+                              <input
+                                type="file"
+                                accept=".png,.jpg,.jpeg,.svg"
+                                class="hidden"
+                                :disabled="isReplacingFigure"
+                                @change="replaceProjectFigure(fig, $event)"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
+
+                    <!-- Draft Markdown Content + Direct Web Edit Text -->
+                    <div class="space-y-2">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-medium text-[#6b7280]">
+                          Nội dung chương (Markdown)
+                        </span>
+                        <div class="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            x-show="editingDraftSectionId !== sec.section_id"
+                            @click="startEditingDraft(sec)"
+                            class="btn-secondary px-2 py-1 rounded text-[11px] font-medium"
+                          >
+                            Edit Text
+                          </button>
+                          <template
+                            x-if="editingDraftSectionId === sec.section_id"
+                          >
+                            <div class="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                @click="cancelEditingDraft()"
+                                :disabled="isSavingDraft"
+                                class="btn-secondary px-2 py-1 rounded text-[11px]"
+                              >
+                                Hủy
+                              </button>
+                              <button
+                                type="button"
+                                @click="saveEditedDraft(sec.section_id)"
+                                :disabled="isSavingDraft"
+                                class="btn-primary px-2.5 py-1 rounded text-[11px] disabled:opacity-50"
+                              >
+                                <span
+                                  x-text="isSavingDraft ? 'Đang lưu...' : 'Lưu & Biên dịch lại'"
+                                ></span>
+                              </button>
+                            </div>
+                          </template>
+                        </div>
+                      </div>
+
+                      <textarea
+                        x-show="editingDraftSectionId === sec.section_id"
+                        x-model="draftEditBuffer"
+                        rows="12"
+                        class="ed-input w-full rounded p-2.5 font-mono text-xs leading-relaxed"
+                        placeholder="Chỉnh sửa trực tiếp nội dung Markdown của chương..."
+                      ></textarea>
+
+                      <pre
+                        x-show="editingDraftSectionId !== sec.section_id"
+                        class="whitespace-pre-wrap font-mono text-xs text-[#d1d5db] leading-relaxed max-h-72 overflow-y-auto"
+                        x-text="sec.content_md || 'Draft not yet generated for this section.'"
+                      ></pre>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- ========================================================= -->
+          <!-- TAB 2: OUTLINE EDITOR + APPROVE & START DRAFTING          -->
+          <!-- ========================================================= -->
+          <div
+            x-show="activeProject && activeTab === 'outline'"
+            x-cloak
+            class="space-y-4"
+          >
+            <template x-if="!outline">
+              <div class="ed-card rounded-md p-8 text-center space-y-3">
+                <p class="text-sm font-medium text-[#eceef2]">
+                  No Stage 4 Outline Generated Yet
+                </p>
+                <p class="text-xs text-[#9ca3af] max-w-md mx-auto">
+                  Chạy pipeline để trích xuất tài liệu nguồn, nghiên cứu BibTeX
+                  xác thực và tạo dàn ý, hoặc tạo dàn ý thủ công bên dưới.
+                </p>
+                <div class="flex items-center justify-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    @click="runPipeline(false)"
+                    :disabled="isRunning"
+                    class="btn-primary px-3.5 py-1.5 rounded text-xs"
+                  >
+                    Run Stages 1–4
+                  </button>
+                  <button
+                    type="button"
+                    @click="addOutlineSection()"
+                    class="btn-secondary px-3.5 py-1.5 rounded text-xs font-medium"
+                  >
+                    + Start Manual Outline
+                  </button>
+                </div>
+              </div>
+            </template>
+
+            <template x-if="outline">
+              <div class="space-y-4">
+                <!-- Outline Header & Approval Actions -->
+                <div
+                  class="ed-card rounded-md p-4 space-y-3"
+                  :class="activeProject?.stage === 'AWAITING_OUTLINE_APPROVAL' ? 'border-[#4b5563]' : ''"
+                >
+                  <div
+                    class="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span
+                        class="text-[10.5px] font-semibold uppercase tracking-wider text-[#9ca3af]"
+                        >Stage 4 · HITL Outline Gate</span
+                      >
+                      <p class="text-xs text-[#6b7280] mt-0.5">
+                        Total target:
+                        <span
+                          class="font-mono tabular-nums text-[#eceef2]"
+                          x-text="`${outlineTotalWords}w`"
+                        ></span>
+                        across
+                        <span
+                          class="font-mono tabular-nums text-[#eceef2]"
+                          x-text="outline.sections.length"
+                        ></span>
+                        sections
+                      </p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <button
+                        type="button"
+                        @click="saveOutline()"
+                        :disabled="isSavingOutline"
+                        class="btn-secondary px-3 py-1.5 rounded text-xs font-medium disabled:opacity-50"
+                      >
+                        <span
+                          x-text="isSavingOutline ? 'Validating...' : 'Save Outline'"
+                        ></span>
+                      </button>
+                      <button
+                        id="approve-outline-btn"
+                        type="button"
+                        @click="approveOutline()"
+                        :disabled="isApprovingOutline || isRunning"
+                        class="btn-primary px-3.5 py-1.5 rounded text-xs flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <svg
+                          class="w-3.5 h-3.5"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2.2"
+                            d="M5 13l4 4L19 7"
+                          />
+                        </svg>
+                        <span
+                          x-text="isApprovingOutline ? 'Approving...' : 'Approve & Start Drafting'"
+                        ></span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Essay Title Input -->
+                  <label class="block">
+                    <span class="text-[11px] font-medium text-[#9ca3af]"
+                      >Essay Title</span
+                    >
+                    <input
+                      type="text"
+                      x-model="outline.title"
+                      class="ed-input mt-1 w-full rounded px-3 py-1.5 text-sm font-semibold"
+                    />
+                  </label>
+
+                  <!-- Deterministic Outline Validation Errors -->
+                  <div
+                    x-show="outlineErrors.length > 0"
+                    class="rounded p-3 bg-[rgba(248,113,113,0.08)] border border-[rgba(248,113,113,0.25)] space-y-1"
+                  >
+                    <p class="text-xs font-semibold status-text-err">
+                      Outline Validation Errors:
+                    </p>
+                    <ul
+                      class="list-disc pl-4 text-xs status-text-err opacity-90 space-y-0.5"
+                    >
+                      <template
+                        x-for="(err, eIdx) in outlineErrors"
+                        :key="eIdx"
+                      >
+                        <li x-text="err"></li>
+                      </template>
+                    </ul>
+                  </div>
+                </div>
+
+                <!-- Editable Outline Sections -->
+                <div class="space-y-3">
+                  <template
+                    x-for="(sec, sIdx) in outline.sections"
+                    :key="`${sec.id}-${sIdx}`"
+                  >
+                    <div class="ed-card rounded-md p-4 space-y-3">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span
+                          class="px-2 py-1 rounded bg-[#21242b] border border-[#2b2f38] font-mono text-xs text-[#9ca3af]"
+                          x-text="sec.id"
+                        ></span>
+                        <input
+                          type="text"
+                          x-model="sec.title"
+                          class="ed-input flex-1 min-w-[180px] rounded px-2.5 py-1.5 text-sm font-medium"
+                        />
+                        <label
+                          class="flex items-center gap-1.5 text-xs text-[#9ca3af]"
+                        >
+                          <span>Words</span>
+                          <input
+                            type="number"
+                            min="50"
+                            step="50"
+                            x-model.number="sec.target_words"
+                            class="ed-input w-20 rounded px-2 py-1.5 text-xs font-mono tabular-nums text-right"
+                          />
+                        </label>
+                        <div class="flex items-center gap-1">
+                          <button
+                            type="button"
+                            @click="moveOutlineSection(sIdx, -1)"
+                            :disabled="sIdx === 0"
+                            class="btn-secondary px-1.5 py-1 rounded disabled:opacity-30 text-xs"
+                          >
+                            &uarr;
+                          </button>
+                          <button
+                            type="button"
+                            @click="moveOutlineSection(sIdx, 1)"
+                            :disabled="sIdx === outline.sections.length - 1"
+                            class="btn-secondary px-1.5 py-1 rounded disabled:opacity-30 text-xs"
+                          >
+                            &darr;
+                          </button>
+                          <button
+                            type="button"
+                            @click="removeOutlineSection(sIdx)"
+                            class="px-1.5 py-1 rounded bg-[#21242b] border border-[#2b2f38] hover:border-[rgba(248,113,113,0.25)] text-[#9ca3af] hover:text-[#fca5a5] text-xs transition-colors"
+                          >
+                            &times;
+                          </button>
+                        </div>
+                      </div>
+
+                      <!-- Key Arguments -->
+                      <div class="space-y-1.5">
+                        <div class="text-[11px] font-medium text-[#6b7280]">
+                          Key Arguments
+                        </div>
+                        <template
+                          x-for="(arg, aIdx) in sec.key_arguments"
+                          :key="aIdx"
+                        >
+                          <div class="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              x-model="sec.key_arguments[aIdx]"
+                              class="ed-input flex-1 rounded px-2.5 py-1 text-xs"
+                            />
+                            <button
+                              type="button"
+                              @click="removeSectionArgument(sIdx, aIdx)"
+                              class="text-[#6b7280] hover:text-[#fca5a5] px-1 text-xs"
+                            >
+                              &times;
+                            </button>
+                          </div>
+                        </template>
+                        <div class="flex gap-1.5">
+                          <input
+                            type="text"
+                            x-model="sectionArgDrafts[sIdx]"
+                            @keydown.enter.prevent="addSectionArgument(sIdx)"
+                            placeholder="Add key argument..."
+                            class="ed-input flex-1 rounded border-dashed px-2.5 py-1 text-xs"
+                          />
+                          <button
+                            type="button"
+                            @click="addSectionArgument(sIdx)"
+                            class="btn-secondary px-2.5 py-1 rounded text-xs"
+                          >
+                            Add
+                          </button>
+                        </div>
+                      </div>
+
+                      <!-- Assigned Citations -->
+                      <div class="space-y-1.5">
+                        <div class="text-[11px] font-medium text-[#6b7280]">
+                          Assigned Verified Citations
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          <template
+                            x-for="ck in sec.assigned_cite_keys"
+                            :key="ck"
+                          >
+                            <span
+                              class="cite-chip inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono"
+                            >
+                              <span x-text="ck"></span>
+                              <button
+                                type="button"
+                                @click="toggleSectionCiteKey(sIdx, ck)"
+                                class="text-[#9ca3af] hover:text-[#eceef2]"
+                              >
+                                &times;
+                              </button>
+                            </span>
+                          </template>
+                        </div>
+                        <!-- Quick-toggle available BibTeX keys -->
+                        <div
+                          class="flex flex-wrap gap-1 pt-0.5"
+                          x-show="bibtexEntries.length > 0"
+                        >
+                          <template
+                            x-for="entry in bibtexEntries"
+                            :key="`pick-${sIdx}-${entry.cite_key}`"
+                          >
+                            <button
+                              type="button"
+                              @click="toggleSectionCiteKey(sIdx, entry.cite_key)"
+                              class="px-2 py-0.5 rounded text-[10px] font-mono border transition-colors"
+                              :class="sec.assigned_cite_keys.includes(entry.cite_key)
+                                ? 'spec-chip-active'
+                                : 'spec-chip-inactive'"
+                              x-text="`+ ${entry.cite_key}`"
+                            ></button>
+                          </template>
+                        </div>
+                        <div class="flex gap-1.5">
+                          <input
+                            type="text"
+                            x-model="sectionCiteDrafts[sIdx]"
+                            @keydown.enter.prevent="addSectionCiteKey(sIdx)"
+                            placeholder="Add local ref (e.g. Slide 1) or BibTeX key..."
+                            class="ed-input flex-1 rounded px-2.5 py-1 text-xs font-mono"
+                          />
+                          <button
+                            type="button"
+                            @click="addSectionCiteKey(sIdx)"
+                            class="btn-secondary px-2.5 py-1 rounded text-xs"
+                          >
+                            Assign
+                          </button>
+                        </div>
+                      </div>
+
+                      <!-- Assigned Figures -->
+                      <div
+                        class="space-y-1.5"
+                        x-show="(assetCatalog.assets?.length || 0) > 0 || (sec.assigned_figures?.length || 0) > 0"
+                      >
+                        <div class="text-[11px] font-medium text-[#6b7280]">
+                          Assigned Pre-Rendered Figures
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          <template
+                            x-for="asset in (assetCatalog.assets || [])"
+                            :key="`fig-${sIdx}-${asset.relative_path}`"
+                          >
+                            <button
+                              type="button"
+                              @click="toggleSectionFigure(sIdx, asset.relative_path)"
+                              class="inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] border transition-colors"
+                              :class="sec.assigned_figures.includes(asset.relative_path)
+                                ? 'spec-chip-active'
+                                : 'spec-chip-inactive'"
+                            >
+                              <img
+                                :src="assetUrl(asset.relative_path)"
+                                class="w-4 h-4 rounded-sm object-cover"
+                              />
+                              <span
+                                class="font-mono truncate max-w-[160px]"
+                                x-text="asset.filename"
+                              ></span>
+                            </button>
+                          </template>
+                        </div>
+                      </div>
+
+                      <!-- Rubric Mapping -->
+                      <div
+                        class="space-y-1.5"
+                        x-show="profile.rubric_criteria.length > 0"
+                      >
+                        <div class="text-[11px] font-medium text-[#6b7280]">
+                          Rubric Mapping
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          <template
+                            x-for="crit in profile.rubric_criteria"
+                            :key="`rm-${sIdx}-${crit.criterion}`"
+                          >
+                            <button
+                              type="button"
+                              @click="toggleSectionRubric(sIdx, crit.criterion)"
+                              class="spec-chip px-2 py-0.5 rounded text-[11px] border"
+                              :class="sec.rubric_mapping.includes(crit.criterion)
+                                ? 'spec-chip-active'
+                                : 'spec-chip-inactive'"
+                              x-text="crit.criterion"
+                            ></button>
+                          </template>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+
+                <button
+                  type="button"
+                  @click="addOutlineSection()"
+                  class="w-full py-2 rounded-md border border-dashed border-[#3c4250] hover:border-[#6b7280] text-xs font-medium text-[#9ca3af] hover:text-[#eceef2] transition-colors"
+                >
+                  + Add Outline Section
+                </button>
+              </div>
+            </template>
+          </div>
+
+          <!-- ========================================================= -->
+          <!-- TAB 3: SOURCES (Verified BibTeX & Pre-Rendered Figures)   -->
+          <!-- ========================================================= -->
+          <div
+            x-show="activeProject && activeTab === 'citations'"
+            x-cloak
+            class="space-y-5"
+          >
+            <!-- BibTeX References Inspector -->
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3
+                  class="text-[10.5px] font-semibold uppercase tracking-wider text-[#6b7280]"
+                >
+                  Verified BibTeX Entries (<span
+                    class="font-mono tabular-nums"
+                    x-text="bibtexEntries.length"
+                  ></span
+                  >)
+                </h3>
+                <input
+                  type="search"
+                  x-model="citationSearch"
+                  placeholder="Filter by key, author, title..."
+                  class="ed-input w-52 rounded px-2.5 py-1 text-xs"
+                />
+              </div>
+
+              <template x-if="filteredBibtexEntries.length === 0">
+                <div
+                  class="ed-card rounded-md p-5 text-center text-xs text-[#6b7280]"
+                >
+                  Chưa có trích dẫn BibTeX. Stage 3 Research sẽ tự động xác thực
+                  Crossref, Semantic Scholar và arXiv vào
+                  <code class="text-[#d1d5db]">references.bib</code>.
+                </div>
+              </template>
+
+              <div class="space-y-2">
+                <template
+                  x-for="entry in filteredBibtexEntries"
+                  :key="entry.cite_key"
+                >
+                  <div class="ed-card rounded-md p-3.5 space-y-2">
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="min-w-0 space-y-0.5">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span
+                            class="cite-chip px-1.5 py-0.5 rounded font-mono text-[11px]"
+                            x-text="`@${entry.cite_key}`"
+                          ></span>
+                          <span
+                            class="text-[10px] font-mono uppercase text-[#6b7280]"
+                            x-text="entry.entry_type"
+                          ></span>
+                          <span
+                            x-show="entry.fields?.year"
+                            class="text-xs font-mono tabular-nums text-[#9ca3af]"
+                            x-text="entry.fields?.year"
+                          ></span>
+                        </div>
+                        <p
+                          class="text-[13px] font-medium text-[#eceef2] leading-snug"
+                          x-text="(entry.fields?.title || 'Untitled').replace(/[{}]/g, '')"
+                        ></p>
+                        <p
+                          class="text-xs text-[#9ca3af]"
+                          x-text="entry.fields?.author || 'Unknown authors'"
+                        ></p>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          @click="toggleBibtexExpand(entry.cite_key)"
+                          class="btn-secondary px-2 py-1 rounded text-[11px]"
+                        >
+                          BibTeX
+                        </button>
+                        <button
+                          type="button"
+                          @click="deleteCitation(entry.cite_key)"
+                          class="px-2 py-1 rounded text-[11px] bg-[#21242b] border border-[#2b2f38] hover:border-[rgba(248,113,113,0.25)] text-[#9ca3af] hover:text-[#fca5a5] transition-colors"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+
+                    <template
+                      x-if="findResearchNote(entry.cite_key)?.key_takeaways?.length"
+                    >
+                      <ul
+                        class="list-disc pl-4 text-xs text-[#9ca3af] space-y-0.5 pt-1"
+                      >
+                        <template
+                          x-for="(tk, tIdx) in findResearchNote(entry.cite_key).key_takeaways"
+                          :key="tIdx"
+                        >
+                          <li x-text="tk"></li>
+                        </template>
+                      </ul>
+                    </template>
+
+                    <pre
+                      x-show="expandedBibtex[entry.cite_key]"
+                      x-cloak
+                      class="p-2.5 rounded bg-[#111215] border border-[#2b2f38] font-mono text-[11px] text-[#d1d5db] overflow-x-auto"
+                      x-text="entry.raw"
+                    ></pre>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- Visual Assets Gallery -->
+            <div class="space-y-3">
+              <h3
+                class="text-[10.5px] font-semibold uppercase tracking-wider text-[#6b7280]"
+              >
+                Pre-Rendered Figures &amp; Charts (<span
+                  class="font-mono tabular-nums"
+                  x-text="assetCatalog.assets?.length || 0"
+                ></span
+                >)
+              </h3>
+
+              <template x-if="(assetCatalog.assets?.length || 0) === 0">
+                <div
+                  class="ed-card rounded-md p-5 text-center text-xs text-[#6b7280]"
+                >
+                  Biểu đồ định lượng và hình ảnh trích xuất trong
+                  <code class="text-[#d1d5db]">assets/</code> sẽ hiển thị tại
+                  đây.
+                </div>
+              </template>
+
+              <div
+                class="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                x-show="(assetCatalog.assets?.length || 0) > 0"
+              >
+                <template
+                  x-for="asset in assetCatalog.assets"
+                  :key="asset.relative_path"
+                >
+                  <div class="ed-card rounded-md overflow-hidden flex flex-col">
+                    <div
+                      class="relative bg-[#15171c] h-36 flex items-center justify-center p-2 border-b border-[#242830]"
+                    >
+                      <img
+                        :src="assetUrl(asset.relative_path)"
+                        :alt="asset.description || asset.filename"
+                        @click="lightboxAsset = { url: assetUrl(asset.relative_path), caption: asset.description || asset.filename }"
+                        class="max-h-full max-w-full object-contain rounded-sm cursor-zoom-in"
+                      />
+                      <span
+                        class="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-[#191b20] border border-[#2b2f38] text-[#9ca3af]"
+                        x-text="asset.category"
+                      ></span>
+                    </div>
+                    <div
+                      class="p-3 space-y-1.5 flex-1 flex flex-col justify-between"
+                    >
+                      <div>
+                        <p
+                          class="text-xs font-mono text-[#eceef2] truncate"
+                          :title="asset.filename"
+                          x-text="asset.filename"
+                        ></p>
+                        <p
+                          class="text-[11px] text-[#9ca3af] mt-0.5 line-clamp-2"
+                          :title="asset.description"
+                          x-text="asset.description"
+                        ></p>
+                        <div
+                          class="mt-2 space-y-1.5"
+                          x-show="outline && outline.sections && outline.sections.length > 0"
+                        >
+                          <div
+                            class="flex flex-wrap gap-1"
+                            x-show="getAssignedSectionsForAsset(asset.relative_path).length > 0"
+                          >
+                            <template
+                              x-for="sec in getAssignedSectionsForAsset(asset.relative_path)"
+                              :key="`${asset.relative_path}-${sec.id}`"
+                            >
+                              <span
+                                class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-[#21242b] text-[#eceef2] border border-[#3c4250]"
+                                :title="`Đang ghim vào ${sec.id}: ${sec.title}`"
+                              >
+                                <span class="font-mono" x-text="sec.id"></span>
+                                <button
+                                  type="button"
+                                  @click="assignFigureToSection(sec.id, asset.relative_path, 'remove')"
+                                  class="text-[#9ca3af] hover:text-[#fca5a5] leading-none"
+                                  title="Gỡ khỏi mục này"
+                                >
+                                  &times;
+                                </button>
+                              </span>
+                            </template>
+                          </div>
+                          <select
+                            @change="if ($event.target.value) { assignFigureToSection($event.target.value, asset.relative_path, 'add'); $event.target.value = ''; }"
+                            class="ed-input w-full rounded px-2 py-1 text-[11px]"
+                          >
+                            <option value="">Ghim vào mục...</option>
+                            <template
+                              x-for="sec in (outline?.sections || [])"
+                              :key="`opt-${asset.relative_path}-${sec.id}`"
+                            >
+                              <option
+                                :value="sec.id"
+                                :disabled="isAssetAssignedToSection(asset.relative_path, sec.id)"
+                                x-text="`${sec.id}: ${sec.title}${isAssetAssignedToSection(asset.relative_path, sec.id) ? ' ✓' : ''}`"
+                              ></option>
+                            </template>
+                          </select>
+                        </div>
+                      </div>
+                      <div
+                        class="flex items-center justify-between pt-2 text-[10px] text-[#6b7280]"
+                      >
+                        <span
+                          class="truncate"
+                          x-text="`${asset.source_file} · ${asset.location_label}`"
+                        ></span>
+                        <div class="flex items-center gap-2 ml-2 shrink-0">
+                          <label
+                            class="btn-secondary inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer"
+                            title="Thay thế ảnh bằng ảnh đã chỉnh sửa từ máy tính (0 LLM calls)"
+                          >
+                            <span
+                              x-text="isReplacingFigure ? 'Replacing...' : 'Replace'"
+                            ></span>
+                            <input
+                              type="file"
+                              accept=".png,.jpg,.jpeg,.svg"
+                              class="hidden"
+                              :disabled="isReplacingFigure"
+                              @change="replaceProjectFigure(asset.relative_path, $event)"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            @click="deleteAsset(asset.relative_path)"
+                            class="text-[#6b7280] hover:text-[#fca5a5] shrink-0 transition-colors"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========================================================= -->
+          <!-- TAB 4: CRITIC AUDIT & HARNESS OBSERVABILITY               -->
+          <!-- ========================================================= -->
+          <div
+            x-show="activeProject && activeTab === 'critic'"
+            x-cloak
+            class="space-y-4"
+          >
+            <!-- Compact Flat Slate Charcoal Harness Observability Strip (from trace.jsonl) -->
+            <div
+              id="harness-observability-panel"
+              class="rounded-md bg-[#15171c] border border-[#2b2f38] p-3 space-y-2.5"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span
+                  class="text-[10.5px] font-semibold uppercase tracking-wider text-[#9ca3af]"
+                >
+                  Harness Observability (trace.jsonl)
+                </span>
+                <span
+                  class="text-[10px] font-mono tabular-nums text-[#6b7280]"
+                  x-text="`Cache hit: ${observability.cache_hit_ratio_pct || 0}%`"
+                ></span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div class="rounded bg-[#191b20] border border-[#2b2f38] px-2.5 py-2">
+                  <div class="text-[10px] text-[#6b7280]">Tokens / Cached</div>
+                  <div
+                    class="text-xs font-mono tabular-nums font-semibold text-[#eceef2] mt-0.5"
+                    x-text="`${(observability.total_tokens || 0).toLocaleString()} / ${(observability.cached_tokens || 0).toLocaleString()}`"
+                  ></div>
+                </div>
+                <div class="rounded bg-[#191b20] border border-[#2b2f38] px-2.5 py-2">
+                  <div class="text-[10px] text-[#6b7280]">Tool Calls</div>
+                  <div
+                    class="text-xs font-mono tabular-nums font-semibold text-[#eceef2] mt-0.5"
+                    x-text="`${observability.tool_calls || 0} (${observability.tool_errors || 0} err)`"
+                  ></div>
+                </div>
+                <div class="rounded bg-[#191b20] border border-[#2b2f38] px-2.5 py-2">
+                  <div class="text-[10px] text-[#6b7280]">Verifier Block / Fix</div>
+                  <div
+                    class="text-xs font-mono tabular-nums font-semibold text-[#eceef2] mt-0.5"
+                    x-text="`${observability.verifier_blocks || 0} / ${observability.verifier_self_repairs || 0}`"
+                  ></div>
+                </div>
+                <div class="rounded bg-[#191b20] border border-[#2b2f38] px-2.5 py-2">
+                  <div class="text-[10px] text-[#6b7280]">Injection / Approvals</div>
+                  <div
+                    class="text-xs font-mono tabular-nums font-semibold mt-0.5"
+                    :class="(observability.injection_blocks || 0) > 0 || (pendingApprovals.length || 0) > 0 ? 'status-text-warn' : 'text-[#eceef2]'"
+                    x-text="`${observability.injection_blocks || 0} blk / ${pendingApprovals.length || 0} wait`"
+                  ></div>
+                </div>
+              </div>
+
+              <!-- Pending Level-3 Approval Gates -->
+              <template x-if="pendingApprovals.length > 0">
+                <div class="space-y-1.5 pt-1 border-t border-[#242830]">
+                  <div class="text-[10.5px] font-semibold status-text-warn">
+                    Pending Level-3 Approval Gate
+                  </div>
+                  <template x-for="ap in pendingApprovals" :key="ap.id">
+                    <div
+                      class="rounded bg-[#21242b] border border-[#2b2f38] p-2.5 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div class="min-w-0 flex-1 space-y-0.5">
+                        <div class="text-xs font-mono text-[#eceef2]" x-text="ap.tool_name"></div>
+                        <div class="text-[10.5px] text-[#9ca3af] truncate" x-text="ap.reason"></div>
+                        <pre
+                          class="text-[10px] font-mono text-[#d1d5db] bg-[#15171c] border border-[#2b2f38] rounded p-1.5 overflow-x-auto"
+                          x-text="JSON.stringify(ap.args)"
+                        ></pre>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          @click="decideApprovalGate(ap.id, 'approved')"
+                          class="btn-primary px-2.5 py-1 rounded text-[11px]"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          @click="decideApprovalGate(ap.id, 'rejected')"
+                          class="btn-secondary px-2.5 py-1 rounded text-[11px]"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </template>
+
+              <!-- Memory & Progressive Disclosure Skills Compact Strip -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[#242830]">
+                <div class="rounded bg-[#191b20] border border-[#2b2f38] p-2 space-y-1">
+                  <div class="flex items-center justify-between text-[10px] text-[#9ca3af] font-semibold uppercase">
+                    <span>Memory Ledger</span>
+                    <span
+                      class="font-mono"
+                      x-text="`${(projectMemory.session_memory?.length || 0)} ses · ${(projectMemory.long_term_memory?.length || 0)} ltm`"
+                    ></span>
+                  </div>
+                  <div
+                    x-show="!(projectMemory.session_memory?.length || projectMemory.long_term_memory?.length)"
+                    class="text-[11px] text-[#6b7280]"
+                  >
+                    Chưa có bản ghi Memory.
+                  </div>
+                  <template
+                    x-for="rec in [...(projectMemory.session_memory || []), ...(projectMemory.long_term_memory || [])].slice(0, 4)"
+                    :key="rec.id"
+                  >
+                    <div class="text-[11px] flex items-center justify-between gap-2">
+                      <span class="font-mono text-[#d1d5db] truncate" x-text="`${rec.memory_key}: ${rec.content}`"></span>
+                      <span
+                        class="px-1 py-0.5 rounded text-[9.5px] font-mono shrink-0"
+                        :class="rec.status === 'active' ? 'status-badge-ok' : 'status-badge-neutral'"
+                        x-text="rec.status"
+                      ></span>
+                    </div>
+                  </template>
+                </div>
+
+                <div class="rounded bg-[#191b20] border border-[#2b2f38] p-2 space-y-1">
+                  <div class="flex items-center justify-between text-[10px] text-[#9ca3af] font-semibold uppercase">
+                    <span>Skills (3-Tier)</span>
+                    <span class="font-mono" x-text="`${skillsCatalog.length || 0}`"></span>
+                  </div>
+                  <template x-for="sk in skillsCatalog.slice(0, 5)" :key="sk.name">
+                    <div class="text-[11px] flex items-center justify-between gap-2">
+                      <span class="font-mono text-[#d1d5db] truncate" x-text="sk.name"></span>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <span
+                          class="px-1 py-0.5 rounded text-[9.5px] font-mono"
+                          :class="sk.status === 'active' ? 'status-badge-ok' : 'status-badge-warn'"
+                          x-text="sk.status"
+                        ></span>
+                        <button
+                          x-show="sk.is_learned && sk.status === 'draft'"
+                          type="button"
+                          @click="approveLearnedSkill(sk.name)"
+                          class="btn-secondary px-1.5 py-0.5 rounded text-[10px]"
+                        >
+                          Activate
+                        </button>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <template x-if="criticGroupedBySection.length === 0">
+              <div
+                class="ed-card rounded-md p-6 text-center text-xs text-[#6b7280]"
+              >
+                Chưa có báo cáo kiểm duyệt. Stage 5 sẽ tự động kiểm tra mọi
+                chương theo bộ kiểm tra định lượng và rubric.
+              </div>
+            </template>
+
+            <template
+              x-for="group in criticGroupedBySection"
+              :key="group.sectionId"
+            >
+              <div class="ed-card rounded-md p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span
+                        class="font-mono text-xs text-[#9ca3af]"
+                        x-text="group.sectionId"
+                      ></span>
+                      <h4
+                        class="text-sm font-semibold text-[#eceef2] truncate"
+                        x-text="group.title"
+                      ></h4>
+                    </div>
+                    <p class="text-[11px] text-[#6b7280]">
+                      <span
+                        class="font-mono tabular-nums"
+                        x-text="group.history.length"
+                      ></span>
+                      audit iteration(s)
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span
+                      class="px-2 py-0.5 rounded text-[11px] font-medium"
+                      :class="group.latest.deterministic_passed ? 'status-badge-ok' : 'status-badge-err'"
+                      x-text="group.latest.deterministic_passed ? 'Deterministic: PASS' : 'Deterministic: FAIL'"
+                    ></span>
+                    <span
+                      class="px-2 py-0.5 rounded text-xs font-mono tabular-nums font-semibold"
+                      :class="rubricBadgeClass(group.latest.rubric_score)"
+                      x-text="`${group.latest.rubric_score}/100`"
+                    ></span>
+                  </div>
+                </div>
+
+                <!-- Flat Score Bar -->
+                <div class="w-full h-1 rounded-sm bg-[#21242b] overflow-hidden">
+                  <div
+                    class="h-full transition-all"
+                    :class="rubricBarClass(group.latest.rubric_score)"
+                    :style="`width: ${Math.min(100, Math.max(0, group.latest.rubric_score))}%`"
+                  ></div>
+                </div>
+
+                <!-- Revision History Iterations -->
+                <div class="divide-y divide-[#242830] pt-1">
+                  <template
+                    x-for="rep in group.history"
+                    :key="`${rep.section_id}-${rep.iteration}`"
+                  >
+                    <div class="py-2.5 first:pt-1 last:pb-0 space-y-2">
+                      <div class="flex items-center justify-between text-xs">
+                        <span class="text-[#d1d5db] font-medium"
+                          >Iteration
+                          <span
+                            class="font-mono tabular-nums"
+                            x-text="`#${rep.iteration}`"
+                          ></span
+                        ></span>
+                        <div class="flex items-center gap-2">
+                          <span
+                            :class="rep.style_passed ? 'status-text-ok' : 'status-text-err'"
+                            x-text="rep.style_passed ? 'Style OK' : 'Style Failed'"
+                          ></span>
+                          <span class="text-[#4b5563]">&middot;</span>
+                          <span
+                            class="font-mono tabular-nums text-[#eceef2]"
+                            x-text="`${rep.rubric_score}%`"
+                          ></span>
+                        </div>
+                      </div>
+
+                      <template x-if="rep.deterministic_errors?.length > 0">
+                        <div
+                          class="p-2.5 rounded bg-[rgba(248,113,113,0.08)] border border-[rgba(248,113,113,0.25)] text-xs status-text-err space-y-1"
+                        >
+                          <div
+                            class="font-semibold status-text-err text-[11px]"
+                          >
+                            Deterministic Validator Errors
+                          </div>
+                          <ul class="list-disc pl-4 space-y-0.5 text-[11px]">
+                            <template
+                              x-for="(de, dIdx) in rep.deterministic_errors"
+                              :key="dIdx"
+                            >
+                              <li x-text="de"></li>
+                            </template>
+                          </ul>
+                        </div>
+                      </template>
+
+                      <template x-if="rep.issues?.length > 0">
+                        <div class="space-y-1.5">
+                          <template
+                            x-for="(issue, iIdx) in rep.issues"
+                            :key="iIdx"
+                          >
+                            <div
+                              class="p-2.5 rounded bg-[#15171c] border border-[#242830] text-xs space-y-1"
+                            >
+                              <div class="flex items-center gap-2">
+                                <span
+                                  class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase"
+                                  :class="issue.severity === 'blocker' ? 'status-badge-err' : 'status-badge-warn'"
+                                  x-text="issue.severity"
+                                ></span>
+                                <span
+                                  class="text-[#eceef2] font-medium"
+                                  x-text="issue.reason"
+                                ></span>
+                              </div>
+                              <p
+                                x-show="issue.quote"
+                                class="text-[11px] italic text-[#9ca3af] border-l-2 border-[#3c4250] pl-2"
+                                x-text="`“${issue.quote}”`"
+                              ></p>
+                              <p
+                                class="text-[11px] text-[#d1d5db]"
+                                x-text="`Fix: ${issue.fix_instruction}`"
+                              ></p>
+                            </div>
+                          </template>
+                        </div>
+                      </template>
+
+                      <p
+                        x-show="!rep.deterministic_errors?.length && !rep.issues?.length"
+                        class="text-[11px] status-text-ok"
+                      >
+                        All deterministic checks and Professor Profile rubric
+                        requirements passed cleanly.
+                      </p>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- COLLAPSIBLE BOTTOM DRAWER: Live Agent Event Stream (36px bar)   -->
+        <!-- =============================================================== -->
+        <div
+          x-show="activeProject"
+          x-cloak
+          class="shrink-0 border-t border-[#2b2f38] bg-[#15171c]"
+        >
+          <!-- 36px Collapsed Summary Bar -->
+          <div
+            @click="toggleLogsDrawer()"
+            role="button"
+            tabindex="0"
+            @keydown.enter.prevent="toggleLogsDrawer()"
+            class="h-9 px-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none hover:bg-[#21242b] transition-colors"
+          >
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span
+                class="w-1.5 h-1.5 rounded-full shrink-0"
+                :class="{
+                  'status-dot-accent': isRunning || sseState === 'connected',
+                  'status-dot-warn': !isRunning && sseState === 'connecting',
+                  'status-dot-err': sseState === 'error',
+                  'status-dot-idle': !isRunning && sseState === 'idle',
+                }"
+              ></span>
+              <span
+                class="text-[11px] font-medium text-[#9ca3af] shrink-0 whitespace-nowrap"
+                >Event Stream</span
+              >
+              <span
+                class="px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums bg-[#21242b] border border-[#2b2f38] text-[#d1d5db] shrink-0"
+                x-text="logs.length"
+              ></span>
+              <span
+                class="truncate font-mono text-[11px] min-w-0"
+                :class="{
+                  'status-text-err': latestLog?.level === 'error',
+                  'status-text-warn': latestLog?.level === 'warning',
+                  'status-text-ok': latestLog?.level === 'success',
+                  'text-[#9ca3af]': !latestLog || latestLog?.level === 'info',
+                }"
+                :title="latestLog?.message || ''"
+                x-text="latestLog ? formatLogText(latestLog.message) : 'Waiting for pipeline events...'"
+              ></span>
+            </div>
+
+            <div class="flex items-center gap-2.5 shrink-0">
+              <label
+                x-show="logsExpanded"
+                @click.stop
+                class="flex items-center gap-1 text-[11px] text-[#9ca3af] cursor-pointer whitespace-nowrap"
+              >
+                <input
+                  type="checkbox"
+                  x-model="autoScrollLogs"
+                  class="accent-[#6b8afd]"
+                />
+                <span>Auto-scroll</span>
+              </label>
+              <button
+                x-show="logsExpanded"
+                type="button"
+                @click.stop="logs = []"
+                class="text-[11px] text-[#9ca3af] hover:text-[#eceef2] transition-colors whitespace-nowrap"
+              >
+                Clear
+              </button>
+              <span
+                class="text-[11px] text-[#6b7280] whitespace-nowrap"
+                x-text="logsExpanded ? 'Hide' : 'Expand'"
+              ></span>
+              <svg
+                class="w-3.5 h-3.5 text-[#6b7280] transition-transform shrink-0"
+                :class="logsExpanded ? 'rotate-180' : ''"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M5 15l7-7 7 7"
+                />
+              </svg>
+            </div>
+          </div>
+
+          <!-- Expanded Stream Viewport -->
+          <div
+            x-show="logsExpanded"
+            x-cloak
+            id="sse-log-console"
+            class="sse-console max-h-56 overflow-y-auto px-3.5 py-2.5 border-t border-[#242830] font-mono text-[11px] space-y-1"
+          >
+            <template x-if="logs.length === 0">
+              <div class="text-[#6b7280] py-3 text-center">
+                Connected to EventSource SSE stream. Click
+                <span class="text-[#eceef2]">Run Pipeline</span> to stream live
+                stage updates.
+              </div>
+            </template>
+            <template x-for="entry in logs" :key="entry.uid">
+              <div class="flex items-start gap-2 leading-snug">
+                <span
+                  class="text-[#6b7280] tabular-nums shrink-0"
+                  x-text="entry.time || '--:--:--'"
+                ></span>
+                <span
+                  class="px-1.5 rounded text-[10px] uppercase shrink-0"
+                  :class="{
+                    'status-badge-ok': entry.level === 'success',
+                    'status-badge-warn': entry.level === 'warning',
+                    'status-badge-err': entry.level === 'error',
+                    'status-badge-neutral': entry.level === 'info',
+                  }"
+                  x-text="entry.eventType"
+                ></span>
+                <span
+                  class="break-all min-w-0 flex-1"
+                  :class="{
+                    'status-text-err': entry.level === 'error',
+                    'status-text-warn': entry.level === 'warning',
+                    'status-text-ok': entry.level === 'success',
+                    'text-[#d1d5db]': entry.level === 'info',
+                  }"
+                  :title="entry.message"
+                  x-text="formatLogText(entry.message)"
+                ></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- FIXED 1-LINE CRITIC AUDIT STATUS BAR (3 Tabular Metrics)        -->
+        <!-- =============================================================== -->
+        <footer
+          class="h-9 shrink-0 px-3.5 border-t border-[#2b2f38] bg-[#191b20] flex items-center justify-between text-xs whitespace-nowrap"
+        >
+          <div class="flex items-center gap-1.5">
+            <span class="text-[#6b7280]">Citations:</span>
+            <span
+              class="font-mono tabular-nums font-semibold"
+              :class="auditSummary.citations_total > 0 && auditSummary.citations_verified === auditSummary.citations_total ? 'status-text-ok' : 'text-[#eceef2]'"
+              x-text="`${auditSummary.citations_verified}/${auditSummary.citations_total}`"
+            ></span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <span class="text-[#6b7280]">Rubric:</span>
+            <span
+              class="font-mono tabular-nums font-semibold"
+              :class="rubricTextClass(auditSummary.rubric_match)"
+              x-text="auditSummary.rubric_match === null ? '--%' : `${auditSummary.rubric_match}%`"
+            ></span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <span class="text-[#6b7280]">Style:</span>
+            <span
+              class="px-1.5 py-0.5 rounded text-[11px] font-medium leading-none"
+              :class="auditSummary.style_passed === null ? 'text-[#6b7280]' : (auditSummary.style_passed ? 'status-badge-ok' : 'status-badge-err')"
+              x-text="auditSummary.style_passed === null ? 'Pending' : (auditSummary.style_passed ? 'Passed' : 'Failed')"
+            ></span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- SPLIT RESIZER 2: Workspace <-> PDF Preview -->
+      <div
+        id="split-resizer-center"
+        @mousedown.prevent="startPaneResize('center', $event)"
+        @dblclick="resetPaneWidths()"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize PDF preview"
+        title="Kéo để thay đổi chiều rộng · Double-click để đặt lại mặc định"
+        class="hidden lg:block split-resizer"
+        :class="resizingPane === 'center' ? 'is-dragging' : ''"
+      ></div>
+
+      <!-- =============================================================== -->
+      <!-- COLUMN 3 — RIGHT PANEL: Dedicated PDF Preview (Fills Remaining) -->
+      <!-- =============================================================== -->
+      <aside
+        class="w-full lg:flex-1 min-w-0 bg-[#191b20] border-t lg:border-t-0 border-[#2b2f38] flex flex-col overflow-hidden"
+      >
+        <!-- PDF Preview Toolbar -->
+        <div
+          class="h-10 shrink-0 px-3.5 border-b border-[#2b2f38] bg-[#191b20] flex items-center justify-between gap-2"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <h2
+              class="text-[10.5px] font-semibold uppercase tracking-wider text-[#9ca3af] whitespace-nowrap"
+            >
+              PDF PREVIEW
+            </h2>
+            <span
+              class="inline-flex items-center gap-1.5 text-[11px] font-mono whitespace-nowrap"
+              :class="activeProject?.stage === 'EXPORTING'
+                ? 'status-text-warn'
+                : (exports.pdf ? 'status-text-ok' : 'text-[#6b7280]')"
+            >
+              <span
+                class="w-1.5 h-1.5 rounded-full"
+                :class="activeProject?.stage === 'EXPORTING'
+                  ? 'status-dot-warn'
+                  : (exports.pdf ? 'status-dot-ok' : 'status-dot-idle')"
+              ></span>
+              <span
+                x-text="activeProject?.stage === 'EXPORTING' ? 'Compiling...' : (exports.pdf ? 'Ready' : 'Not compiled')"
+              ></span>
+            </span>
+          </div>
+
+          <div class="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              @click="refreshPreview()"
+              :disabled="!activeProject || !exports.pdf"
+              title="Tải lại PDF"
+              class="btn-secondary h-7 px-2 rounded text-[11px] font-medium inline-flex items-center gap-1 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <svg
+                class="w-3 h-3"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+              <span>Refresh</span>
+            </button>
+            <a
+              :href="exports.pdf ? pdfIframeSrc : '#'"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Mở PDF trong tab mới"
+              :class="exports.pdf ? 'btn-secondary' : 'bg-[#21242b] border border-[#2b2f38] text-[#4b5563] pointer-events-none'"
+              class="h-7 px-2 rounded text-[11px] font-medium inline-flex items-center gap-1"
+            >
+              <svg
+                class="w-3 h-3"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.9"
+                  d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+                />
+              </svg>
+              <span class="hidden xl:inline">New Tab</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Optional Typst Missing Notice -->
+        <div
+          x-show="activeProject && !typstAvailable"
+          x-cloak
+          class="mx-3 mt-2.5 p-2.5 rounded bg-[rgba(251,191,36,0.08)] border border-[rgba(251,191,36,0.25)] text-[11px] status-text-warn"
+        >
+          <p class="font-semibold">Chưa phát hiện Typst CLI trên máy</p>
+          <p
+            class="text-[#9ca3af] mt-0.5"
+            x-text="typstInstallInstructions"
+          ></p>
+        </div>
+
+        <!-- Full-Height PDF Preview Viewport -->
+        <div class="flex-1 min-h-0 flex flex-col pdf-viewport-backdrop p-2.5">
+          <div
+            x-show="activeProject && exports.pdf"
+            class="flex-1 min-h-0 pdf-iframe-shell"
+          >
+            <iframe
+              id="pdf-preview-iframe"
+              title="Live PDF Preview"
+              :src="pdfIframeSrc"
+              :class="resizingPane ? 'pointer-events-none select-none' : ''"
+              class="w-full h-full border-0 bg-[#111215]"
+            ></iframe>
+          </div>
+
+          <!-- Minimalist Empty State when PDF is not compiled yet -->
+          <div
+            x-show="!activeProject || !exports.pdf"
+            class="flex-1 min-h-[260px] p-6 rounded-md border border-[#2b2f38] bg-[#15171c] flex flex-col items-center justify-center text-center space-y-2.5"
+          >
+            <div
+              class="w-9 h-9 rounded-md bg-[#21242b] border border-[#2b2f38] flex items-center justify-center text-[#6b7280]"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.75"
+                  d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"
+                />
+              </svg>
+            </div>
+            <p class="text-xs font-medium text-[#d1d5db]">
+              Chưa có bản biên dịch PDF
+            </p>
+            <p class="text-[11px] text-[#6b7280] max-w-xs leading-relaxed">
+              Chạy pipeline tới bước xuất bản để biên dịch và xem trước tài liệu
+              PDF trực tiếp tại đây.
+            </p>
+          </div>
+        </div>
+
+        <!-- Single-Row Export Bar: Export Word (.docx) · Google Docs · More ▾ -->
+        <div
+          class="h-11 shrink-0 px-3 border-t border-[#2b2f38] bg-[#191b20] flex items-center gap-1.5"
+        >
+          <!-- Primary Action: Export Word (.docx) -->
+          <a
+            id="export-word-primary-btn"
+            :href="exports.md ? exportUrl('docx', true) : '#'"
+            :class="exports.md ? 'btn-primary' : 'bg-[#21242b] border border-[#2b2f38] text-[#4b5563] pointer-events-none'"
+            class="flex-1 min-w-0 h-8 px-3 rounded text-xs text-center flex items-center justify-center gap-1.5 whitespace-nowrap"
+          >
+            <svg
+              class="w-3.5 h-3.5 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              />
+            </svg>
+            <span>Export Word (.docx)</span>
+          </a>
+
+          <!-- Secondary Action: Google Docs Connect / Sync / Open -->
+          <template x-if="!googleAuth.connected">
+            <button
+              type="button"
+              @click="handleConnectGoogleDocs()"
+              title="Connect Google Docs via local OAuth 2.0"
+              class="btn-secondary h-8 px-2.5 rounded text-xs font-medium flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <span>Google Docs</span>
+            </button>
+          </template>
+
+          <template
+            x-if="googleAuth.connected && !activeProject?.google_doc_url"
+          >
+            <button
+              type="button"
+              @click="syncToGoogleDocs(false)"
+              :disabled="!exports.md || isSyncingGoogleDocs"
+              title="Upload and convert essay to Google Docs"
+              class="btn-secondary h-8 px-2.5 rounded text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-45 disabled:pointer-events-none"
+            >
+              <span
+                x-show="isSyncingGoogleDocs"
+                class="inline-block w-3 h-3 rounded-full border-2 border-[#9ca3af] border-t-transparent animate-spin"
+              ></span>
+              <span
+                x-text="isSyncingGoogleDocs ? 'Syncing...' : 'Sync to Docs'"
+              ></span>
+            </button>
+          </template>
+
+          <template
+            x-if="googleAuth.connected && activeProject?.google_doc_url"
+          >
+            <div class="inline-flex items-center shrink-0">
+              <a
+                :href="activeProject.google_doc_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open synced Google Doc in a new tab"
+                class="btn-secondary h-8 px-2.5 rounded-l text-xs font-medium flex items-center gap-1 whitespace-nowrap"
+              >
+                <span>Open Docs &#8599;</span>
+              </a>
+              <button
+                type="button"
+                @click="syncToGoogleDocs(false)"
+                :disabled="!exports.md || isSyncingGoogleDocs"
+                title="Re-sync latest essay content to this Google Doc"
+                aria-label="Update Google Doc"
+                class="btn-secondary h-8 px-2 rounded-r border-l-0 text-xs font-semibold flex items-center justify-center disabled:opacity-45 disabled:pointer-events-none"
+              >
+                <span
+                  :class="isSyncingGoogleDocs ? 'inline-block animate-spin' : ''"
+                  >&#8635;</span
+                >
+              </button>
+            </div>
+          </template>
+
+          <!-- Compact More ▾ Export Dropdown -->
+          <div
+            class="relative shrink-0"
+            @click.away="showExportMenu = false"
+            @keydown.escape.window="showExportMenu = false"
+          >
+            <button
+              type="button"
+              @click="showExportMenu = !showExportMenu"
+              :disabled="!activeProject"
+              aria-haspopup="menu"
+              :aria-expanded="showExportMenu"
+              title="More Formats"
+              class="btn-secondary h-8 px-2.5 rounded text-xs font-medium flex items-center gap-1 whitespace-nowrap disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <span>More &#9662;</span>
+            </button>
+
+            <div
+              x-show="showExportMenu"
+              x-cloak
+              x-transition
+              role="menu"
+              class="absolute bottom-full right-0 mb-1.5 w-52 rounded-md bg-[#21242b] border border-[#2b2f38] shadow-xl py-1 z-40"
+            >
+              <a
+                role="menuitem"
+                :href="exports.pdf ? exportUrl('pdf', true) : '#'"
+                @click="showExportMenu = false"
+                :class="exports.pdf ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
+                class="flex items-center justify-between px-3 py-1.5 text-xs transition-colors"
+              >
+                <span>Export PDF</span>
+                <span class="font-mono text-[10px] text-[#6b7280]">.pdf</span>
+              </a>
+              <a
+                role="menuitem"
+                :href="exports.md ? exportUrl('latex_zip', true) : '#'"
+                @click="showExportMenu = false"
+                :class="exports.md ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
+                class="flex items-center justify-between px-3 py-1.5 text-xs transition-colors"
+              >
+                <span title="Overleaf Bundle (.zip)">LaTeX .zip</span>
+                <span class="font-mono text-[10px] text-[#6b7280]">.zip</span>
+              </a>
+              <a
+                role="menuitem"
+                :href="exports.md ? exportUrl('md', true) : '#'"
+                @click="showExportMenu = false"
+                :class="exports.md ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
+                class="flex items-center justify-between px-3 py-1.5 text-xs transition-colors"
+              >
+                <span>Markdown (.md)</span>
+                <span class="font-mono text-[10px] text-[#6b7280]">.md</span>
+              </a>
+              <div class="my-1 border-t border-[#2b2f38]"></div>
+              <a
+                role="menuitem"
+                :href="exports.md ? exportUrl('tex', true) : '#'"
+                @click="showExportMenu = false"
+                :class="exports.md ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
+                class="flex items-center justify-between px-3 py-1.5 text-xs transition-colors"
+              >
+                <span>LaTeX (.tex)</span>
+                <span class="font-mono text-[10px] text-[#6b7280]">.tex</span>
+              </a>
+              <a
+                role="menuitem"
+                :href="activeProject ? exportUrl('bib', true) : '#'"
+                @click="showExportMenu = false"
+                :class="activeProject ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
+                class="flex items-center justify-between px-3 py-1.5 text-xs transition-colors"
+              >
+                <span>BibTeX (.bib)</span>
+                <span class="font-mono text-[10px] text-[#6b7280]">.bib</span>
+              </a>
+              <a
+                role="menuitem"
+                :href="activeProject ? exportUrl('zip', true) : '#'"
+                @click="showExportMenu = false"
+                title="Export Bundle (.zip)"
+                :class="activeProject ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
+                class="flex items-center justify-between px-3 py-1.5 text-xs transition-colors"
+              >
+                <span>Export Bundle (.zip)</span>
+                <span class="font-mono text-[10px] text-[#6b7280]">.zip</span>
+              </a>
+              <template x-if="googleAuth.connected">
+                <div>
+                  <div class="my-1 border-t border-[#2b2f38]"></div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    @click="showExportMenu = false; disconnectGoogleDocs()"
+                    class="w-full text-left flex items-center justify-between px-3 py-1.5 text-xs text-[#fca5a5] hover:bg-[rgba(248,113,113,0.12)] transition-colors"
+                  >
+                    <span>Disconnect Google</span>
+                    <span
+                      class="text-[10px] text-[#6b7280] truncate max-w-[80px]"
+                      :title="googleAuth.email || ''"
+                      x-text="googleAuth.email || 'OAuth'"
+                    ></span>
+                  </button>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- PROFESSOR PROFILE SLIDE-OVER DRAWER                                 -->
+    <!-- =================================================================== -->
+    <div
+      x-show="showProfileDrawer"
+      x-cloak
+      @keydown.escape.window="showProfileDrawer = false"
+      @click.self="showProfileDrawer = false"
+      class="fixed inset-0 z-50 bg-black/70 flex justify-end"
+    >
+      <div
+        class="w-full max-w-lg bg-[#191b20] border-l border-[#2b2f38] h-full flex flex-col shadow-2xl"
+      >
+        <!-- Drawer Header -->
+        <div
+          class="h-14 shrink-0 px-5 border-b border-[#2b2f38] flex items-center justify-between gap-3"
+        >
+          <div>
+            <h2 class="text-sm font-semibold text-[#eceef2]">
+              Professor Profile &amp; Grading Rubric
+            </h2>
+            <p class="text-[11px] text-[#6b7280]">
+              Cấu hình chuẩn trích dẫn, văn phong học thuật, preset và tiêu chí
+              chấm điểm.
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showProfileDrawer = false"
+            aria-label="Close profile editor"
+            class="p-1.5 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#21242b] transition-colors text-lg leading-none"
+          >
+            &times;
+          </button>
+        </div>
+
+        <!-- Drawer Body -->
+        <div class="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
+          <!-- Quick-Select Built-in Domain Presets & Saved Presets -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <label class="block text-xs font-medium text-[#d1d5db]"
+                >Chọn nhanh Preset theo khối ngành</label
+              >
+              <span class="text-[10px] font-mono text-[#6b7280]"
+                >1-Click Setup</span
+              >
+            </div>
+
+            <!-- Built-in Quick-Select Preset Cards -->
+            <div class="space-y-1.5" x-show="builtinPresets.length > 0">
+              <template x-for="preset in builtinPresets" :key="preset.id">
+                <button
+                  type="button"
+                  @click="applyBuiltinPreset(preset)"
+                  class="w-full text-left px-3 py-2 rounded border transition-colors flex items-center justify-between gap-2"
+                  :class="profile.profile_name === preset.profile_name
+                    ? 'bg-[#282c34] border-[#4b5563] text-[#eceef2]'
+                    : 'bg-[#15171c] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:bg-[#21242b]'"
+                >
+                  <span
+                    class="text-xs font-medium leading-snug"
+                    x-text="preset.profile_name"
+                  ></span>
+                  <span
+                    class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[#21242b] border border-[#2b2f38] text-[#9ca3af] shrink-0"
+                    x-text="preset.profile?.citation_style || 'APA 7th'"
+                  ></span>
+                </button>
+              </template>
+            </div>
+
+            <select
+              aria-label="Professor profile presets"
+              x-model="selectedPresetId"
+              @change="applySelectedPreset()"
+              class="ed-input w-full rounded text-xs px-3 py-2"
+            >
+              <option value="">Chọn preset mẫu hoặc preset đã lưu...</option>
+              <optgroup label="Preset mẫu theo khối ngành">
+                <template
+                  x-for="preset in builtinPresets"
+                  :key="`opt-${preset.id}`"
+                >
+                  <option
+                    :value="preset.id"
+                    x-text="preset.profile_name"
+                  ></option>
+                </template>
+              </optgroup>
+              <optgroup
+                label="Preset cá nhân đã lưu"
+                x-show="presets.length > 0"
+              >
+                <template x-for="preset in presets" :key="preset.id">
+                  <option
+                    :value="preset.id"
+                    x-text="preset.profile_name"
+                  ></option>
+                </template>
+              </optgroup>
+            </select>
+            <div class="flex gap-2">
+              <input
+                type="text"
+                x-model="newPresetName"
+                placeholder="Profile / preset name"
+                class="ed-input flex-1 min-w-0 rounded text-xs px-3 py-1.5"
+              />
+              <button
+                type="button"
+                @click="saveProfileAsPreset()"
+                class="btn-secondary px-3 py-1.5 rounded text-xs font-medium shrink-0"
+              >
+                Save Preset
+              </button>
+            </div>
+          </div>
+
+          <div class="border-t border-[#242830]"></div>
+
+          <!-- Domain Mode -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-medium text-[#d1d5db]">
+                Chế độ văn phong Tài chính – Kinh tế
+              </div>
+              <span
+                class="text-[10px] font-mono text-[#6b7280]"
+                x-text="activeSkillFileLabel"
+              ></span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <template x-for="opt in domainModeOptions" :key="opt.value">
+                <button
+                  type="button"
+                  @click="profile.domain_mode = opt.value; if (showAuthoringSkillPreview) loadAuthoringSkillForDomain(true)"
+                  class="spec-chip px-2.5 py-1 rounded border text-xs font-medium"
+                  :class="profile.domain_mode === opt.value ? 'spec-chip-active' : 'spec-chip-inactive'"
+                  x-text="opt.label"
+                ></button>
+              </template>
+            </div>
+            <p class="text-[11px] text-[#6b7280] leading-snug">
+              <span x-show="profile.domain_mode === 'economics_business'">
+                Áp dụng <code class="text-[#d1d5db]">economics_skill.md</code>:
+                phân tích BCTC, tỷ số tài chính, chuỗi thời gian vĩ mô, kinh tế
+                lượng OLS/VAR, tranh luận Bull–Bear &amp; case study.
+              </span>
+              <span x-show="profile.domain_mode === 'general_academic'" x-cloak>
+                Văn phong nghiên cứu học thuật tổng quát, bố cục sắc nét, trích
+                dẫn chuẩn mực và chống văn phong AI rập khuôn.
+              </span>
+            </p>
+          </div>
+
+          <!-- Citation Style -->
+          <div class="space-y-2">
+            <div class="text-xs font-medium text-[#d1d5db]">Citation Style</div>
+            <div class="flex flex-wrap gap-1.5">
+              <template x-for="style in citationStyles" :key="style">
+                <button
+                  type="button"
+                  @click="profile.citation_style = style"
+                  class="spec-chip px-2.5 py-1 rounded border text-xs font-medium"
+                  :class="profile.citation_style === style ? 'spec-chip-active' : 'spec-chip-inactive'"
+                  x-text="style"
+                ></button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Academic Tone -->
+          <div class="space-y-2">
+            <div class="text-xs font-medium text-[#d1d5db]">Academic Tone</div>
+            <div class="flex flex-wrap gap-1.5">
+              <template x-for="opt in toneOptions" :key="opt.value">
+                <button
+                  type="button"
+                  @click="profile.tone = opt.value"
+                  class="spec-chip px-2.5 py-1 rounded border text-xs font-medium"
+                  :class="profile.tone === opt.value ? 'spec-chip-active' : 'spec-chip-inactive'"
+                  x-text="opt.label"
+                ></button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Primary Sources & Structural Preferences -->
+          <div class="space-y-2.5">
+            <div class="text-xs font-medium text-[#d1d5db]">
+              Primary Sources &amp; Structure
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                @click="profile.source_priority.require_local_slides_for_definitions = !profile.source_priority.require_local_slides_for_definitions"
+                class="spec-chip px-2.5 py-1 rounded border text-xs font-medium"
+                :class="profile.source_priority.require_local_slides_for_definitions ? 'spec-chip-active' : 'spec-chip-inactive'"
+              >
+                Local Slides First
+              </button>
+              <button
+                type="button"
+                @click="profile.structural_preferences.require_counter_arguments = !profile.structural_preferences.require_counter_arguments"
+                class="spec-chip px-2.5 py-1 rounded border text-xs font-medium"
+                :class="profile.structural_preferences.require_counter_arguments ? 'spec-chip-active' : 'spec-chip-inactive'"
+              >
+                Counter-Arguments
+              </button>
+            </div>
+
+            <!-- Academic Markdown Skill -->
+            <div
+              class="mt-2 p-2.5 rounded bg-[#15171c] border border-[#2b2f38] space-y-2"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  @click="profile.enforce_academic_markdown_skill = !profile.enforce_academic_markdown_skill"
+                  class="spec-chip px-2.5 py-1 rounded border text-xs font-medium"
+                  :class="profile.enforce_academic_markdown_skill ? 'spec-chip-active' : 'spec-chip-inactive'"
+                >
+                  <span
+                    x-text="profile.enforce_academic_markdown_skill ? 'Academic Markdown Skill: ON' : 'Academic Markdown Skill: OFF'"
+                  ></span>
+                </button>
+                <button
+                  type="button"
+                  @click="toggleAuthoringSkillPreview()"
+                  class="text-[11px] font-mono text-[#9ca3af] hover:text-[#eceef2] underline underline-offset-2"
+                  x-text="showAuthoringSkillPreview ? 'Hide rules' : `View ${activeSkillFileLabel}`"
+                ></button>
+              </div>
+              <p class="text-[11px] text-[#6b7280] leading-snug">
+                Tự động nạp bộ quy tắc theo
+                <strong class="text-[#d1d5db]">Domain Mode</strong> (<code
+                  >economics_skill.md</code
+                >
+                cho Kinh tế/Quản trị hoặc <code>authoring_skill.md</code> cho
+                Toán/Kỹ thuật) vào Outliner, Writer &amp; Critic.
+              </p>
+              <div
+                x-show="showAuthoringSkillPreview"
+                x-cloak
+                class="rounded bg-[#111215] border border-[#2b2f38] p-2.5 max-h-56 overflow-y-auto"
+              >
+                <div
+                  x-show="isLoadingAuthoringSkill"
+                  class="text-[11px] text-[#6b7280] font-mono"
+                  x-text="`Loading ${activeSkillFileLabel}...`"
+                ></div>
+                <pre
+                  x-show="!isLoadingAuthoringSkill"
+                  class="text-[11px] font-mono text-[#d1d5db] whitespace-pre-wrap leading-relaxed"
+                  x-text="authoringSkillContent"
+                ></pre>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <label class="text-xs text-[#9ca3af]">
+                Min Peer-Reviewed
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  x-model.number="profile.source_priority.min_recent_peer_reviewed"
+                  class="ed-input mt-1 w-full rounded text-xs font-mono tabular-nums px-2.5 py-1.5"
+                />
+              </label>
+              <label class="text-xs text-[#9ca3af]">
+                Recent Window (yrs)
+                <input
+                  type="number"
+                  min="1"
+                  max="30"
+                  x-model.number="profile.source_priority.recent_years_window"
+                  class="ed-input mt-1 w-full rounded text-xs font-mono tabular-nums px-2.5 py-1.5"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div class="border-t border-[#242830]"></div>
+
+          <!-- Voice Sample -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <label
+                for="profile-voice-sample"
+                class="text-xs font-medium text-[#d1d5db]"
+                >Mẫu giọng văn của bạn (Tùy chọn)</label
+              >
+              <span
+                class="text-[11px] font-mono tabular-nums text-[#6b7280]"
+                x-text="`${(profile.voice_sample || '').trim() ? (profile.voice_sample || '').trim().split(/\s+/).length : 0} từ`"
+              ></span>
+            </div>
+            <textarea
+              id="profile-voice-sample"
+              x-model="profile.voice_sample"
+              rows="4"
+              placeholder="Mẫu giọng văn của bạn - dán 2-3 đoạn văn bạn từng viết để hệ thống phân tích nhịp câu"
+              class="ed-input w-full rounded text-xs px-3 py-2 resize-y leading-relaxed"
+            ></textarea>
+            <p class="text-[11px] text-[#6b7280] leading-relaxed">
+              Phân tích nhịp câu và cách diễn đạt trong đoạn mẫu này khi soạn
+              thảo và chuẩn hóa văn phong học thuật.
+            </p>
+          </div>
+
+          <div class="border-t border-[#242830]"></div>
+
+          <!-- Banned Cliché Phrases -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-[#d1d5db]"
+                >Banned Cliché Phrases</span
+              >
+              <span
+                class="text-[11px] font-mono tabular-nums text-[#6b7280]"
+                x-text="`${profile.banned_phrases.length} active`"
+              ></span>
+            </div>
+            <div class="flex gap-2">
+              <input
+                type="text"
+                x-model="newBannedPhrase"
+                @keydown.enter.prevent="addBannedPhrase()"
+                placeholder="Add banned phrase..."
+                class="ed-input flex-1 min-w-0 rounded text-xs px-3 py-1.5"
+              />
+              <button
+                type="button"
+                @click="addBannedPhrase()"
+                class="btn-secondary px-3 py-1.5 rounded text-xs font-medium"
+              >
+                Add
+              </button>
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-0.5">
+              <template
+                x-for="(phrase, pIdx) in profile.banned_phrases"
+                :key="`${phrase}-${pIdx}`"
+              >
+                <span
+                  class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] bg-[#21242b] border border-[#2b2f38] text-[#d1d5db]"
+                >
+                  <span x-text="phrase"></span>
+                  <button
+                    type="button"
+                    @click="removeBannedPhrase(pIdx)"
+                    class="text-[#6b7280] hover:text-[#fca5a5]"
+                  >
+                    &times;
+                  </button>
+                </span>
+              </template>
+            </div>
+          </div>
+
+          <div class="border-t border-[#242830]"></div>
+
+          <!-- Rubric Editor -->
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-[#d1d5db]"
+                >Rubric Criteria</span
+              >
+              <span
+                class="px-2 py-0.5 rounded text-[11px] font-mono tabular-nums"
+                :class="totalRubricWeight === 100 ? 'status-badge-ok' : 'status-badge-warn'"
+                x-text="`Total: ${totalRubricWeight}%`"
+              ></span>
+            </div>
+
+            <div class="space-y-2">
+              <template
+                x-for="(item, rIdx) in profile.rubric_criteria"
+                :key="rIdx"
+              >
+                <div
+                  class="p-3 rounded bg-[#15171c] border border-[#2b2f38] space-y-1.5"
+                >
+                  <div class="flex items-center gap-2">
+                    <input
+                      type="text"
+                      x-model="item.criterion"
+                      class="ed-input flex-1 min-w-0 rounded px-2 py-1 text-xs font-medium"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      x-model.number="item.weight_percent"
+                      class="ed-input w-14 rounded text-xs font-mono tabular-nums text-center py-0.5"
+                    />
+                    <span class="text-[11px] text-[#6b7280]">%</span>
+                    <button
+                      type="button"
+                      @click="removeRubricCriterion(rIdx)"
+                      class="text-[#6b7280] hover:text-[#fca5a5] text-sm px-1"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    x-model="item.must_have_evidence"
+                    class="ed-input w-full rounded px-2 py-1 text-[11px]"
+                  />
+                </div>
+              </template>
+
+              <!-- Add Criterion -->
+              <div
+                class="p-3 rounded border border-dashed border-[#3c4250] space-y-2"
+              >
+                <div class="flex gap-2">
+                  <input
+                    type="text"
+                    x-model="newRubricItem.criterion"
+                    placeholder="New rubric criterion..."
+                    class="ed-input flex-1 min-w-0 rounded text-xs px-2.5 py-1.5"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    x-model.number="newRubricItem.weight_percent"
+                    class="ed-input w-16 rounded text-xs font-mono tabular-nums text-center px-1 py-1.5"
+                  />
+                </div>
+                <div class="flex gap-2">
+                  <input
+                    type="text"
+                    x-model="newRubricItem.must_have_evidence"
+                    placeholder="Must-have evidence..."
+                    class="ed-input flex-1 min-w-0 rounded text-xs px-2.5 py-1.5"
+                  />
+                  <button
+                    type="button"
+                    @click="addRubricCriterion()"
+                    class="btn-secondary px-3 py-1.5 rounded text-xs font-medium"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Drawer Sticky Footer -->
+        <div
+          class="shrink-0 px-5 py-3 border-t border-[#2b2f38] bg-[#191b20] flex items-center justify-end gap-2"
+        >
+          <button
+            type="button"
+            @click="showProfileDrawer = false"
+            class="btn-secondary px-3.5 py-1.5 rounded text-xs font-medium"
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            @click="saveProfile().then(ok => { if (ok) showProfileDrawer = false })"
+            :disabled="isSavingProfile"
+            class="btn-primary px-4 py-1.5 rounded text-xs disabled:opacity-50"
+          >
+            <span
+              x-text="isSavingProfile ? 'Saving...' : 'Save Profile'"
+            ></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- NEW PROJECT MODAL                                                   -->
+    <!-- =================================================================== -->
+    <div
+      x-show="showNewProjectModal"
+      x-cloak
+      @keydown.escape.window="showNewProjectModal = false"
+      class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+    >
+      <div
+        @click.away="showNewProjectModal = false"
+        class="w-full max-w-lg rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-hidden"
+      >
+        <div
+          class="px-5 py-3.5 border-b border-[#2b2f38] flex items-center justify-between"
+        >
+          <div>
+            <h2 class="text-sm font-semibold text-[#eceef2]">
+              New Academic Essay Project
+            </h2>
+            <p class="text-[11px] text-[#6b7280]">
+              Creates a persistent local workspace under
+              <code class="text-[#d1d5db]">workspaces/&lt;slug&gt;/</code>
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showNewProjectModal = false"
+            class="text-[#6b7280] hover:text-[#eceef2] text-lg"
+          >
+            &times;
+          </button>
+        </div>
+
+        <form @submit.prevent="createProject()" class="p-5 space-y-3.5">
+          <label class="block">
+            <span class="text-xs font-medium text-[#d1d5db]"
+              >Project Title</span
+            >
+            <input
+              type="text"
+              required
+              x-model="newProjectForm.title"
+              placeholder="e.g., Phân tích cấu trúc vốn và định giá doanh nghiệp niêm yết"
+              class="ed-input mt-1 w-full rounded px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label class="block">
+            <span class="text-xs font-medium text-[#d1d5db]"
+              >Essay Topic &amp; Prompt Requirements</span
+            >
+            <textarea
+              rows="3"
+              required
+              x-model="newProjectForm.topic"
+              placeholder="Describe the research question, thesis scope, or prompt given by your professor..."
+              class="ed-input mt-1 w-full rounded px-3 py-2 text-sm"
+            ></textarea>
+          </label>
+
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block">
+              <span class="text-xs font-medium text-[#d1d5db]"
+                >Target Word Count</span
+              >
+              <input
+                type="number"
+                min="200"
+                max="50000"
+                step="100"
+                x-model.number="newProjectForm.target_word_count"
+                class="ed-input mt-1 w-full rounded px-3 py-2 text-sm font-mono tabular-nums"
+              />
+            </label>
+
+            <label class="block">
+              <span class="text-xs font-medium text-[#d1d5db]"
+                >Essay Language</span
+              >
+              <select
+                x-model="newProjectForm.language"
+                class="ed-input mt-1 w-full rounded px-3 py-2 text-sm"
+              >
+                <option value="vi">Tiếng Việt (vi)</option>
+                <option value="en">English (en)</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="block">
+            <span class="text-xs font-medium text-[#d1d5db]"
+              >Custom Instructions (Optional)</span
+            >
+            <textarea
+              rows="2"
+              x-model="newProjectForm.custom_instructions"
+              placeholder="Any additional formatting notes, mandatory frameworks, or dataset focus..."
+              class="ed-input mt-1 w-full rounded px-3 py-2 text-xs"
+            ></textarea>
+          </label>
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              @click="showNewProjectModal = false"
+              class="btn-secondary px-3.5 py-1.5 rounded text-xs font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              class="btn-primary px-4 py-1.5 rounded text-xs"
+            >
+              Create Project
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- IMAGE LIGHTBOX MODAL                                                -->
+    <!-- =================================================================== -->
+    <div
+      x-show="lightboxAsset"
+      x-cloak
+      @click="lightboxAsset = null"
+      @keydown.escape.window="lightboxAsset = null"
+      class="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-6 cursor-zoom-out"
+    >
+      <div
+        class="max-w-4xl max-h-[85vh] flex flex-col items-center gap-3"
+        @click.stop
+      >
+        <img
+          :src="lightboxAsset?.url"
+          :alt="lightboxAsset?.caption"
+          class="max-h-[75vh] max-w-full rounded-md border border-[#2b2f38] bg-[#191b20] p-2 object-contain"
+        />
+        <p
+          class="text-xs text-[#9ca3af] font-mono"
+          x-text="lightboxAsset?.caption"
+        ></p>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- GOOGLE DOCS OAUTH SETUP MODAL                                       -->
+    <!-- =================================================================== -->
+    <div
+      x-show="showGoogleSetupModal"
+      x-cloak
+      @keydown.escape.window="showGoogleSetupModal = false"
+      class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+    >
+      <div
+        @click.away="showGoogleSetupModal = false"
+        class="w-full max-w-lg rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-hidden"
+      >
+        <div
+          class="px-5 py-3.5 border-b border-[#2b2f38] flex items-center justify-between"
+        >
+          <div>
+            <h2 class="text-sm font-semibold text-[#eceef2]">
+              Setup Google Docs Local OAuth 2.0
+            </h2>
+            <p class="text-[11px] text-[#6b7280]">
+              Uses minimal <code class="text-[#d1d5db]">drive.file</code> scope
+              for reports created by FinEcon ScholarAgent.
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showGoogleSetupModal = false"
+            class="text-[#6b7280] hover:text-[#eceef2] text-lg"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div class="p-5 space-y-3.5 text-xs text-[#d1d5db] leading-relaxed">
+          <div
+            class="p-3 rounded bg-[rgba(251,191,36,0.08)] border border-[rgba(251,191,36,0.25)] status-text-warn"
+          >
+            <p class="font-semibold">Credentials file not detected</p>
+            <p class="text-[11px] text-[#9ca3af] mt-1">
+              Place your Google OAuth 2.0 client JSON at
+              <code class="font-mono text-[#eceef2]"
+                >.secrets/google_credentials.json</code
+              >
+              (ignored by git).
+            </p>
+          </div>
+
+          <ol class="list-decimal pl-5 space-y-1.5 text-[#9ca3af]">
+            <li>
+              Open Google Cloud Console &rarr;
+              <strong class="text-[#eceef2]"
+                >APIs &amp; Services &rarr; Library</strong
+              >
+              and enable
+              <strong class="text-[#eceef2]">Google Drive API</strong>.
+            </li>
+            <li>
+              Go to
+              <strong class="text-[#eceef2]"
+                >Credentials &rarr; Create Credentials &rarr; OAuth client
+                ID</strong
+              >
+              (Web or Desktop application).
+            </li>
+            <li>
+              Add the Authorized redirect URI:
+              <code
+                class="block mt-1 px-2.5 py-1.5 rounded bg-[#15171c] border border-[#2b2f38] font-mono text-[11px] text-[#eceef2] select-all"
+                x-text="googleAuth.redirect_uri || 'http://localhost:8000/api/auth/google/callback'"
+              ></code>
+            </li>
+            <li>
+              Download the JSON file and save it as
+              <code class="font-mono text-[#eceef2]"
+                >.secrets/google_credentials.json</code
+              >
+              inside your project folder, then click
+              <strong class="text-[#eceef2]">Re-check &amp; Connect</strong>.
+            </li>
+          </ol>
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              @click="showGoogleSetupModal = false"
+              class="btn-secondary px-3.5 py-1.5 rounded text-xs font-medium"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              @click="handleConnectGoogleDocs()"
+              class="btn-primary px-4 py-1.5 rounded text-xs"
+            >
+              Re-check &amp; Connect
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- ONBOARDING / API KEY SETUP MODAL                                    -->
+    <!-- =================================================================== -->
+    <div
+      id="api-key-setup-modal"
+      x-show="showApiKeyModal"
+      x-cloak
+      @keydown.escape.window="if (apiKeyStatus.configured) showApiKeyModal = false"
+      class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+    >
+      <div
+        @click.away="if (apiKeyStatus.configured) showApiKeyModal = false"
+        class="w-full max-w-lg max-h-[90vh] flex flex-col rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-hidden"
+      >
+        <div
+          class="px-5 py-3.5 border-b border-[#2b2f38] flex items-center justify-between gap-3 shrink-0"
+        >
+          <div>
+            <h2
+              class="text-sm font-semibold text-[#eceef2] flex items-center gap-2"
+            >
+              <span>Cấu hình API Keys</span>
+              <span
+                class="px-1.5 py-0.5 rounded text-[10px] font-mono"
+                :class="apiKeyStatus.configured ? 'status-badge-ok' : 'status-badge-warn'"
+                x-text="apiKeyStatus.configured ? `Đã kích hoạt (${apiKeyStatus.source})` : 'Chưa cấu hình'"
+              ></span>
+            </h2>
+            <p class="text-[11px] text-[#6b7280] mt-0.5">
+              Lưu trực tiếp vào cơ sở dữ liệu cục bộ SQLite — không cần sửa file
+              <code class="text-[#d1d5db]">.env</code> hay khởi động lại ứng
+              dụng.
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showApiKeyModal = false"
+            aria-label="Đóng cửa sổ cấu hình API Key"
+            class="text-[#6b7280] hover:text-[#eceef2] text-lg leading-none"
+          >
+            &times;
+          </button>
+        </div>
+
+        <form
+          @submit.prevent="saveApiKeySettings()"
+          class="p-5 space-y-4 overflow-y-auto flex-1 min-h-0"
+        >
+          <!-- Onboarding Tip -->
+          <div
+            class="p-3 rounded bg-[#15171c] border border-[#2b2f38] text-xs text-[#9ca3af] space-y-1.5"
+          >
+            <p class="font-medium text-[#eceef2]">
+              Hướng dẫn lấy Gemini API Key miễn phí (30 giây):
+            </p>
+            <ol class="list-decimal pl-4 space-y-1 text-[11px]">
+              <li>
+                Mở
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-[#eceef2] underline underline-offset-2 hover:text-[#d1d5db]"
+                  >Google AI Studio (aistudio.google.com/apikey)</a
+                >
+                và đăng nhập tài khoản Google.
+              </li>
+              <li>
+                Nhấn <strong class="text-[#eceef2]">Create API Key</strong>, sao
+                chép chuỗi bắt đầu bằng
+                <code class="text-[#eceef2]">AIza...</code> và dán vào ô bên
+                dưới.
+              </li>
+            </ol>
+          </div>
+
+          <!-- Current Configured Keys Preview -->
+          <div
+            x-show="apiKeyStatus.gemini_configured || apiKeyStatus.openai_compat_configured"
+            class="p-2.5 rounded bg-[#15171c] border border-[#2b2f38] text-[11px] text-[#d1d5db] space-y-1"
+          >
+            <div
+              x-show="apiKeyStatus.gemini_configured"
+              class="flex flex-wrap items-center gap-1.5"
+            >
+              <span class="font-semibold status-text-ok"
+                >Gemini đang dùng:</span
+              >
+              <template
+                x-for="(mk, idx) in apiKeyStatus.gemini_keys_masked"
+                :key="`mk-${idx}`"
+              >
+                <code
+                  class="px-1.5 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] font-mono text-[10px] text-[#eceef2]"
+                  x-text="mk"
+                ></code>
+              </template>
+            </div>
+            <div
+              x-show="apiKeyStatus.openai_compat_configured"
+              class="text-[#9ca3af]"
+            >
+              <span class="font-semibold status-text-ok"
+                >OpenAI-Compatible:</span
+              >
+              <span
+                class="font-mono text-[#d1d5db]"
+                x-text="`${apiKeyStatus.openai_compat_model || 'default'} @ ${apiKeyStatus.openai_compat_base_url}`"
+              ></span>
+            </div>
+          </div>
+
+          <!-- Gemini API Keys Input -->
+          <label class="block space-y-1">
+            <span class="text-xs font-medium text-[#d1d5db]">
+              Gemini API Key(s)
+            </span>
+            <textarea
+              id="input-gemini-api-keys"
+              rows="2"
+              x-model="apiKeyForm.gemini_api_keys"
+              placeholder="Dán 1 hoặc nhiều Gemini API Key (ngăn cách bằng dấu phẩy hoặc xuống dòng)..."
+              class="ed-input w-full rounded px-3 py-2 text-xs font-mono"
+            ></textarea>
+            <span class="block text-[10.5px] text-[#6b7280]">
+              Dùng cho bóc bảng PDF, Planner/Outliner, chạy code Quant Python và
+              dự phòng tự động (hỗ trợ nhiều key xoay vòng khi gặp 429).
+            </span>
+          </label>
+
+          <!-- 9Router (Hermes Prose Engine) Configuration -->
+          <div
+            id="modal-9router-section"
+            class="rounded bg-[#15171c] border border-[#2b2f38] p-3 space-y-2.5"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span
+                  class="inline-block w-2 h-2 rounded-full shrink-0"
+                  :class="nineRouterStatus.connected ? 'status-dot-ok' : (nineRouterStatus.checked ? 'status-dot-err' : 'status-dot-idle')"
+                  :title="nineRouterStatus.connected ? '9Router Connected' : (nineRouterStatus.error || 'Chưa kiểm tra 9Router')"
+                ></span>
+                <span class="text-xs font-semibold text-[#eceef2] truncate">
+                  9Router (Hermes Prose Engine)
+                </span>
+              </div>
+              <label
+                class="inline-flex items-center gap-1.5 cursor-pointer shrink-0 select-none"
+              >
+                <input
+                  id="modal-use-9router-toggle"
+                  type="checkbox"
+                  x-model="apiKeyForm.use_9router_for_prose"
+                  class="w-3.5 h-3.5 rounded border-[#30343d] bg-[#202227]"
+                />
+                <span
+                  class="px-1.5 py-0.5 rounded text-[10px] font-mono border"
+                  :class="apiKeyForm.use_9router_for_prose ? 'status-badge-ok' : 'status-badge-neutral'"
+                  x-text="apiKeyForm.use_9router_for_prose ? 'Bật 9Router' : 'Tắt (Dùng Gemini)'"
+                ></span>
+              </label>
+            </div>
+
+            <p class="text-[11px] text-[#6b7280] leading-snug">
+              Định tuyến tác vụ viết văn (Writer), phản biện Bull/Bear
+              (DialecticalAgent), Critic &amp; Humanizer qua cổng 9Router với
+              dòng model Hermes.
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label class="block space-y-1">
+                <span class="text-[11px] text-[#9ca3af]">9Router Base URL</span>
+                <input
+                  id="modal-nine-router-url"
+                  type="text"
+                  x-model="apiKeyForm.nine_router_base_url"
+                  placeholder="http://localhost:20128/v1"
+                  class="ed-input w-full rounded px-2.5 py-1.5 text-xs font-mono"
+                />
+              </label>
+              <label class="block space-y-1">
+                <span class="text-[11px] text-[#9ca3af]">9Router API Key</span>
+                <input
+                  id="modal-nine-router-key"
+                  type="password"
+                  x-model="apiKeyForm.nine_router_api_key"
+                  placeholder="9router"
+                  class="ed-input w-full rounded px-2.5 py-1.5 text-xs font-mono"
+                />
+              </label>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label
+                  for="modal-hermes-model-input"
+                  class="text-[11px] text-[#9ca3af]"
+                  >Hermes Model ID</label
+                >
+                <button
+                  id="modal-fetch-9router-btn"
+                  type="button"
+                  @click="fetch9RouterModels('modal')"
+                  :disabled="isLoading9RouterModels"
+                  class="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium disabled:opacity-50"
+                >
+                  <span
+                    class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                    :class="nineRouterStatus.connected ? 'status-dot-ok' : (nineRouterStatus.checked ? 'status-dot-err' : 'status-dot-idle')"
+                  ></span>
+                  <span
+                    x-text="isLoading9RouterModels ? 'Đang tải...' : 'Fetch Models'"
+                  ></span>
+                </button>
+              </div>
+
+              <div
+                x-show="nineRouterStatus.checked"
+                class="rounded px-2.5 py-1 text-[10.5px] font-mono"
+                :class="nineRouterStatus.connected ? 'status-badge-ok' : 'status-badge-warn'"
+                x-text="nineRouterStatus.connected
+                  ? `Kết nối 9Router thành công · ${nineRouterModels.length} model(s)`
+                  : (nineRouterStatus.error || 'Không kết nối được 9Router')"
+              ></div>
+
+              <select
+                x-show="nineRouterModels.length > 0"
+                aria-label="Chọn Hermes Model từ 9Router"
+                @change="if ($event.target.value) apiKeyForm.hermes_prose_model = $event.target.value"
+                :value="nineRouterModels.includes(apiKeyForm.hermes_prose_model) ? apiKeyForm.hermes_prose_model : ''"
+                class="ed-input w-full rounded px-2.5 py-1.5 text-xs font-mono"
+              >
+                <option value="">-- Chọn model từ 9Router (Hermes ở đầu) --</option>
+                <template x-for="m in nineRouterModels" :key="`modal-nr-${m}`">
+                  <option :value="m" x-text="m"></option>
+                </template>
+              </select>
+
+              <input
+                id="modal-hermes-model-input"
+                type="text"
+                x-model="apiKeyForm.hermes_prose_model"
+                placeholder="nousresearch/hermes-3-llama-3.1-70b"
+                class="ed-input w-full rounded px-2.5 py-1.5 text-xs font-mono"
+              />
+            </div>
+          </div>
+
+          <!-- Optional OpenAI-Compatible Fallback Toggle -->
+          <div class="border-t border-[#242830] pt-2">
+            <button
+              type="button"
+              @click="showOpenAiCompatFields = !showOpenAiCompatFields"
+              class="text-[11px] font-medium text-[#9ca3af] hover:text-[#eceef2] flex items-center gap-1.5 transition-colors"
+            >
+              <span x-text="showOpenAiCompatFields ? '▾' : '▸'"></span>
+              <span
+                >Tùy chọn nâng cao: OpenAI-Compatible API Fallback (Groq,
+                OpenRouter, Ollama...)</span
+              >
+            </button>
+
+            <div
+              x-show="showOpenAiCompatFields"
+              x-cloak
+              class="mt-3 space-y-2.5 p-3 rounded bg-[#15171c] border border-[#2b2f38]"
+            >
+              <label class="block space-y-1">
+                <span class="text-[11px] text-[#9ca3af]">Base URL</span>
+                <input
+                  type="url"
+                  x-model="apiKeyForm.openai_compat_base_url"
+                  placeholder="https://api.groq.com/openai/v1"
+                  class="ed-input w-full rounded px-2.5 py-1.5 text-xs font-mono"
+                />
+              </label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-[#9ca3af]">API Key</span>
+                  <input
+                    type="password"
+                    x-model="apiKeyForm.openai_compat_api_key"
+                    placeholder="sk-... / gsk_..."
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-[#9ca3af]">Model Name</span>
+                  <input
+                    type="text"
+                    x-model="apiKeyForm.openai_compat_model"
+                    placeholder="llama-3.3-70b-versatile"
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              @click="showApiKeyModal = false"
+              class="btn-secondary px-3.5 py-1.5 rounded text-xs font-medium"
+            >
+              Để sau
+            </button>
+            <button
+              id="save-api-keys-btn"
+              type="submit"
+              :disabled="isSavingApiKeys"
+              class="btn-primary px-4 py-1.5 rounded text-xs disabled:opacity-50"
+            >
+              <span
+                x-text="isSavingApiKeys ? 'Đang lưu...' : 'Lưu & Kích hoạt ngay'"
+              ></span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SOURCE BIBLIOGRAPHIC METADATA EDIT MODAL                            -->
+    <!-- =================================================================== -->
+    <div
+      x-show="showSourceMetaModal"
+      x-cloak
+      x-transition.opacity
+      class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+      @keydown.escape.window="showSourceMetaModal = false"
+    >
+      <div
+        class="w-full max-w-lg rounded-md border border-[#2b2f38] bg-[#191b20] shadow-2xl overflow-hidden"
+        @click.outside="showSourceMetaModal = false"
+      >
+        <div
+          class="px-5 py-3.5 border-b border-[#2b2f38] flex items-center justify-between"
+        >
+          <div>
+            <h3 class="text-sm font-semibold text-[#eceef2]">
+              Sửa thông tin trích dẫn học thuật
+            </h3>
+            <p
+              class="text-[11px] font-mono text-[#9ca3af] mt-0.5 truncate max-w-md"
+              x-text="sourceMetaForm.filename"
+            ></p>
+          </div>
+          <button
+            type="button"
+            @click="showSourceMetaModal = false"
+            class="text-[#6b7280] hover:text-[#eceef2] text-lg leading-none px-1"
+          >
+            &times;
+          </button>
+        </div>
+
+        <form
+          @submit.prevent="saveSourceMetadata()"
+          class="p-5 space-y-3.5 text-xs"
+        >
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-medium text-[#d1d5db] mb-1">
+                Tác giả (Authors)
+              </label>
+              <input
+                type="text"
+                x-model="sourceMetaForm.authors"
+                placeholder="VD: N. Gregory Mankiw"
+                class="ed-input w-full rounded px-3 py-1.5 text-xs"
+                required
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-[#d1d5db] mb-1">
+                Năm (Year)
+              </label>
+              <input
+                type="text"
+                x-model="sourceMetaForm.year"
+                placeholder="VD: 2021"
+                class="ed-input w-full rounded px-3 py-1.5 text-xs font-mono tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-medium text-[#d1d5db] mb-1">
+              Tiêu đề tài liệu (Title)
+            </label>
+            <input
+              type="text"
+              x-model="sourceMetaForm.title"
+              placeholder="VD: Principles of Economics"
+              class="ed-input w-full rounded px-3 py-1.5 text-xs"
+              required
+            />
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-medium text-[#d1d5db] mb-1">
+              Nhà xuất bản / Tạp chí (Publisher / Journal)
+            </label>
+            <input
+              type="text"
+              x-model="sourceMetaForm.publisher_or_journal"
+              placeholder="VD: Cengage Learning hoặc NXB Đại học Kinh tế Quốc dân"
+              class="ed-input w-full rounded px-3 py-1.5 text-xs"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-medium text-[#d1d5db] mb-1">
+                Loại tài liệu
+              </label>
+              <select
+                x-model="sourceMetaForm.source_type"
+                class="ed-input w-full rounded px-3 py-1.5 text-xs"
+              >
+                <option value="book">Sách / Giáo trình (@book)</option>
+                <option value="article">Bài báo khoa học (@article)</option>
+                <option value="report">
+                  Báo cáo tài chính / Báo cáo vĩ mô (@techreport)
+                </option>
+                <option value="slides">Slide bài giảng (@misc)</option>
+                <option value="dataset">Bộ dữ liệu / Bảng tính (@misc)</option>
+                <option value="misc">Khác (@misc)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-[#d1d5db] mb-1">
+                Cite Key (BibTeX)
+              </label>
+              <input
+                type="text"
+                x-model="sourceMetaForm.cite_key"
+                placeholder="Tự động tạo (VD: Mankiw2021)"
+                class="ed-input w-full rounded px-3 py-1.5 font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <p class="text-[11px] text-[#6b7280] leading-relaxed">
+            Hệ thống sẽ đồng bộ mục này vào
+            <code class="text-[#d1d5db]">references.bib</code> và tự động định
+            dạng trích dẫn trong bài dưới dạng
+            <code class="text-[#d1d5db]">[@CiteKey, tr. 18]</code> thay vì tên
+            file thô.
+          </p>
+
+          <div
+            class="flex items-center justify-end gap-2 pt-2 border-t border-[#242830]"
+          >
+            <button
+              type="button"
+              @click="showSourceMetaModal = false"
+              class="btn-secondary px-3.5 py-1.5 rounded text-xs font-medium"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              :disabled="isSavingSourceMeta"
+              class="btn-primary px-4 py-1.5 rounded text-xs disabled:opacity-50"
+            >
+              <span
+                x-text="isSavingSourceMeta ? 'Đang lưu...' : 'Lưu & Đồng bộ BibTeX'"
+              ></span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TOAST NOTIFICATION                                                  -->
+    <!-- =================================================================== -->
+    <div
+      x-show="toast.visible"
+      x-cloak
+      x-transition
+      class="fixed bottom-12 right-5 z-50 max-w-sm px-3.5 py-2.5 rounded-md border bg-[#21242b] shadow-xl text-xs font-medium flex items-center gap-2"
+      :class="{
+        'border-[rgba(74,222,128,0.28)] text-[#eceef2]': toast.type === 'success',
+        'border-[rgba(251,191,36,0.28)] text-[#fcd34d]': toast.type === 'warning',
+        'border-[rgba(248,113,113,0.28)] text-[#fca5a5]': toast.type === 'error',
+        'border-[#3c4250] text-[#eceef2]': toast.type === 'info',
+      }"
+    >
+      <span
+        class="w-1.5 h-1.5 rounded-full shrink-0"
+        :class="{
+          'status-dot-ok': toast.type === 'success',
+          'status-dot-warn': toast.type === 'warning',
+          'status-dot-err': toast.type === 'error',
+          'status-dot-accent': toast.type === 'info',
+        }"
+      ></span>
+      <span x-text="toast.message"></span>
+      <button
+        type="button"
+        @click="toast.visible = false"
+        class="ml-2 text-[#6b7280] hover:text-[#eceef2]"
+      >
+        &times;
+      </button>
+    </div>
+  </body>
+</html>

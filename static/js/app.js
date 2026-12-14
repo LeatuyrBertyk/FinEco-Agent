@@ -1,0 +1,2973 @@
+/**
+ * ScholarAgent Local — Alpine.js + HTMX + EventSource SSE Frontend Controller
+ */
+
+const PIPELINE_STEPS = [
+  { key: "input", num: 1, label: "Input", stages: ["INPUT", "INGESTING"] },
+  { key: "planning", num: 2, label: "Planning", stages: ["PLANNING"] },
+  { key: "research", num: 3, label: "Research", stages: ["RESEARCH"] },
+  {
+    key: "outline",
+    num: 4,
+    label: "Outline",
+    stages: ["AWAITING_OUTLINE_APPROVAL"],
+  },
+  { key: "drafting", num: 5, label: "Drafting", stages: ["DRAFTING"] },
+  { key: "export", num: 6, label: "Export", stages: ["EXPORTING", "EXPORTED"] },
+];
+
+const STAGE_STEP_INDEX = {
+  INPUT: 0,
+  INGESTING: 0,
+  PLANNING: 1,
+  RESEARCH: 2,
+  AWAITING_OUTLINE_APPROVAL: 3,
+  DRAFTING: 4,
+  EXPORTING: 5,
+  EXPORTED: 6,
+  FAILED: -1,
+};
+
+const RUNNING_STAGES = new Set([
+  "INGESTING",
+  "PLANNING",
+  "RESEARCH",
+  "DRAFTING",
+  "EXPORTING",
+]);
+
+const PANE_STORAGE_KEY = "scholaragent_pane_widths";
+const DEFAULT_PANE_WIDTHS = { left: 276, center: 500 };
+const PANE_LIMITS = {
+  leftMin: 240,
+  leftMax: 420,
+  centerMin: 360,
+  centerMax: 720,
+  rightMin: 320,
+};
+
+function defaultProfileObject() {
+  return {
+    profile_name: "Standard Academic Professor",
+    domain_mode: "economics_business",
+    citation_style: "APA 7th",
+    tone: "formal_academic",
+    enforce_academic_markdown_skill: true,
+    voice_sample: "",
+    source_priority: {
+      require_local_slides_for_definitions: true,
+      min_recent_peer_reviewed: 5,
+      recent_years_window: 5,
+    },
+    structural_preferences: {
+      require_counter_arguments: true,
+      person_perspective: "third_person",
+      visual_density: "medium",
+    },
+    banned_phrases: [
+      "delve into",
+      "in today's fast-paced world",
+      "in conclusion, it is clear",
+      "trong thế giới hiện đại ngày nay",
+      "không thể phủ nhận rằng",
+    ],
+    rubric_criteria: [
+      {
+        criterion: "Conceptual Accuracy & Slide Grounding",
+        weight_percent: 30,
+        must_have_evidence:
+          "Accurate definitions anchored to course slides or textbooks",
+      },
+      {
+        criterion: "Critical Analysis & Evidence Depth",
+        weight_percent: 35,
+        must_have_evidence:
+          "Peer-reviewed evidence with explicit counter-arguments",
+      },
+      {
+        criterion: "Structure, Coherence & Visual Support",
+        weight_percent: 20,
+        must_have_evidence:
+          "Clear thesis progression with integrated figures or charts",
+      },
+      {
+        criterion: "Citation Integrity & Academic Tone",
+        weight_percent: 15,
+        must_have_evidence:
+          "Verified bibliography entries with zero AI clichés",
+      },
+    ],
+  };
+}
+
+function scholarApp() {
+  return {
+    // Global metadata & navigation
+    steps: PIPELINE_STEPS,
+    citationStyles: ["APA 7th", "IEEE", "Chicago", "Harvard"],
+    toneOptions: [
+      { value: "formal_academic", label: "Formal Academic" },
+      { value: "analytical_critical", label: "Analytical Critical" },
+      { value: "practical_applied", label: "Practical Applied" },
+    ],
+    domainModeOptions: [
+      { value: "economics_business", label: "Tài chính – Kinh tế & Quản trị" },
+      { value: "general_academic", label: "Nghiên cứu học thuật tổng quát" },
+    ],
+
+    // Projects & active workspace state
+    projects: [],
+    activeProjectId: "",
+    activeProject: null,
+    profile: defaultProfileObject(),
+    presets: [],
+    builtinPresets: [],
+    showAuthoringSkillPreview: false,
+    authoringSkillContent: "",
+    authoringSkillLoadedDomain: "",
+    isLoadingAuthoringSkill: false,
+    selectedPresetId: "",
+    outline: null,
+    executionPlan: null,
+    researchNotes: [],
+    bibtexEntries: [],
+    assetCatalog: { project_id: "", assets: [] },
+    tabularSummaries: [],
+    extractedTables: [],
+    quantResults: null,
+    sourceMetadata: {},
+    assetCacheBust: Date.now(),
+
+    // Agentic Harness Observability, Approval Gate, Memory & Skills state
+    observability: {
+      total_tokens: 0,
+      tokens_in: 0,
+      tokens_out: 0,
+      cached_tokens: 0,
+      cache_hit_ratio_pct: 0,
+      tool_calls: 0,
+      tool_errors: 0,
+      verifier_runs: 0,
+      verifier_blocks: 0,
+      verifier_self_repairs: 0,
+      injection_blocks: 0,
+      pending_approvals: 0,
+      recent_spans: [],
+    },
+    pendingApprovals: [],
+    projectMemory: { session_memory: [], long_term_memory: [] },
+    skillsCatalog: [],
+    isLoadingHarnessPanels: false,
+
+    // Source Bibliographic Metadata Modal state
+    showSourceMetaModal: false,
+    isSavingSourceMeta: false,
+    sourceMetaForm: {
+      filename: "",
+      cite_key: "",
+      authors: "",
+      year: "",
+      title: "",
+      publisher_or_journal: "",
+      source_type: "book",
+    },
+
+    // Manual Figure Replacement & Direct Draft Editing state
+    isReplacingFigure: false,
+    editingDraftSectionId: "",
+    draftEditBuffer: "",
+    isSavingDraft: false,
+
+    // API Key Setup & Onboarding Modal state
+    showApiKeyModal: false,
+    isSavingApiKeys: false,
+    showOpenAiCompatFields: false,
+    showLegacyProseFields: false,
+    apiKeyStatus: {
+      configured: true,
+      gemini_configured: false,
+      gemini_key_count: 0,
+      gemini_keys_masked: [],
+      openai_compat_configured: false,
+      openai_compat_base_url: "",
+      openai_compat_model: "",
+      openai_compat_api_key_masked: "",
+      nine_router_base_url:
+        window.__SCHOLAR_MODEL_CONFIG__?.nine_router_base_url ||
+        "http://localhost:20128/v1",
+      nine_router_api_key:
+        window.__SCHOLAR_MODEL_CONFIG__?.nine_router_api_key || "9router",
+      hermes_prose_model:
+        window.__SCHOLAR_MODEL_CONFIG__?.hermes_prose_model ||
+        "nousresearch/hermes-3-llama-3.1-70b",
+      use_9router_for_prose:
+        window.__SCHOLAR_MODEL_CONFIG__?.use_9router_for_prose !== undefined
+          ? Boolean(window.__SCHOLAR_MODEL_CONFIG__.use_9router_for_prose)
+          : true,
+      source: "none",
+    },
+    apiKeyForm: {
+      gemini_api_keys: "",
+      openai_compat_base_url: "",
+      openai_compat_api_key: "",
+      openai_compat_model: "",
+      nine_router_base_url:
+        window.__SCHOLAR_MODEL_CONFIG__?.nine_router_base_url ||
+        "http://localhost:20128/v1",
+      nine_router_api_key:
+        window.__SCHOLAR_MODEL_CONFIG__?.nine_router_api_key || "9router",
+      hermes_prose_model:
+        window.__SCHOLAR_MODEL_CONFIG__?.hermes_prose_model ||
+        "nousresearch/hermes-3-llama-3.1-70b",
+      use_9router_for_prose:
+        window.__SCHOLAR_MODEL_CONFIG__?.use_9router_for_prose !== undefined
+          ? Boolean(window.__SCHOLAR_MODEL_CONFIG__.use_9router_for_prose)
+          : true,
+    },
+    // 9Router (Hermes Prose Engine) live model discovery state
+    nineRouterModels: [],
+    isLoading9RouterModels: false,
+    nineRouterStatus: {
+      checked: false,
+      connected: false,
+      error: "",
+      base_url: "",
+    },
+    drafts: [],
+    criticLogs: [],
+    logs: [],
+    exports: {
+      pdf: false,
+      md: false,
+      bib: false,
+      typ: false,
+      tex: false,
+      latex_zip: false,
+      docx: false,
+    },
+    typstAvailable: true,
+    typstInstallInstructions: "",
+    googleAuth: {
+      configured: false,
+      connected: false,
+      email: null,
+      credentials_path: ".secrets/google_credentials.json",
+      redirect_uri: "http://localhost:8000/api/auth/google/callback",
+      setup_instructions: null,
+    },
+    auditSummary: {
+      citations_verified: 0,
+      citations_total: 0,
+      rubric_match: null,
+      style_passed: null,
+    },
+
+    // Dynamic Gemini model routing & selector popover
+    showModelPopover: false,
+    availableModels: [],
+    modelDetails: [],
+    modelsCached: false,
+    modelsError: "",
+    isLoadingModels: false,
+    isSavingModels: false,
+    modelConfig: {
+      model_fast:
+        window.__SCHOLAR_MODEL_CONFIG__?.model_fast || "gemini-2.5-flash",
+      model_smart:
+        window.__SCHOLAR_MODEL_CONFIG__?.model_smart || "gemini-2.5-flash",
+      model_fallbacks: Array.isArray(
+        window.__SCHOLAR_MODEL_CONFIG__?.model_fallbacks,
+      )
+        ? [...window.__SCHOLAR_MODEL_CONFIG__.model_fallbacks]
+        : [],
+      model_data_code:
+        window.__SCHOLAR_MODEL_CONFIG__?.model_data_code ||
+        window.__SCHOLAR_MODEL_CONFIG__?.model_fast ||
+        "gemini-2.5-flash",
+      model_prose_writer:
+        window.__SCHOLAR_MODEL_CONFIG__?.model_prose_writer ||
+        window.__SCHOLAR_MODEL_CONFIG__?.model_smart ||
+        "gemini-2.5-flash",
+      prose_writer_base_url:
+        window.__SCHOLAR_MODEL_CONFIG__?.prose_writer_base_url || "",
+      prose_writer_api_key_configured: Boolean(
+        window.__SCHOLAR_MODEL_CONFIG__?.prose_writer_api_key_configured,
+      ),
+      prose_writer_active_provider:
+        window.__SCHOLAR_MODEL_CONFIG__?.prose_writer_active_provider ||
+        "9router",
+      nine_router_base_url:
+        window.__SCHOLAR_MODEL_CONFIG__?.nine_router_base_url ||
+        "http://localhost:20128/v1",
+      nine_router_api_key:
+        window.__SCHOLAR_MODEL_CONFIG__?.nine_router_api_key || "9router",
+      hermes_prose_model:
+        window.__SCHOLAR_MODEL_CONFIG__?.hermes_prose_model ||
+        "nousresearch/hermes-3-llama-3.1-70b",
+      use_9router_for_prose:
+        window.__SCHOLAR_MODEL_CONFIG__?.use_9router_for_prose !== undefined
+          ? Boolean(window.__SCHOLAR_MODEL_CONFIG__.use_9router_for_prose)
+          : true,
+    },
+    modelDraft: {
+      model_fast:
+        window.__SCHOLAR_MODEL_CONFIG__?.model_fast || "gemini-2.5-flash",
+      model_smart:
+        window.__SCHOLAR_MODEL_CONFIG__?.model_smart || "gemini-2.5-flash",
+      model_fallbacks: Array.isArray(
+        window.__SCHOLAR_MODEL_CONFIG__?.model_fallbacks,
+      )
+        ? [...window.__SCHOLAR_MODEL_CONFIG__.model_fallbacks]
+        : [],
+      model_data_code:
+        window.__SCHOLAR_MODEL_CONFIG__?.model_data_code ||
+        window.__SCHOLAR_MODEL_CONFIG__?.model_fast ||
+        "gemini-3.8-flash",
+      model_prose_writer:
+        window.__SCHOLAR_MODEL_CONFIG__?.model_prose_writer ||
+        window.__SCHOLAR_MODEL_CONFIG__?.model_smart ||
+        "gemini-2.5-flash",
+      prose_writer_base_url:
+        window.__SCHOLAR_MODEL_CONFIG__?.prose_writer_base_url || "",
+      prose_writer_api_key: "",
+      nine_router_base_url:
+        window.__SCHOLAR_MODEL_CONFIG__?.nine_router_base_url ||
+        "http://localhost:20128/v1",
+      nine_router_api_key:
+        window.__SCHOLAR_MODEL_CONFIG__?.nine_router_api_key || "9router",
+      hermes_prose_model:
+        window.__SCHOLAR_MODEL_CONFIG__?.hermes_prose_model ||
+        "nousresearch/hermes-3-llama-3.1-70b",
+      use_9router_for_prose:
+        window.__SCHOLAR_MODEL_CONFIG__?.use_9router_for_prose !== undefined
+          ? Boolean(window.__SCHOLAR_MODEL_CONFIG__.use_9router_for_prose)
+          : true,
+    },
+    fallbackToAdd: "",
+
+    // UI state
+    activeTab: "pipeline",
+    showStagePopover: false,
+    pdfCacheBust: Date.now(),
+
+    // Resizable 3-column split-pane state
+    isDesktop: typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
+    paneWidths: { ...DEFAULT_PANE_WIDTHS },
+    resizingPane: null, // null | 'left' | 'center'
+    _resizeCleanup: null,
+    isRunning: false,
+    isDraggingFiles: false,
+    isUploadingFiles: false,
+    isSavingProfile: false,
+    isSavingOutline: false,
+    isApprovingOutline: false,
+    isSyncingGoogleDocs: false,
+    showExportMenu: false,
+    showGoogleSetupModal: false,
+    showNewProjectModal: false,
+    showProfileDrawer: false,
+    showRubricEditor: true,
+    showProfileAdvanced: false,
+    sidebarCollapsed: false,
+    logsExpanded: false,
+    expandedSections: {},
+    expandedBibtex: {},
+    lightboxAsset: null,
+    outlineErrors: [],
+    autoScrollLogs: true,
+    citationSearch: "",
+
+    // Form inputs
+    newProjectForm: {
+      title: "",
+      topic: "",
+      target_word_count: 2500,
+      language: "vi",
+      custom_instructions: "",
+    },
+    newBannedPhrase: "",
+    newPresetName: "",
+    newRubricItem: {
+      criterion: "",
+      weight_percent: 10,
+      must_have_evidence: "",
+    },
+    sectionArgDrafts: {},
+    sectionCiteDrafts: {},
+
+    // SSE EventSource state
+    eventSource: null,
+    sseState: "idle", // idle | connecting | connected | error
+    lastEventId: 0,
+
+    // Toast notification
+    toast: {
+      visible: false,
+      type: "info", // info | success | warning | error
+      message: "",
+      _timer: null,
+    },
+
+    // -----------------------------------------------------------------
+    // Initialization & Hydration
+    // -----------------------------------------------------------------
+
+    async init() {
+      this.initSplitPanes();
+      await Promise.all([
+        this.loadApiKeyStatus(true),
+        this.loadProjects(),
+        this.loadPresets(),
+        this.loadBuiltinPresets(),
+        this.loadGoogleAuthStatus(),
+        this.loadAvailableModels(false),
+      ]);
+
+      // Surface Google OAuth callback result toast if redirected back from /api/auth/google/callback
+      const params = new URLSearchParams(window.location.search);
+      const googleAuthResult = params.get("google_auth");
+      if (googleAuthResult === "connected") {
+        this.showToast("Connected to Google Docs successfully.", "success");
+        window.history.replaceState({}, "", window.location.pathname);
+      } else if (googleAuthResult === "error") {
+        const msg = params.get("message") || "Google OAuth authorization failed.";
+        this.showToast(msg, "error", 5500);
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+
+      const savedId = window.localStorage.getItem(
+        "scholaragent_active_project",
+      );
+      const target =
+        this.projects.find((p) => p.id === savedId) || this.projects[0] || null;
+      if (target) {
+        await this.selectProject(target.id);
+      }
+
+      window.addEventListener("beforeunload", () => this.disconnectSSE());
+    },
+
+    showToast(message, type = "info", durationMs = 3800) {
+      if (this.toast._timer) {
+        clearTimeout(this.toast._timer);
+      }
+      this.toast.message = message;
+      this.toast.type = type;
+      this.toast.visible = true;
+      this.toast._timer = setTimeout(() => {
+        this.toast.visible = false;
+      }, durationMs);
+    },
+
+    async loadProjects() {
+      try {
+        const res = await fetch("/api/projects");
+        if (!res.ok) throw new Error("Failed to load projects");
+        this.projects = await res.json();
+      } catch (err) {
+        console.error(err);
+        this.showToast("Unable to load project list.", "error");
+      }
+    },
+
+    async loadPresets() {
+      try {
+        const res = await fetch("/api/profiles/presets");
+        if (!res.ok) throw new Error("Failed to load profile presets");
+        this.presets = await res.json();
+      } catch (err) {
+        console.error(err);
+      }
+    },
+
+    async loadBuiltinPresets() {
+      try {
+        const res = await fetch("/api/profiles/builtin-presets");
+        if (!res.ok) throw new Error("Failed to load built-in profile presets");
+        this.builtinPresets = await res.json();
+      } catch (err) {
+        console.error(err);
+      }
+    },
+
+    async loadApiKeyStatus(autoPrompt = false) {
+      try {
+        const res = await fetch("/api/settings/status");
+        if (!res.ok) return;
+        const data = await res.json();
+        this.apiKeyStatus = Object.assign(
+          {
+            configured: false,
+            gemini_configured: false,
+            gemini_key_count: 0,
+            gemini_keys_masked: [],
+            openai_compat_configured: false,
+            openai_compat_base_url: "",
+            openai_compat_model: "",
+            openai_compat_api_key_masked: "",
+            nine_router_base_url: "http://localhost:20128/v1",
+            nine_router_api_key: "9router",
+            hermes_prose_model: "nousresearch/hermes-3-llama-3.1-70b",
+            use_9router_for_prose: true,
+            source: "none",
+          },
+          data,
+        );
+        if (data.openai_compat_base_url && !this.apiKeyForm.openai_compat_base_url) {
+          this.apiKeyForm.openai_compat_base_url = data.openai_compat_base_url;
+        }
+        if (data.openai_compat_model && !this.apiKeyForm.openai_compat_model) {
+          this.apiKeyForm.openai_compat_model = data.openai_compat_model;
+        }
+        if (data.nine_router_base_url) {
+          this.modelConfig.nine_router_base_url = data.nine_router_base_url;
+        }
+        if (data.nine_router_api_key) {
+          this.modelConfig.nine_router_api_key = data.nine_router_api_key;
+        }
+        if (data.hermes_prose_model) {
+          this.modelConfig.hermes_prose_model = data.hermes_prose_model;
+        }
+        if (data.use_9router_for_prose !== undefined) {
+          this.modelConfig.use_9router_for_prose = Boolean(
+            data.use_9router_for_prose,
+          );
+        }
+        if (data.prose_writer_active_provider) {
+          this.modelConfig.prose_writer_active_provider =
+            data.prose_writer_active_provider;
+        }
+        if (autoPrompt && !this.apiKeyStatus.configured) {
+          this.showApiKeyModal = true;
+        }
+      } catch (err) {
+        console.warn("Unable to check API key status:", err);
+      }
+    },
+
+    async openApiKeyModal() {
+      await this.loadApiKeyStatus(false);
+      this.apiKeyForm.gemini_api_keys = "";
+      this.apiKeyForm.openai_compat_api_key = "";
+      this.apiKeyForm.openai_compat_base_url =
+        this.apiKeyStatus.openai_compat_base_url || "";
+      this.apiKeyForm.openai_compat_model =
+        this.apiKeyStatus.openai_compat_model || "";
+      this.apiKeyForm.nine_router_base_url =
+        this.apiKeyStatus.nine_router_base_url ||
+        this.modelConfig.nine_router_base_url ||
+        "http://localhost:20128/v1";
+      this.apiKeyForm.nine_router_api_key =
+        this.apiKeyStatus.nine_router_api_key ||
+        this.modelConfig.nine_router_api_key ||
+        "9router";
+      this.apiKeyForm.hermes_prose_model =
+        this.apiKeyStatus.hermes_prose_model ||
+        this.modelConfig.hermes_prose_model ||
+        "nousresearch/hermes-3-llama-3.1-70b";
+      this.apiKeyForm.use_9router_for_prose =
+        this.apiKeyStatus.use_9router_for_prose !== undefined
+          ? Boolean(this.apiKeyStatus.use_9router_for_prose)
+          : Boolean(this.modelConfig.use_9router_for_prose);
+      this.showOpenAiCompatFields = Boolean(
+        this.apiKeyStatus.openai_compat_configured,
+      );
+      this.showApiKeyModal = true;
+    },
+
+    async fetch9RouterModels(source = "popover") {
+      if (this.isLoading9RouterModels) return;
+      const baseUrl = String(
+        source === "modal"
+          ? this.apiKeyForm.nine_router_base_url
+          : this.modelDraft.nine_router_base_url,
+      ).trim();
+      const apiKey = String(
+        source === "modal"
+          ? this.apiKeyForm.nine_router_api_key
+          : this.modelDraft.nine_router_api_key,
+      ).trim();
+
+      const params = new URLSearchParams();
+      if (baseUrl) params.set("base_url", baseUrl);
+      if (apiKey) params.set("api_key", apiKey);
+      const qs = params.toString();
+      const url = qs ? `/api/models/9router?${qs}` : "/api/models/9router";
+
+      this.isLoading9RouterModels = true;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        this.nineRouterModels = Array.isArray(data.models) ? data.models : [];
+        this.nineRouterStatus = {
+          checked: true,
+          connected: Boolean(data.connected),
+          error: data.error || "",
+          base_url: data.base_url || baseUrl,
+        };
+        if (data.connected) {
+          this.showToast(
+            `Đã tải ${this.nineRouterModels.length} model từ 9Router.`,
+            "success",
+            3000,
+          );
+        } else {
+          this.showToast(
+            data.error || "Không thể kết nối 9Router.",
+            "warning",
+            4200,
+          );
+        }
+      } catch (err) {
+        console.warn("Unable to fetch 9Router models:", err);
+        this.nineRouterModels = [];
+        this.nineRouterStatus = {
+          checked: true,
+          connected: false,
+          error: err.message || "Không thể kết nối 9Router.",
+          base_url: baseUrl,
+        };
+        this.showToast(
+          this.nineRouterStatus.error || "Không thể kết nối 9Router.",
+          "error",
+          4200,
+        );
+      } finally {
+        this.isLoading9RouterModels = false;
+      }
+    },
+
+    async saveApiKeySettings() {
+      if (this.isSavingApiKeys) return;
+      const geminiRaw = String(this.apiKeyForm.gemini_api_keys || "").trim();
+      const oaUrl = String(this.apiKeyForm.openai_compat_base_url || "").trim();
+      const oaKey = String(this.apiKeyForm.openai_compat_api_key || "").trim();
+      const oaModel = String(this.apiKeyForm.openai_compat_model || "").trim();
+      const nrUrl = String(this.apiKeyForm.nine_router_base_url || "").trim();
+      const nrKey = String(this.apiKeyForm.nine_router_api_key || "").trim();
+      const hermesModel = String(this.apiKeyForm.hermes_prose_model || "").trim();
+
+      const payload = {
+        use_9router_for_prose: Boolean(this.apiKeyForm.use_9router_for_prose),
+      };
+      if (geminiRaw) payload.gemini_api_keys = geminiRaw;
+      if (oaUrl) payload.openai_compat_base_url = oaUrl;
+      if (oaKey) payload.openai_compat_api_key = oaKey;
+      if (oaModel) payload.openai_compat_model = oaModel;
+      if (nrUrl) payload.nine_router_base_url = nrUrl;
+      if (nrKey) payload.nine_router_api_key = nrKey;
+      if (hermesModel) payload.hermes_prose_model = hermesModel;
+
+      this.isSavingApiKeys = true;
+      try {
+        const res = await fetch("/api/settings/api-keys", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể lưu cấu hình API Key.");
+        }
+        const saved = await res.json();
+        this.apiKeyStatus = Object.assign({}, this.apiKeyStatus, saved);
+        this.modelConfig = Object.assign({}, this.modelConfig, {
+          nine_router_base_url:
+            saved.nine_router_base_url || this.modelConfig.nine_router_base_url,
+          nine_router_api_key:
+            saved.nine_router_api_key || this.modelConfig.nine_router_api_key,
+          hermes_prose_model:
+            saved.hermes_prose_model || this.modelConfig.hermes_prose_model,
+          use_9router_for_prose:
+            saved.use_9router_for_prose !== undefined
+              ? Boolean(saved.use_9router_for_prose)
+              : this.modelConfig.use_9router_for_prose,
+          prose_writer_active_provider:
+            saved.prose_writer_active_provider ||
+            this.modelConfig.prose_writer_active_provider,
+        });
+        this.syncModelDraftFromConfig();
+        this.apiKeyForm.gemini_api_keys = "";
+        this.apiKeyForm.openai_compat_api_key = "";
+        this.showApiKeyModal = false;
+        this.showToast(
+          "Đã lưu cấu hình Gemini & 9Router (Hermes) vào SQLite và áp dụng ngay!",
+          "success",
+          4000,
+        );
+        this.loadAvailableModels(true);
+      } catch (err) {
+        console.error(err);
+        this.showToast(err.message || "Không thể lưu API Key.", "error", 4800);
+      } finally {
+        this.isSavingApiKeys = false;
+      }
+    },
+
+    async selectProject(projectId) {
+      if (!projectId) {
+        this.disconnectSSE();
+        this.activeProjectId = "";
+        this.activeProject = null;
+        return;
+      }
+      this.disconnectSSE();
+      this.activeProjectId = projectId;
+      this.lastEventId = 0;
+      this.outlineErrors = [];
+      this.expandedSections = {};
+      this.editingDraftSectionId = "";
+      this.draftEditBuffer = "";
+      this.showSourceMetaModal = false;
+      window.localStorage.setItem("scholaragent_active_project", projectId);
+
+      await this.hydrateProjectState(projectId);
+      this.connectSSE(projectId);
+    },
+
+    async hydrateProjectState(projectId = this.activeProjectId) {
+      if (!projectId) return;
+      try {
+        const res = await fetch(`/api/projects/${projectId}/state`);
+        if (!res.ok) {
+          if (res.status === 404) {
+            await this.loadProjects();
+            return;
+          }
+          throw new Error(`State hydration failed (${res.status})`);
+        }
+        const data = await res.json();
+        this.activeProject = data.project;
+        this.profile = this.normalizeProfile(data.profile);
+        this.newPresetName = this.profile.profile_name || "";
+        this.outline = data.outline;
+        this.executionPlan = data.execution_plan;
+        this.researchNotes = data.research_notes || [];
+        this.bibtexEntries = data.bibtex_entries || [];
+        this.assetCatalog = data.asset_catalog || {
+          project_id: projectId,
+          assets: [],
+        };
+        this.tabularSummaries = data.tabular_summaries || [];
+        this.sourceMetadata = data.source_metadata || {};
+        this.drafts = data.drafts || [];
+        this.criticLogs = data.critic_logs || [];
+        this.exports = Object.assign(
+          {
+            pdf: false,
+            md: false,
+            bib: false,
+            typ: false,
+            tex: false,
+            latex_zip: false,
+            docx: false,
+          },
+          data.exports || {},
+        );
+        this.typstAvailable = Boolean(data.typst_available);
+        this.typstInstallInstructions = data.typst_install_instructions || "";
+        this.isRunning =
+          Boolean(data.running) ||
+          RUNNING_STAGES.has(data.project?.stage || "");
+        this.auditSummary = data.audit_summary || {
+          citations_verified: 0,
+          citations_total: 0,
+          rubric_match: null,
+          style_passed: null,
+        };
+        if (data.observability) {
+          this.observability = Object.assign(
+            {
+              total_tokens: 0,
+              tokens_in: 0,
+              tokens_out: 0,
+              cached_tokens: 0,
+              cache_hit_ratio_pct: 0,
+              tool_calls: 0,
+              tool_errors: 0,
+              verifier_runs: 0,
+              verifier_blocks: 0,
+              verifier_self_repairs: 0,
+              injection_blocks: 0,
+              pending_approvals: 0,
+              recent_spans: [],
+            },
+            data.observability,
+          );
+        }
+        this.pendingApprovals = data.pending_approvals || [];
+        this.loadHarnessMemoryAndSkills(projectId);
+
+        // Sync persisted events into console
+        const events = data.events || [];
+        this.logs = events.map((ev) =>
+          this.formatEventLog(ev.event_type, ev.payload, ev.created_at, ev.id),
+        );
+        if (events.length > 0) {
+          this.lastEventId = Math.max(
+            this.lastEventId,
+            ...events.map((e) => Number(e.id) || 0),
+          );
+        }
+
+        // Sync project list entry stage/files
+        const idx = this.projects.findIndex((p) => p.id === projectId);
+        if (idx >= 0) {
+          this.projects[idx] = data.project;
+        }
+
+        // Refresh PDF cache-bust when compiled PDF is available
+        if (this.exports.pdf) {
+          this.pdfCacheBust = Date.now();
+        }
+
+        this.$nextTick(() => {
+          this.scrollLogsToBottom();
+        });
+      } catch (err) {
+        console.error(err);
+        this.showToast("Failed to hydrate workspace state.", "error");
+      }
+    },
+
+    async loadHarnessMemoryAndSkills(projectId = this.activeProjectId) {
+      if (!projectId) return;
+      this.isLoadingHarnessPanels = true;
+      try {
+        const [memRes, skillRes] = await Promise.all([
+          fetch(`/api/projects/${projectId}/memory`),
+          fetch("/api/skills"),
+        ]);
+        if (memRes.ok) {
+          this.projectMemory = await memRes.json();
+        }
+        if (skillRes.ok) {
+          const sdata = await skillRes.json();
+          this.skillsCatalog = sdata.skills || [];
+        }
+      } catch (err) {
+        console.warn("Unable to load memory/skills metadata:", err);
+      } finally {
+        this.isLoadingHarnessPanels = false;
+      }
+    },
+
+    async decideApprovalGate(approvalId, decision) {
+      if (!this.activeProjectId || !approvalId) return;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/approvals/${approvalId}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decision, note: "Decided via UI Approval Gate" }),
+          },
+        );
+        if (!res.ok) throw new Error(`Approval update failed (${res.status})`);
+        this.showToast(
+          decision === "approved"
+            ? "Approval Gate granted for Level 3 payload."
+            : "Approval Gate rejected.",
+          decision === "approved" ? "success" : "warning",
+        );
+        await this.hydrateProjectState(this.activeProjectId);
+      } catch (err) {
+        console.error(err);
+        this.showToast("Failed to submit approval decision.", "error");
+      }
+    },
+
+    async approveLearnedSkill(slug) {
+      if (!slug) return;
+      try {
+        const res = await fetch(`/api/skills/learned/${encodeURIComponent(slug)}/approve`, {
+          method: "POST",
+        });
+        if (!res.ok) throw new Error(`Skill approval failed (${res.status})`);
+        this.showToast(`Activated learned skill '${slug}'.`, "success");
+        await this.loadHarnessMemoryAndSkills(this.activeProjectId);
+      } catch (err) {
+        console.error(err);
+        this.showToast("Failed to approve learned skill.", "error");
+      }
+    },
+
+    normalizeProfile(raw) {
+      const base = defaultProfileObject();
+      const merged = Object.assign({}, base, raw || {});
+      merged.domain_mode = [
+        "economics_business",
+        "stem_math",
+        "general_academic",
+      ].includes(raw?.domain_mode)
+        ? raw.domain_mode
+        : "economics_business";
+      merged.enforce_academic_markdown_skill =
+        raw?.enforce_academic_markdown_skill !== undefined
+          ? Boolean(raw.enforce_academic_markdown_skill)
+          : true;
+      merged.voice_sample =
+        typeof raw?.voice_sample === "string" ? raw.voice_sample : "";
+      merged.source_priority = Object.assign(
+        {},
+        base.source_priority,
+        raw?.source_priority || {},
+      );
+      merged.structural_preferences = Object.assign(
+        {},
+        base.structural_preferences,
+        raw?.structural_preferences || {},
+      );
+      merged.banned_phrases = Array.isArray(raw?.banned_phrases)
+        ? [...raw.banned_phrases]
+        : [...base.banned_phrases];
+      merged.rubric_criteria = Array.isArray(raw?.rubric_criteria)
+        ? raw.rubric_criteria.map((r) => ({ ...r }))
+        : base.rubric_criteria.map((r) => ({ ...r }));
+      return merged;
+    },
+
+    // -----------------------------------------------------------------
+    // EventSource SSE Real-Time Connection
+    // -----------------------------------------------------------------
+
+    disconnectSSE() {
+      if (this.eventSource) {
+        this.eventSource.close();
+        this.eventSource = null;
+      }
+      this.sseState = "idle";
+    },
+
+    connectSSE(projectId) {
+      this.disconnectSSE();
+      if (!projectId || typeof EventSource === "undefined") return;
+
+      this.sseState = "connecting";
+      const url = `/api/projects/${projectId}/events?after_id=${this.lastEventId}`;
+      const es = new EventSource(url);
+      this.eventSource = es;
+
+      es.onopen = () => {
+        this.sseState = "connected";
+      };
+
+      es.onerror = () => {
+        if (this.eventSource === es) {
+          this.sseState =
+            es.readyState === EventSource.CLOSED ? "error" : "connecting";
+        }
+      };
+
+      const eventTypes = [
+        "stage_started",
+        "log_message",
+        "section_updated",
+        "critic_result",
+        "awaiting_approval",
+        "pdf_compiled",
+        "error",
+      ];
+
+      for (const evtName of eventTypes) {
+        es.addEventListener(evtName, (evt) => {
+          if (this.activeProjectId !== projectId) return;
+          try {
+            const payload = JSON.parse(evt.data);
+            const evId = Number(payload.id || evt.lastEventId || 0);
+            if (evId > 0) {
+              if (evId <= this.lastEventId) return;
+              this.lastEventId = evId;
+            }
+            this.handleSSEEvent(evtName, payload);
+          } catch (parseErr) {
+            console.warn("Malformed SSE event payload:", parseErr);
+          }
+        });
+      }
+    },
+
+    handleSSEEvent(eventType, payload) {
+      this.logs.push(
+        this.formatEventLog(eventType, payload, payload.timestamp, payload.id),
+      );
+      if (this.logs.length > 400) {
+        this.logs = this.logs.slice(-400);
+      }
+      this.$nextTick(() => this.scrollLogsToBottom());
+
+      if (eventType === "stage_started") {
+        const nextStage = payload.stage;
+        if (this.activeProject && nextStage) {
+          this.activeProject.stage = nextStage;
+          this.activeProject.failed_stage = null;
+          this.isRunning = RUNNING_STAGES.has(nextStage);
+          const pIdx = this.projects.findIndex(
+            (p) => p.id === this.activeProject.id,
+          );
+          if (pIdx >= 0) {
+            this.projects[pIdx].stage = nextStage;
+            this.projects[pIdx].failed_stage = null;
+          }
+        }
+        if (
+          nextStage === "RESEARCH" ||
+          nextStage === "AWAITING_OUTLINE_APPROVAL" ||
+          nextStage === "EXPORTED"
+        ) {
+          this.hydrateProjectState(this.activeProjectId);
+        }
+        return;
+      }
+
+      if (eventType === "awaiting_approval") {
+        if (this.activeProject) {
+          this.activeProject.stage = "AWAITING_OUTLINE_APPROVAL";
+        }
+        this.isRunning = false;
+        this.activeTab = "outline";
+        this.showToast(
+          "Stage 4 Outline ready! Review sections and click Approve & Start Drafting.",
+          "success",
+          5500,
+        );
+        this.hydrateProjectState(this.activeProjectId);
+        return;
+      }
+
+      if (eventType === "section_updated") {
+        this.upsertDraftFromSSE(payload);
+        return;
+      }
+
+      if (eventType === "critic_result") {
+        this.criticLogs.push(payload);
+        this.recomputeAuditSummaryFromCritic();
+        return;
+      }
+
+      if (eventType === "pdf_compiled") {
+        this.exports.md =
+          Boolean(payload.final_essay_md_path) || this.exports.md;
+        this.exports.typ =
+          Boolean(payload.final_essay_typ_path) || this.exports.typ;
+        this.exports.pdf = Boolean(payload.pdf_compiled);
+        this.pdfCacheBust = Date.now();
+        if (this.exports.pdf) {
+          this.showToast(
+            "Đã biên dịch PDF hoàn tất. Sẵn sàng xem trước và xuất Word (.docx), Google Docs.",
+            "success",
+            4500,
+          );
+        } else {
+          this.showToast(
+            "Hoàn tất bài viết! Bạn có thể xuất Word (.docx) hoặc Google Docs ngay.",
+            "success",
+            4800,
+          );
+        }
+        this.hydrateProjectState(this.activeProjectId);
+        return;
+      }
+
+      if (eventType === "error") {
+        if (this.activeProject) {
+          this.activeProject.stage = "FAILED";
+          if (payload.failed_stage) {
+            this.activeProject.failed_stage = payload.failed_stage;
+          }
+          const pIdx = this.projects.findIndex(
+            (p) => p.id === this.activeProject.id,
+          );
+          if (pIdx >= 0) {
+            this.projects[pIdx].stage = "FAILED";
+            if (payload.failed_stage) {
+              this.projects[pIdx].failed_stage = payload.failed_stage;
+            }
+          }
+        }
+        this.isRunning = false;
+        this.showToast(
+          payload.message || "Pipeline encountered an error.",
+          "error",
+          6000,
+        );
+      }
+    },
+
+    upsertDraftFromSSE(payload) {
+      const secId = payload.section_id;
+      if (!secId) return;
+      const existing = this.drafts.find((d) => d.section_id === secId);
+      if (existing) {
+        if (payload.title) existing.title = payload.title;
+        if (payload.status) existing.status = payload.status;
+        if (payload.iteration !== undefined)
+          existing.iteration = payload.iteration;
+        if (payload.word_count !== undefined)
+          existing.word_count = payload.word_count;
+        if (payload.rubric_score !== undefined)
+          existing.rubric_score = payload.rubric_score;
+        if (Array.isArray(payload.cite_keys_used)) {
+          existing.cite_keys_used = payload.cite_keys_used;
+        }
+        if (Array.isArray(payload.figures_used)) {
+          existing.figures_used = payload.figures_used;
+        }
+        if (payload.status === "approved" || payload.status === "failed") {
+          this.hydrateProjectState(this.activeProjectId);
+        }
+      } else {
+        this.drafts.push({
+          section_id: secId,
+          title: payload.title || secId,
+          target_words: 0,
+          content_md: "",
+          word_count: payload.word_count || 0,
+          cite_keys_used: payload.cite_keys_used || [],
+          figures_used: payload.figures_used || [],
+          iteration: payload.iteration || 1,
+          rubric_score: payload.rubric_score ?? null,
+          deterministic_passed: payload.deterministic_passed ?? null,
+          style_passed: null,
+          status: payload.status || "drafting",
+        });
+      }
+    },
+
+    recomputeAuditSummaryFromCritic() {
+      if (!this.criticLogs.length) return;
+      const latestBySec = {};
+      for (const rep of this.criticLogs) {
+        const prev = latestBySec[rep.section_id];
+        if (!prev || rep.iteration >= prev.iteration) {
+          latestBySec[rep.section_id] = rep;
+        }
+      }
+      const list = Object.values(latestBySec);
+      const avg = Math.round(
+        list.reduce((acc, r) => acc + (Number(r.rubric_score) || 0), 0) /
+          list.length,
+      );
+      this.auditSummary.rubric_match = avg;
+      this.auditSummary.style_passed = list.every(
+        (r) => Boolean(r.deterministic_passed) && Boolean(r.style_passed),
+      );
+    },
+
+    formatEventLog(eventType, payload, timestamp, id) {
+      const ts = timestamp ? new Date(timestamp) : new Date();
+      const timeStr = Number.isNaN(ts.getTime())
+        ? ""
+        : ts.toLocaleTimeString([], { hour12: false });
+
+      let level = payload?.level || "info";
+      let msg = payload?.message || "";
+      if (eventType === "stage_started") {
+        msg = msg || `Entered stage ${payload?.stage || ""}`;
+      } else if (eventType === "section_updated") {
+        msg = `Section ${payload?.section_id}: ${payload?.status || "updated"} (iter ${payload?.iteration || 1}${payload?.rubric_score !== undefined ? `, rubric ${payload.rubric_score}%` : ""})`;
+      } else if (eventType === "critic_result") {
+        level =
+          payload?.deterministic_passed && payload?.rubric_score >= 85
+            ? "success"
+            : "warning";
+        msg = `Critic [${payload?.section_id} #${payload?.iteration}]: score=${payload?.rubric_score}/100, deterministic=${payload?.deterministic_passed ? "PASS" : "FAIL"}, issues=${(payload?.issues || []).length}`;
+      } else if (eventType === "awaiting_approval") {
+        level = "success";
+        msg = `HITL Gate paused: outline "${payload?.title || ""}" (${payload?.section_count || 0} sections) awaiting approval.`;
+      } else if (eventType === "pdf_compiled") {
+        level = payload?.pdf_compiled ? "success" : "warning";
+        msg = payload?.pdf_compiled
+          ? "Stage 6 Typst PDF compiled successfully."
+          : "Stage 6 exported Markdown/Typst (PDF not compiled).";
+      } else if (eventType === "error") {
+        level = "error";
+        msg = payload?.message || "Pipeline error.";
+      }
+
+      return {
+        uid: `${id || 0}-${Math.random().toString(36).slice(2, 7)}`,
+        time: timeStr,
+        eventType,
+        stage: payload?.failed_stage || payload?.stage || "",
+        level,
+        message: msg,
+      };
+    },
+
+    get latestLog() {
+      return this.logs.length > 0 ? this.logs[this.logs.length - 1] : null;
+    },
+
+    formatLogText(text) {
+      if (!text) return "";
+      return String(text).replace(/https?:\/\/[^\s)]+/g, (url) => {
+        if (url.length <= 44) return url;
+        try {
+          const parsed = new URL(url);
+          const tail = parsed.pathname.split("/").filter(Boolean).pop() || "";
+          const shortTail = tail.length > 16 ? `…${tail.slice(-12)}` : tail;
+          return `${parsed.host}/…/${shortTail}`;
+        } catch {
+          return `${url.slice(0, 28)}…${url.slice(-10)}`;
+        }
+      });
+    },
+
+    toggleLogsDrawer() {
+      this.logsExpanded = !this.logsExpanded;
+      if (this.logsExpanded) {
+        this.$nextTick(() => this.scrollLogsToBottom());
+      }
+    },
+
+    scrollLogsToBottom() {
+      if (!this.autoScrollLogs) return;
+      const el = document.getElementById("sse-log-console");
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Project Actions
+    // -----------------------------------------------------------------
+
+    async createProject() {
+      const title = this.newProjectForm.title.trim();
+      const topic = this.newProjectForm.topic.trim();
+      if (!title || !topic) {
+        this.showToast(
+          "Please enter both a project title and essay topic.",
+          "warning",
+        );
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            topic,
+            target_word_count:
+              Number(this.newProjectForm.target_word_count) || 2500,
+            language: this.newProjectForm.language || "vi",
+            custom_instructions: this.newProjectForm.custom_instructions.trim(),
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to create project");
+        }
+        const created = await res.json();
+        this.showNewProjectModal = false;
+        this.newProjectForm = {
+          title: "",
+          topic: "",
+          target_word_count: 2500,
+          language: "vi",
+          custom_instructions: "",
+        };
+        await this.loadProjects();
+        await this.selectProject(created.id);
+        this.showToast(`Created project "${created.title}".`, "success");
+      } catch (err) {
+        this.showToast(err.message || "Error creating project.", "error");
+      }
+    },
+
+    async deleteCurrentProject() {
+      if (!this.activeProject) return;
+      const confirmed = window.confirm(
+        `Delete project "${this.activeProject.title}" and its workspace files?`,
+      );
+      if (!confirmed) return;
+
+      const deletedId = this.activeProject.id;
+      try {
+        const res = await fetch(`/api/projects/${deletedId}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) throw new Error("Delete failed");
+        this.disconnectSSE();
+        await this.loadProjects();
+        const next = this.projects[0] || null;
+        if (next) {
+          await this.selectProject(next.id);
+        } else {
+          this.activeProjectId = "";
+          this.activeProject = null;
+          window.localStorage.removeItem("scholaragent_active_project");
+        }
+        this.showToast("Project deleted.", "info");
+      } catch (err) {
+        this.showToast("Failed to delete project.", "error");
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Local Source File Upload & Deletion
+    // -----------------------------------------------------------------
+
+    async handleFileDrop(event) {
+      this.isDraggingFiles = false;
+      const fileList = event.dataTransfer?.files;
+      if (fileList && fileList.length > 0) {
+        await this.uploadFiles(fileList);
+      }
+    },
+
+    async handleFileSelect(event) {
+      const fileList = event.target?.files;
+      if (fileList && fileList.length > 0) {
+        await this.uploadFiles(fileList);
+      }
+      if (event.target) event.target.value = "";
+    },
+
+    async uploadFiles(fileList) {
+      if (!this.activeProjectId) {
+        this.showToast("Create or select a project first.", "warning");
+        return;
+      }
+      const formData = new FormData();
+      for (const file of fileList) {
+        formData.append("files", file);
+      }
+
+      this.isUploadingFiles = true;
+      try {
+        const res = await fetch(`/api/projects/${this.activeProjectId}/files`, {
+          method: "POST",
+          body: formData,
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Upload failed");
+        }
+        const uploaded = await res.json();
+        await this.hydrateProjectState(this.activeProjectId);
+        this.showToast(
+          `Uploaded ${uploaded.length} source file(s).`,
+          "success",
+        );
+      } catch (err) {
+        this.showToast(err.message || "File upload failed.", "error");
+      } finally {
+        this.isUploadingFiles = false;
+      }
+    },
+
+    async deleteFile(filename) {
+      if (!this.activeProjectId || !filename) return;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/files/${encodeURIComponent(filename)}`,
+          { method: "DELETE" },
+        );
+        if (!res.ok) throw new Error("Could not delete file");
+        await this.hydrateProjectState(this.activeProjectId);
+        this.showToast(`Removed ${filename}.`, "info");
+      } catch (err) {
+        this.showToast(err.message || "Failed to remove file.", "error");
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Professor Profile & Presets
+    // -----------------------------------------------------------------
+
+    get toneShortLabel() {
+      const map = {
+        formal_academic: "Formal",
+        analytical_critical: "Analytical",
+        practical_applied: "Applied",
+      };
+      return map[this.profile?.tone] || "Formal";
+    },
+
+    get domainModeShortLabel() {
+      const map = {
+        economics_business: "Kinh tế & QT",
+        stem_math: "Toán & STEM",
+        general_academic: "Học thuật chung",
+      };
+      return map[this.profile?.domain_mode] || "Kinh tế & QT";
+    },
+
+    get activeSkillFileLabel() {
+      const mode = this.profile?.domain_mode || "economics_business";
+      if (mode === "economics_business") return "economics_skill.md";
+      if (mode === "stem_math") return "authoring_skill.md";
+      return "general_academic";
+    },
+
+    addBannedPhrase() {
+      const phrase = this.newBannedPhrase.trim();
+      if (!phrase) return;
+      if (!this.profile.banned_phrases.includes(phrase)) {
+        this.profile.banned_phrases.push(phrase);
+      }
+      this.newBannedPhrase = "";
+    },
+
+    removeBannedPhrase(index) {
+      this.profile.banned_phrases.splice(index, 1);
+    },
+
+    addRubricCriterion() {
+      const criterion = this.newRubricItem.criterion.trim();
+      const evidence = this.newRubricItem.must_have_evidence.trim();
+      if (!criterion || !evidence) {
+        this.showToast(
+          "Enter both criterion name and required evidence.",
+          "warning",
+        );
+        return;
+      }
+      this.profile.rubric_criteria.push({
+        criterion,
+        weight_percent: Math.max(
+          0,
+          Math.min(100, Number(this.newRubricItem.weight_percent) || 10),
+        ),
+        must_have_evidence: evidence,
+      });
+      this.newRubricItem = {
+        criterion: "",
+        weight_percent: 10,
+        must_have_evidence: "",
+      };
+    },
+
+    removeRubricCriterion(index) {
+      this.profile.rubric_criteria.splice(index, 1);
+    },
+
+    get totalRubricWeight() {
+      return (this.profile.rubric_criteria || []).reduce(
+        (sum, item) => sum + (Number(item.weight_percent) || 0),
+        0,
+      );
+    },
+
+    async loadAuthoringSkillForDomain(force = false) {
+      const domainMode = this.profile?.domain_mode || "economics_business";
+      if (
+        !force &&
+        this.authoringSkillContent &&
+        this.authoringSkillLoadedDomain === domainMode
+      ) {
+        return;
+      }
+      this.isLoadingAuthoringSkill = true;
+      try {
+        const res = await fetch(
+          `/api/templates/authoring-skill?domain_mode=${encodeURIComponent(domainMode)}`,
+        );
+        if (res.ok) {
+          const data = await res.json();
+          this.authoringSkillContent =
+            data.content || `(Skill template for ${domainMode} is empty)`;
+          this.authoringSkillLoadedDomain = domainMode;
+        } else {
+          this.authoringSkillContent = `(Failed to load skill template for ${domainMode})`;
+        }
+      } catch (_err) {
+        this.authoringSkillContent = `(Failed to load skill template for ${domainMode})`;
+      } finally {
+        this.isLoadingAuthoringSkill = false;
+      }
+    },
+
+    async toggleAuthoringSkillPreview() {
+      this.showAuthoringSkillPreview = !this.showAuthoringSkillPreview;
+      if (this.showAuthoringSkillPreview) {
+        await this.loadAuthoringSkillForDomain(false);
+      }
+    },
+
+    async saveProfile() {
+      if (!this.activeProjectId) return false;
+      this.isSavingProfile = true;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/profile`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(this.profile),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Invalid Professor Profile");
+        }
+        this.profile = this.normalizeProfile(await res.json());
+        this.showToast("Professor Profile saved.", "success");
+        return true;
+      } catch (err) {
+        this.showToast(err.message || "Failed to save profile.", "error");
+        return false;
+      } finally {
+        this.isSavingProfile = false;
+      }
+    },
+
+    async saveProfileAsPreset() {
+      const name = (
+        this.newPresetName ||
+        this.profile.profile_name ||
+        ""
+      ).trim();
+      if (!name) {
+        this.showToast("Provide a profile name to save as preset.", "warning");
+        return;
+      }
+      this.profile.profile_name = name;
+      try {
+        const res = await fetch("/api/profiles/presets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(this.profile),
+        });
+        if (!res.ok) throw new Error("Failed to save preset");
+        const saved = await res.json();
+        await this.loadPresets();
+        this.selectedPresetId = saved.id;
+        if (this.activeProjectId) {
+          await this.saveProfile();
+        }
+        this.showToast(`Saved preset "${saved.profile_name}".`, "success");
+      } catch (err) {
+        this.showToast(err.message || "Unable to save preset.", "error");
+      }
+    },
+
+    async applyBuiltinPreset(preset) {
+      if (!preset) return;
+      this.selectedPresetId = preset.id || "";
+      this.profile = this.normalizeProfile(preset.profile);
+      this.newPresetName = preset.profile_name;
+      if (this.showAuthoringSkillPreview) {
+        this.loadAuthoringSkillForDomain(true);
+      }
+      if (this.activeProjectId) {
+        await this.saveProfile();
+      }
+      this.showToast(`Đã áp dụng preset "${preset.profile_name}".`, "success");
+    },
+
+    async applySelectedPreset() {
+      const preset =
+        this.builtinPresets.find((p) => p.id === this.selectedPresetId) ||
+        this.presets.find((p) => p.id === this.selectedPresetId);
+      if (!preset) return;
+      this.profile = this.normalizeProfile(preset.profile);
+      this.newPresetName = preset.profile_name;
+      if (this.showAuthoringSkillPreview) {
+        this.loadAuthoringSkillForDomain(true);
+      }
+      if (this.activeProjectId) {
+        await this.saveProfile();
+      }
+      this.showToast(`Loaded preset "${preset.profile_name}".`, "info");
+    },
+
+    // -----------------------------------------------------------------
+    // Pipeline Execution & Stage 4 HITL Outline Editor
+    // -----------------------------------------------------------------
+
+    async runPipeline(forceRestart = false) {
+      if (!this.activeProjectId) {
+        this.showToast("Select or create a project first.", "warning");
+        return;
+      }
+      this.outlineErrors = [];
+      try {
+        await this.saveProfile();
+        const res = await fetch(`/api/projects/${this.activeProjectId}/run`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force_restart: forceRestart }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to start pipeline");
+        }
+        const data = await res.json().catch(() => ({}));
+        this.isRunning = true;
+        if (this.activeProject) {
+          this.activeProject.failed_stage = null;
+          if (data.stage) this.activeProject.stage = data.stage;
+        }
+        this.activeTab = "pipeline";
+        if (this.sseState !== "connected") {
+          this.connectSSE(this.activeProjectId);
+        }
+        this.showToast(
+          data.status === "resumed"
+            ? `Resuming pipeline from ${data.resumed_from || "checkpoint"}...`
+            : "Pipeline started (Stages 1–4 up to Outline Gate).",
+          "info",
+        );
+      } catch (err) {
+        this.showToast(err.message || "Could not start pipeline.", "error");
+      }
+    },
+
+    async resumePipeline() {
+      if (!this.activeProjectId) {
+        this.showToast("Select or create a project first.", "warning");
+        return;
+      }
+      this.outlineErrors = [];
+      try {
+        await this.saveProfile();
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/resume`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ force_restart: false }),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to resume pipeline");
+        }
+        const data = await res.json().catch(() => ({}));
+        this.isRunning = true;
+        if (this.activeProject) {
+          this.activeProject.failed_stage = null;
+          if (data.stage) this.activeProject.stage = data.stage;
+        }
+        this.activeTab = "pipeline";
+        if (this.sseState !== "connected") {
+          this.connectSSE(this.activeProjectId);
+        }
+        this.showToast(
+          `Resuming pipeline from ${data.resumed_from || "last checkpoint"} (reusing completed drafts).`,
+          "info",
+          4500,
+        );
+      } catch (err) {
+        this.showToast(err.message || "Could not resume pipeline.", "error");
+      }
+    },
+
+    addOutlineSection() {
+      if (!this.outline) {
+        this.outline = {
+          title: this.activeProject?.title || "Untitled Academic Essay",
+          sections: [],
+        };
+      }
+      const nextNum = this.outline.sections.length + 1;
+      const nextId = `sec_${String(nextNum).padStart(2, "0")}`;
+      this.outline.sections.push({
+        id: nextId,
+        title: `New Section ${nextNum}`,
+        target_words: 450,
+        key_arguments: ["Core argument supported by evidence"],
+        sub_points: [],
+        assigned_cite_keys: [],
+        assigned_figures: [],
+        assigned_tables: [],
+        rubric_criteria: [],
+        rubric_mapping: [],
+      });
+    },
+
+    removeOutlineSection(index) {
+      if (!this.outline) return;
+      this.outline.sections.splice(index, 1);
+    },
+
+    moveOutlineSection(index, direction) {
+      if (!this.outline) return;
+      const target = index + direction;
+      if (target < 0 || target >= this.outline.sections.length) return;
+      const sections = [...this.outline.sections];
+      const [moved] = sections.splice(index, 1);
+      sections.splice(target, 0, moved);
+      this.outline.sections = sections;
+    },
+
+    addSectionArgument(secIdx) {
+      const text = (this.sectionArgDrafts[secIdx] || "").trim();
+      if (!text || !this.outline?.sections[secIdx]) return;
+      this.outline.sections[secIdx].key_arguments.push(text);
+      this.sectionArgDrafts[secIdx] = "";
+    },
+
+    removeSectionArgument(secIdx, argIdx) {
+      this.outline?.sections[secIdx]?.key_arguments.splice(argIdx, 1);
+    },
+
+    addSectionCiteKey(secIdx) {
+      const raw = (this.sectionCiteDrafts[secIdx] || "")
+        .trim()
+        .replace(/^@/, "");
+      if (!raw || !this.outline?.sections[secIdx]) return;
+      const list = this.outline.sections[secIdx].assigned_cite_keys;
+      if (!list.includes(raw)) {
+        list.push(raw);
+      }
+      this.sectionCiteDrafts[secIdx] = "";
+    },
+
+    toggleSectionCiteKey(secIdx, key) {
+      const sec = this.outline?.sections[secIdx];
+      if (!sec) return;
+      const i = sec.assigned_cite_keys.indexOf(key);
+      if (i >= 0) sec.assigned_cite_keys.splice(i, 1);
+      else sec.assigned_cite_keys.push(key);
+    },
+
+    toggleSectionFigure(secIdx, figPath) {
+      const sec = this.outline?.sections[secIdx];
+      if (!sec) return;
+      const i = sec.assigned_figures.indexOf(figPath);
+      if (i >= 0) sec.assigned_figures.splice(i, 1);
+      else sec.assigned_figures.push(figPath);
+    },
+
+    toggleSectionRubric(secIdx, criterion) {
+      const sec = this.outline?.sections[secIdx];
+      if (!sec) return;
+      if (!Array.isArray(sec.rubric_mapping)) sec.rubric_mapping = [];
+      const i = sec.rubric_mapping.indexOf(criterion);
+      if (i >= 0) sec.rubric_mapping.splice(i, 1);
+      else sec.rubric_mapping.push(criterion);
+      sec.rubric_criteria = [...sec.rubric_mapping];
+    },
+
+    get outlineTotalWords() {
+      if (!this.outline?.sections) return 0;
+      return this.outline.sections.reduce(
+        (sum, sec) => sum + (Number(sec.target_words) || 0),
+        0,
+      );
+    },
+
+    async saveOutline() {
+      if (!this.activeProjectId || !this.outline) return false;
+      this.isSavingOutline = true;
+      this.outlineErrors = [];
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/outline`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(this.outline),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          if (err.detail?.errors) {
+            this.outlineErrors = err.detail.errors;
+          } else {
+            this.outlineErrors = [err.detail || "Outline validation failed."];
+          }
+          this.showToast(
+            "Outline validation failed. Fix highlighted issues.",
+            "error",
+          );
+          return false;
+        }
+        this.outline = await res.json();
+        this.showToast("Outline saved and validated.", "success");
+        return true;
+      } catch (err) {
+        this.showToast(err.message || "Failed to save outline.", "error");
+        return false;
+      } finally {
+        this.isSavingOutline = false;
+      }
+    },
+
+    async approveOutline() {
+      if (!this.activeProjectId || !this.outline) return;
+      this.isApprovingOutline = true;
+      this.outlineErrors = [];
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/approve-outline`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              outline: this.outline,
+              force_redraft: false,
+            }),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          if (err.detail?.errors) {
+            this.outlineErrors = err.detail.errors;
+          } else {
+            this.outlineErrors = [err.detail || "Unable to approve outline."];
+          }
+          this.showToast("Outline failed validation before drafting.", "error");
+          return;
+        }
+        this.isRunning = true;
+        if (this.activeProject) {
+          this.activeProject.stage = "DRAFTING";
+        }
+        this.activeTab = "pipeline";
+        if (this.sseState !== "connected") {
+          this.connectSSE(this.activeProjectId);
+        }
+        this.showToast(
+          "Outline approved! Stage 5 Drafting & Critic Audit started.",
+          "success",
+        );
+      } catch (err) {
+        this.showToast(err.message || "Failed to approve outline.", "error");
+      } finally {
+        this.isApprovingOutline = false;
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Citations & Visual Assets Management
+    // -----------------------------------------------------------------
+
+    get filteredBibtexEntries() {
+      const q = this.citationSearch.trim().toLowerCase();
+      if (!q) return this.bibtexEntries;
+      return this.bibtexEntries.filter((entry) => {
+        const title = (entry.fields?.title || "").toLowerCase();
+        const author = (entry.fields?.author || "").toLowerCase();
+        const key = (entry.cite_key || "").toLowerCase();
+        return key.includes(q) || title.includes(q) || author.includes(q);
+      });
+    },
+
+    findResearchNote(citeKey) {
+      return this.researchNotes.find((n) => n.cite_key === citeKey) || null;
+    },
+
+    async deleteCitation(citeKey) {
+      if (!this.activeProjectId || !citeKey) return;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/citations/${encodeURIComponent(citeKey)}`,
+          { method: "DELETE" },
+        );
+        if (!res.ok) throw new Error("Failed to remove citation");
+        await this.hydrateProjectState(this.activeProjectId);
+        this.showToast(`Removed citation [@${citeKey}].`, "info");
+      } catch (err) {
+        this.showToast(err.message || "Could not delete citation.", "error");
+      }
+    },
+
+    assetUrl(rawPath) {
+      if (!this.activeProjectId || !rawPath) return "";
+      const cleaned = rawPath
+        .trim()
+        .replace(/^\.\.\/assets\//, "")
+        .replace(/^\.\/assets\//, "")
+        .replace(/^assets\//, "")
+        .replace(/^\/+/, "");
+      return `/api/projects/${this.activeProjectId}/assets/${cleaned}?v=${this.assetCacheBust}`;
+    },
+
+    normalizeAssetPath(rawPath) {
+      return String(rawPath || "")
+        .trim()
+        .replace(/\\/g, "/")
+        .replace(/^\.\.\/assets\//, "assets/")
+        .replace(/^\.\/assets\//, "assets/")
+        .replace(/^\/+/, "");
+    },
+
+    getAssignedSectionsForAsset(relativePath) {
+      const target = this.normalizeAssetPath(relativePath);
+      const sections = this.outline?.sections || [];
+      if (!target || sections.length === 0) return [];
+      return sections.filter((sec) =>
+        (sec.assigned_figures || []).some(
+          (fig) => this.normalizeAssetPath(fig) === target,
+        ),
+      );
+    },
+
+    isAssetAssignedToSection(relativePath, sectionId) {
+      const target = this.normalizeAssetPath(relativePath);
+      const sec = (this.outline?.sections || []).find((s) => s.id === sectionId);
+      if (!sec || !target) return false;
+      return (sec.assigned_figures || []).some(
+        (fig) => this.normalizeAssetPath(fig) === target,
+      );
+    },
+
+    async assignFigureToSection(sectionId, figurePath, action = "add") {
+      if (!this.activeProjectId || !sectionId || !figurePath) return;
+      const normalizedPath = this.normalizeAssetPath(figurePath);
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/outline/assign-figure`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              section_id: sectionId,
+              figure_path: normalizedPath,
+              action,
+            }),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to update section figure");
+        }
+        const updatedOutline = await res.json();
+        this.outline = updatedOutline;
+        const verb = action === "remove" ? "Đã gỡ ảnh khỏi" : "Đã ghim ảnh vào";
+        this.showToast(`${verb} mục ${sectionId}.`, "success");
+      } catch (err) {
+        this.showToast(
+          err.message || "Không thể cập nhật hình ảnh cho mục dàn ý.",
+          "error",
+        );
+      }
+    },
+
+    async deleteAsset(relativePath) {
+      if (!this.activeProjectId || !relativePath) return;
+      const subpath = relativePath
+        .trim()
+        .replace(/^assets\//, "")
+        .replace(/^\/+/, "");
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/assets/${subpath}`,
+          { method: "DELETE" },
+        );
+        if (!res.ok) throw new Error("Failed to delete asset");
+        await this.hydrateProjectState(this.activeProjectId);
+        this.showToast("Removed figure asset.", "info");
+      } catch (err) {
+        this.showToast(err.message || "Could not delete asset.", "error");
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Local Source Bibliographic Metadata Modal
+    // -----------------------------------------------------------------
+
+    async openSourceMetaModal(filename) {
+      if (!this.activeProjectId || !filename) return;
+      const cached = this.sourceMetadata?.[filename] || null;
+      this.sourceMetaForm = {
+        filename,
+        cite_key: cached?.cite_key || "",
+        authors: cached?.authors || "",
+        year: cached?.year || "",
+        title: cached?.title || "",
+        publisher_or_journal: cached?.publisher_or_journal || "",
+        source_type: cached?.source_type || "book",
+      };
+      this.showSourceMetaModal = true;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/sources/${encodeURIComponent(filename)}/metadata`,
+        );
+        if (res.ok) {
+          const data = await res.json();
+          this.sourceMetadata[filename] = data;
+          this.sourceMetaForm = {
+            filename: data.filename || filename,
+            cite_key: data.cite_key || "",
+            authors: data.authors || "",
+            year: data.year || "",
+            title: data.title || "",
+            publisher_or_journal: data.publisher_or_journal || "",
+            source_type: data.source_type || "book",
+          };
+        }
+      } catch (err) {
+        console.warn("Unable to fetch source metadata:", err);
+      }
+    },
+
+    async saveSourceMetadata() {
+      if (!this.activeProjectId || !this.sourceMetaForm.filename || this.isSavingSourceMeta) {
+        return;
+      }
+      this.isSavingSourceMeta = true;
+      try {
+        const filename = this.sourceMetaForm.filename;
+        const payload = {
+          authors: String(this.sourceMetaForm.authors || "").trim(),
+          year: String(this.sourceMetaForm.year || "").trim(),
+          title: String(this.sourceMetaForm.title || "").trim(),
+          publisher_or_journal: String(this.sourceMetaForm.publisher_or_journal || "").trim(),
+          source_type: this.sourceMetaForm.source_type || "book",
+          cite_key: String(this.sourceMetaForm.cite_key || "").trim() || null,
+        };
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/sources/${encodeURIComponent(filename)}/metadata`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể lưu thông tin trích dẫn.");
+        }
+        const updated = await res.json();
+        this.sourceMetadata[filename] = updated;
+        this.showSourceMetaModal = false;
+        await this.hydrateProjectState(this.activeProjectId);
+        this.showToast(
+          `Đã cập nhật trích dẫn [@${updated.cite_key}] và đồng bộ references.bib.`,
+          "success",
+          3600,
+        );
+      } catch (err) {
+        this.showToast(err.message || "Không thể lưu metadata tài liệu.", "error");
+      } finally {
+        this.isSavingSourceMeta = false;
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Instant Manual Figure Replacement (0 LLM Calls)
+    // -----------------------------------------------------------------
+
+    async replaceProjectFigure(oldFigurePath, event) {
+      const inputEl = event?.target;
+      const file = inputEl?.files?.[0];
+      if (!this.activeProjectId || !oldFigurePath || !file) return;
+      this.isReplacingFigure = true;
+      try {
+        const formData = new FormData();
+        formData.append("old_figure_path", this.normalizeAssetPath(oldFigurePath));
+        formData.append("file", file);
+
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/figures/replace`,
+          {
+            method: "POST",
+            body: formData,
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể thay thế hình ảnh.");
+        }
+        const data = await res.json();
+        this.assetCacheBust = Date.now();
+        this.pdfCacheBust = Date.now();
+        await this.hydrateProjectState(this.activeProjectId);
+        this.showToast(
+          `Đã thay ảnh mới (${data.new_figure_path}) và cập nhật bản PDF (0 LLM calls).`,
+          "success",
+          4000,
+        );
+      } catch (err) {
+        this.showToast(err.message || "Lỗi khi thay thế ảnh.", "error");
+      } finally {
+        this.isReplacingFigure = false;
+        if (inputEl) inputEl.value = "";
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Direct Chapter Markdown Editing on Web (0 LLM Calls)
+    // -----------------------------------------------------------------
+
+    startEditingDraft(sec) {
+      if (!sec || !sec.section_id) return;
+      this.expandedSections[sec.section_id] = true;
+      this.editingDraftSectionId = sec.section_id;
+      this.draftEditBuffer = sec.content_md || "";
+    },
+
+    cancelEditingDraft() {
+      this.editingDraftSectionId = "";
+      this.draftEditBuffer = "";
+    },
+
+    async saveEditedDraft(sectionId) {
+      if (!this.activeProjectId || !sectionId || this.isSavingDraft) return;
+      const content = String(this.draftEditBuffer || "").trim();
+      if (!content) {
+        this.showToast("Nội dung chương không được để trống.", "warning");
+        return;
+      }
+      this.isSavingDraft = true;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/drafts/${encodeURIComponent(sectionId)}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content_md: content }),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể lưu chỉnh sửa chương.");
+        }
+        this.editingDraftSectionId = "";
+        this.draftEditBuffer = "";
+        this.pdfCacheBust = Date.now();
+        await this.hydrateProjectState(this.activeProjectId);
+        this.showToast(
+          `Đã lưu chương ${sectionId} và biên dịch lại PDF / DOCX.`,
+          "success",
+          3600,
+        );
+      } catch (err) {
+        this.showToast(err.message || "Lỗi khi lưu chương.", "error");
+      } finally {
+        this.isSavingDraft = false;
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Critic Audit Helpers
+    // -----------------------------------------------------------------
+
+    get criticGroupedBySection() {
+      const groups = {};
+      for (const report of this.criticLogs) {
+        if (!groups[report.section_id]) {
+          groups[report.section_id] = [];
+        }
+        groups[report.section_id].push(report);
+      }
+      return Object.entries(groups).map(([sectionId, reports]) => {
+        const sorted = [...reports].sort((a, b) => b.iteration - a.iteration);
+        const secMeta = this.drafts.find((d) => d.section_id === sectionId);
+        return {
+          sectionId,
+          title: secMeta?.title || sectionId,
+          latest: sorted[0],
+          history: sorted,
+        };
+      });
+    },
+
+    // -----------------------------------------------------------------
+    // Stepper & Preview Helpers
+    // -----------------------------------------------------------------
+
+    getStepState(stepIndex) {
+      const stage = this.activeProject?.stage || "INPUT";
+      if (stage === "FAILED") {
+        let failedStage = this.activeProject?.failed_stage;
+        if (!failedStage) {
+          if (
+            this.drafts.some((d) => d.content_md) ||
+            this.criticLogs.length > 0
+          ) {
+            failedStage = "DRAFTING";
+          } else if (this.outline) {
+            failedStage = "AWAITING_OUTLINE_APPROVAL";
+          } else if (this.researchNotes.length > 0) {
+            failedStage = "RESEARCH";
+          } else if (this.executionPlan) {
+            failedStage = "PLANNING";
+          } else {
+            failedStage = "INPUT";
+          }
+        }
+        const rawIdx = STAGE_STEP_INDEX[failedStage] ?? 0;
+        const failedIdx = Math.max(
+          0,
+          Math.min(this.steps.length - 1, rawIdx),
+        );
+        if (stepIndex < failedIdx) return "completed";
+        if (stepIndex === failedIdx) return "error";
+        return "pending";
+      }
+      if (stage === "EXPORTED") {
+        return "completed";
+      }
+      const currentIdx = STAGE_STEP_INDEX[stage] ?? 0;
+      if (stepIndex < currentIdx) return "completed";
+      if (stepIndex === currentIdx) {
+        if (stage === "AWAITING_OUTLINE_APPROVAL") return "paused";
+        return "active";
+      }
+      return "pending";
+    },
+
+    get pdfIframeSrc() {
+      if (!this.activeProjectId || !this.exports.pdf) return "";
+      return `/api/projects/${this.activeProjectId}/export/pdf?v=${this.pdfCacheBust}`;
+    },
+
+    // -----------------------------------------------------------------
+    // Dynamic Gemini Model Discovery & Runtime Settings
+    // -----------------------------------------------------------------
+
+    get modelSelectOptions() {
+      const seen = new Set();
+      const options = [];
+      const append = (name) => {
+        const cleaned = String(name || "").trim();
+        if (cleaned && !seen.has(cleaned)) {
+          seen.add(cleaned);
+          options.push(cleaned);
+        }
+      };
+      for (const m of this.availableModels || []) {
+        append(m);
+      }
+      append(this.modelConfig.model_data_code);
+      append(this.modelConfig.model_smart);
+      append(this.modelConfig.model_fast);
+      for (const fb of this.modelConfig.model_fallbacks || []) {
+        append(fb);
+      }
+      append(this.modelDraft.model_data_code);
+      append(this.modelDraft.model_smart);
+      append(this.modelDraft.model_fast);
+      for (const fb of this.modelDraft.model_fallbacks || []) {
+        append(fb);
+      }
+      return options;
+    },
+
+    get availableFallbackAdditions() {
+      const active = new Set(this.modelDraft.model_fallbacks || []);
+      return this.modelSelectOptions.filter((m) => !active.has(m));
+    },
+
+    get hasUnsavedModelChanges() {
+      if (this.modelDraft.model_fast !== this.modelConfig.model_fast) {
+        return true;
+      }
+      if (this.modelDraft.model_smart !== this.modelConfig.model_smart) {
+        return true;
+      }
+      if (
+        this.modelDraft.model_data_code !== this.modelConfig.model_data_code
+      ) {
+        return true;
+      }
+      if (
+        this.modelDraft.model_prose_writer !==
+        this.modelConfig.model_prose_writer
+      ) {
+        return true;
+      }
+      if (
+        this.modelDraft.prose_writer_base_url !==
+        this.modelConfig.prose_writer_base_url
+      ) {
+        return true;
+      }
+      if (String(this.modelDraft.prose_writer_api_key || "").trim()) {
+        return true;
+      }
+      if (
+        this.modelDraft.nine_router_base_url !==
+        this.modelConfig.nine_router_base_url
+      ) {
+        return true;
+      }
+      if (
+        this.modelDraft.nine_router_api_key !==
+        this.modelConfig.nine_router_api_key
+      ) {
+        return true;
+      }
+      if (
+        this.modelDraft.hermes_prose_model !==
+        this.modelConfig.hermes_prose_model
+      ) {
+        return true;
+      }
+      if (
+        Boolean(this.modelDraft.use_9router_for_prose) !==
+        Boolean(this.modelConfig.use_9router_for_prose)
+      ) {
+        return true;
+      }
+      const a = this.modelDraft.model_fallbacks || [];
+      const b = this.modelConfig.model_fallbacks || [];
+      if (a.length !== b.length) return true;
+      return a.some((val, i) => val !== b[i]);
+    },
+
+    syncModelDraftFromConfig() {
+      this.modelDraft = {
+        model_fast: this.modelConfig.model_fast,
+        model_smart: this.modelConfig.model_smart,
+        model_fallbacks: [...(this.modelConfig.model_fallbacks || [])],
+        model_data_code:
+          this.modelConfig.model_data_code || this.modelConfig.model_fast,
+        model_prose_writer:
+          this.modelConfig.model_prose_writer || this.modelConfig.model_smart,
+        prose_writer_base_url: this.modelConfig.prose_writer_base_url || "",
+        prose_writer_api_key: "",
+        nine_router_base_url:
+          this.modelConfig.nine_router_base_url || "http://localhost:20128/v1",
+        nine_router_api_key: this.modelConfig.nine_router_api_key || "9router",
+        hermes_prose_model:
+          this.modelConfig.hermes_prose_model ||
+          "nousresearch/hermes-3-llama-3.1-70b",
+        use_9router_for_prose: Boolean(this.modelConfig.use_9router_for_prose),
+      };
+      this.fallbackToAdd = "";
+    },
+
+    applyProseWriterPreset(modelName, baseUrl) {
+      this.modelDraft.model_prose_writer = modelName;
+      if (baseUrl) {
+        this.modelDraft.prose_writer_base_url = baseUrl;
+      }
+    },
+
+    toggleModelPopover() {
+      this.showModelPopover = !this.showModelPopover;
+      if (this.showModelPopover) {
+        this.syncModelDraftFromConfig();
+        if (this.availableModels.length === 0 && !this.isLoadingModels) {
+          this.loadAvailableModels(false);
+        }
+      }
+    },
+
+    async loadAvailableModels(forceRefresh = false) {
+      this.isLoadingModels = true;
+      try {
+        const url = forceRefresh ? "/api/models?refresh=true" : "/api/models";
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`Failed to fetch Gemini models (${res.status})`);
+        }
+        const data = await res.json();
+        this.availableModels = Array.isArray(data.models) ? data.models : [];
+        this.modelDetails = Array.isArray(data.model_details)
+          ? data.model_details
+          : [];
+        this.modelsCached = Boolean(data.cached);
+        this.modelsError = data.error || "";
+
+        const wasDirty = this.showModelPopover && this.hasUnsavedModelChanges;
+        this.modelConfig = {
+          model_fast: data.model_fast || this.modelConfig.model_fast,
+          model_smart: data.model_smart || this.modelConfig.model_smart,
+          model_fallbacks: Array.isArray(data.model_fallbacks)
+            ? [...data.model_fallbacks]
+            : [...(this.modelConfig.model_fallbacks || [])],
+          model_data_code:
+            data.model_data_code ||
+            data.model_fast ||
+            this.modelConfig.model_data_code,
+          model_prose_writer:
+            data.model_prose_writer ||
+            data.model_smart ||
+            this.modelConfig.model_prose_writer,
+          prose_writer_base_url:
+            data.prose_writer_base_url !== undefined
+              ? data.prose_writer_base_url
+              : this.modelConfig.prose_writer_base_url,
+          prose_writer_api_key_configured: Boolean(
+            data.prose_writer_api_key_configured,
+          ),
+          prose_writer_active_provider:
+            data.prose_writer_active_provider ||
+            this.modelConfig.prose_writer_active_provider,
+          nine_router_base_url:
+            data.nine_router_base_url || this.modelConfig.nine_router_base_url,
+          nine_router_api_key:
+            data.nine_router_api_key || this.modelConfig.nine_router_api_key,
+          hermes_prose_model:
+            data.hermes_prose_model || this.modelConfig.hermes_prose_model,
+          use_9router_for_prose:
+            data.use_9router_for_prose !== undefined
+              ? Boolean(data.use_9router_for_prose)
+              : this.modelConfig.use_9router_for_prose,
+        };
+        if (!wasDirty) {
+          this.syncModelDraftFromConfig();
+        }
+        if (forceRefresh && !this.modelsError) {
+          this.showToast(
+            `Refreshed ${this.availableModels.length} Gemini model(s).`,
+            "success",
+            2800,
+          );
+        }
+      } catch (err) {
+        console.warn("Unable to load Gemini models:", err);
+        this.modelsError = err.message || "Unable to load models from API.";
+        if (forceRefresh) {
+          this.showToast(this.modelsError, "error", 4500);
+        }
+      } finally {
+        this.isLoadingModels = false;
+      }
+    },
+
+    addFallbackModel(modelName = this.fallbackToAdd) {
+      const cleaned = String(modelName || "").trim();
+      if (!cleaned) return;
+      if (!Array.isArray(this.modelDraft.model_fallbacks)) {
+        this.modelDraft.model_fallbacks = [];
+      }
+      if (!this.modelDraft.model_fallbacks.includes(cleaned)) {
+        this.modelDraft.model_fallbacks.push(cleaned);
+      }
+      this.fallbackToAdd = "";
+    },
+
+    removeFallbackModel(idx) {
+      if (!Array.isArray(this.modelDraft.model_fallbacks)) return;
+      this.modelDraft.model_fallbacks.splice(idx, 1);
+    },
+
+    moveFallbackModel(idx, delta) {
+      const list = this.modelDraft.model_fallbacks;
+      if (!Array.isArray(list)) return;
+      const target = idx + delta;
+      if (target < 0 || target >= list.length) return;
+      const tmp = list[idx];
+      list[idx] = list[target];
+      list[target] = tmp;
+    },
+
+    resetModelDraft() {
+      this.syncModelDraftFromConfig();
+    },
+
+    async saveModelSettings() {
+      if (this.isSavingModels) return;
+      const payload = {
+        model_fast: String(this.modelDraft.model_fast || "").trim(),
+        model_smart: String(this.modelDraft.model_smart || "").trim(),
+        model_data_code: String(
+          this.modelDraft.model_data_code || this.modelDraft.model_fast || "",
+        ).trim(),
+        model_prose_writer: String(
+          this.modelDraft.model_prose_writer || "",
+        ).trim(),
+        prose_writer_base_url: String(
+          this.modelDraft.prose_writer_base_url || "",
+        ).trim(),
+        nine_router_base_url: String(
+          this.modelDraft.nine_router_base_url || "",
+        ).trim(),
+        nine_router_api_key: String(
+          this.modelDraft.nine_router_api_key || "",
+        ).trim(),
+        hermes_prose_model: String(
+          this.modelDraft.hermes_prose_model || "",
+        ).trim(),
+        use_9router_for_prose: Boolean(this.modelDraft.use_9router_for_prose),
+        model_fallbacks: (this.modelDraft.model_fallbacks || [])
+          .map((m) => String(m || "").trim())
+          .filter(Boolean),
+      };
+      const proseKey = String(this.modelDraft.prose_writer_api_key || "").trim();
+      if (proseKey) {
+        payload.prose_writer_api_key = proseKey;
+      }
+      if (!payload.model_fast || !payload.model_smart || !payload.model_data_code) {
+        this.showToast("Data/Code, Smart và Fast models không được để trống.", "warning");
+        return;
+      }
+
+      this.isSavingModels = true;
+      try {
+        const res = await fetch("/api/settings/models", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to save model settings.");
+        }
+        const updated = await res.json();
+        this.modelConfig = {
+          model_fast: updated.model_fast,
+          model_smart: updated.model_smart,
+          model_fallbacks: Array.isArray(updated.model_fallbacks)
+            ? [...updated.model_fallbacks]
+            : [],
+          model_data_code: updated.model_data_code || updated.model_fast,
+          model_prose_writer: updated.model_prose_writer || updated.model_smart,
+          prose_writer_base_url: updated.prose_writer_base_url || "",
+          prose_writer_api_key_configured: Boolean(
+            updated.prose_writer_api_key_configured,
+          ),
+          prose_writer_active_provider:
+            updated.prose_writer_active_provider || "gemini",
+          nine_router_base_url:
+            updated.nine_router_base_url ||
+            this.modelConfig.nine_router_base_url,
+          nine_router_api_key:
+            updated.nine_router_api_key || this.modelConfig.nine_router_api_key,
+          hermes_prose_model:
+            updated.hermes_prose_model || this.modelConfig.hermes_prose_model,
+          use_9router_for_prose:
+            updated.use_9router_for_prose !== undefined
+              ? Boolean(updated.use_9router_for_prose)
+              : this.modelConfig.use_9router_for_prose,
+        };
+        this.apiKeyStatus = Object.assign({}, this.apiKeyStatus, {
+          nine_router_base_url: this.modelConfig.nine_router_base_url,
+          nine_router_api_key: this.modelConfig.nine_router_api_key,
+          hermes_prose_model: this.modelConfig.hermes_prose_model,
+          use_9router_for_prose: this.modelConfig.use_9router_for_prose,
+        });
+        this.syncModelDraftFromConfig();
+        this.showModelPopover = false;
+        const routeSummary = this.modelConfig.use_9router_for_prose
+          ? `Hermes (${this.modelConfig.hermes_prose_model}) · Gemini (${this.modelConfig.model_data_code})`
+          : `Gemini (${this.modelConfig.model_data_code})`;
+        this.showToast(
+          `Đã lưu định tuyến: ${routeSummary}.`,
+          "success",
+          3600,
+        );
+      } catch (err) {
+        console.error(err);
+        this.showToast(err.message || "Could not save model settings.", "error");
+      } finally {
+        this.isSavingModels = false;
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Google Docs Local OAuth 2.0 & Synchronization
+    // -----------------------------------------------------------------
+
+    async loadGoogleAuthStatus() {
+      try {
+        const res = await fetch("/api/auth/google/status");
+        if (!res.ok) return;
+        const data = await res.json();
+        this.googleAuth = Object.assign(
+          {
+            configured: false,
+            connected: false,
+            email: null,
+            credentials_path: ".secrets/google_credentials.json",
+            redirect_uri: "http://localhost:8000/api/auth/google/callback",
+            setup_instructions: null,
+          },
+          data,
+        );
+      } catch (err) {
+        console.warn("Unable to check Google auth status:", err);
+      }
+    },
+
+    async handleConnectGoogleDocs() {
+      await this.loadGoogleAuthStatus();
+      if (!this.googleAuth.configured) {
+        this.showGoogleSetupModal = true;
+        return;
+      }
+      this.showGoogleSetupModal = false;
+      window.location.href = "/api/auth/google/connect";
+    },
+
+    async disconnectGoogleDocs() {
+      try {
+        const res = await fetch("/api/auth/google/disconnect", {
+          method: "POST",
+        });
+        if (!res.ok) throw new Error("Failed to disconnect Google Docs");
+        await this.loadGoogleAuthStatus();
+        this.showToast("Disconnected from Google Docs.", "info");
+      } catch (err) {
+        this.showToast(
+          err.message || "Could not disconnect Google Docs.",
+          "error",
+        );
+      }
+    },
+
+    async syncToGoogleDocs(createNew = false) {
+      if (!this.activeProjectId) return;
+      if (!this.exports.md) {
+        this.showToast(
+          "Assemble the final essay first before syncing to Google Docs.",
+          "warning",
+        );
+        return;
+      }
+      this.isSyncingGoogleDocs = true;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/export/google-docs`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ create_new: Boolean(createNew) }),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          if (res.status === 400 && !this.googleAuth.configured) {
+            this.showGoogleSetupModal = true;
+          }
+          if (res.status === 401) {
+            await this.loadGoogleAuthStatus();
+          }
+          throw new Error(err.detail || "Google Docs sync failed.");
+        }
+        const result = await res.json();
+        if (this.activeProject) {
+          this.activeProject.google_doc_id = result.doc_id;
+          this.activeProject.google_doc_url = result.doc_url;
+        }
+        await this.hydrateProjectState(this.activeProjectId);
+        this.showToast(
+          result.updated
+            ? "Updated Google Doc with latest essay content."
+            : "Synced essay to a new Google Doc!",
+          "success",
+          4500,
+        );
+      } catch (err) {
+        this.showToast(err.message || "Google Docs sync failed.", "error", 5000);
+      } finally {
+        this.isSyncingGoogleDocs = false;
+      }
+    },
+
+    exportUrl(fmt, download = true) {
+      if (!this.activeProjectId) return "#";
+      const qs = fmt === "pdf" && download ? "?download=1" : "";
+      return `/api/projects/${this.activeProjectId}/export/${fmt}${qs}`;
+    },
+
+    refreshPreview() {
+      this.pdfCacheBust = Date.now();
+      const iframe = document.getElementById("pdf-preview-iframe");
+      if (iframe && this.exports.pdf && this.activeProjectId) {
+        iframe.src = this.pdfIframeSrc;
+      }
+    },
+
+    // -----------------------------------------------------------------
+    // Resizable 3-Column Split Panes (localStorage + iframe pointer lock)
+    // -----------------------------------------------------------------
+
+    clampPaneWidths(leftRaw, centerRaw) {
+      const root = document.getElementById("workspace-split-root");
+      const totalWidth = root?.clientWidth || window.innerWidth || 1440;
+      const handlesWidth = this.sidebarCollapsed ? 4 : 8;
+
+      let left = Math.round(
+        Math.max(PANE_LIMITS.leftMin, Math.min(PANE_LIMITS.leftMax, Number(leftRaw) || DEFAULT_PANE_WIDTHS.left)),
+      );
+      let center = Math.round(
+        Math.max(PANE_LIMITS.centerMin, Math.min(PANE_LIMITS.centerMax, Number(centerRaw) || DEFAULT_PANE_WIDTHS.center)),
+      );
+
+      const usedLeft = this.sidebarCollapsed ? 0 : left;
+      const maxCenterForViewport = Math.max(
+        PANE_LIMITS.centerMin,
+        Math.min(
+          PANE_LIMITS.centerMax,
+          totalWidth - usedLeft - PANE_LIMITS.rightMin - handlesWidth,
+        ),
+      );
+      center = Math.min(center, maxCenterForViewport);
+
+      if (!this.sidebarCollapsed) {
+        const maxLeftForViewport = Math.max(
+          PANE_LIMITS.leftMin,
+          Math.min(
+            PANE_LIMITS.leftMax,
+            totalWidth - center - PANE_LIMITS.rightMin - handlesWidth,
+          ),
+        );
+        left = Math.min(left, maxLeftForViewport);
+      }
+
+      return { left, center };
+    },
+
+    initSplitPanes() {
+      this.isDesktop = window.innerWidth >= 1024;
+      try {
+        const raw = window.localStorage.getItem(PANE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          this.paneWidths = this.clampPaneWidths(parsed.left, parsed.center);
+        } else {
+          this.paneWidths = this.clampPaneWidths(
+            DEFAULT_PANE_WIDTHS.left,
+            DEFAULT_PANE_WIDTHS.center,
+          );
+        }
+      } catch {
+        this.paneWidths = { ...DEFAULT_PANE_WIDTHS };
+      }
+
+      window.addEventListener("resize", () => {
+        this.isDesktop = window.innerWidth >= 1024;
+        if (this.isDesktop) {
+          this.paneWidths = this.clampPaneWidths(
+            this.paneWidths.left,
+            this.paneWidths.center,
+          );
+        }
+      });
+    },
+
+    persistPaneWidths() {
+      try {
+        window.localStorage.setItem(
+          PANE_STORAGE_KEY,
+          JSON.stringify(this.paneWidths),
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+
+    resetPaneWidths() {
+      this.paneWidths = this.clampPaneWidths(
+        DEFAULT_PANE_WIDTHS.left,
+        DEFAULT_PANE_WIDTHS.center,
+      );
+      this.persistPaneWidths();
+    },
+
+    startPaneResize(which, event) {
+      if (!this.isDesktop) return;
+      if (this._resizeCleanup) {
+        this._resizeCleanup();
+      }
+
+      const startX = event.clientX;
+      const startLeft = this.paneWidths.left;
+      const startCenter = this.paneWidths.center;
+
+      this.resizingPane = which;
+      document.body.classList.add("is-resizing-panes");
+
+      const pdfIframe = document.getElementById("pdf-preview-iframe");
+      if (pdfIframe) {
+        pdfIframe.style.pointerEvents = "none";
+      }
+
+      const onMouseMove = (moveEvt) => {
+        const dx = moveEvt.clientX - startX;
+        if (which === "left") {
+          const next = this.clampPaneWidths(startLeft + dx, startCenter);
+          this.paneWidths = { ...this.paneWidths, left: next.left };
+        } else if (which === "center") {
+          const next = this.clampPaneWidths(startLeft, startCenter + dx);
+          this.paneWidths = { ...this.paneWidths, center: next.center };
+        }
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", cleanup);
+        window.removeEventListener("blur", cleanup);
+        document.body.classList.remove("is-resizing-panes");
+        const iframe = document.getElementById("pdf-preview-iframe");
+        if (iframe) {
+          iframe.style.pointerEvents = "";
+        }
+        this.resizingPane = null;
+        this._resizeCleanup = null;
+        this.persistPaneWidths();
+      };
+
+      this._resizeCleanup = cleanup;
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", cleanup);
+      window.addEventListener("blur", cleanup);
+    },
+
+    // -----------------------------------------------------------------
+    // Editorial Header, Source Metadata & Profile Spec Card Helpers
+    // -----------------------------------------------------------------
+
+    get primaryHeaderModelName() {
+      if (
+        this.modelConfig.use_9router_for_prose &&
+        this.modelConfig.prose_writer_active_provider === "9router"
+      ) {
+        return "Hermes · Gemini";
+      }
+      if (
+        this.modelConfig.prose_writer_active_provider === "openai_compat" &&
+        this.modelConfig.model_prose_writer
+      ) {
+        const raw = this.modelConfig.model_prose_writer;
+        return raw.includes("/") ? raw.split("/").pop() : raw;
+      }
+      return (
+        this.modelConfig.model_data_code ||
+        this.modelConfig.model_smart ||
+        "gemini-3.8-flash"
+      );
+    },
+
+    get apiKeyBadgeText() {
+      if (!this.apiKeyStatus.configured) return "Setup";
+      const total =
+        (Number(this.apiKeyStatus.gemini_key_count) ||
+          (this.apiKeyStatus.gemini_configured ? 1 : 0)) +
+        (this.apiKeyStatus.openai_compat_configured ? 1 : 0);
+      if (total > 1) return `${total} keys`;
+      if (total === 1) return "1 key";
+      return "Ready";
+    },
+
+    get headerStageInfo() {
+      const stage = this.activeProject?.stage || "INPUT";
+      const total = this.steps.length;
+      if (!this.activeProject) {
+        return {
+          stepNum: 0,
+          total,
+          label: "No Project",
+          state: "pending",
+          text: "No Project",
+        };
+      }
+      if (stage === "EXPORTED") {
+        return {
+          stepNum: 6,
+          total,
+          label: "Export",
+          state: "completed",
+          text: `Stage 6/${total} · Export ✓`,
+        };
+      }
+      if (stage === "FAILED") {
+        let failedIdx = this.steps.findIndex((_, idx) => this.getStepState(idx) === "error");
+        if (failedIdx < 0) failedIdx = 0;
+        const step = this.steps[failedIdx];
+        return {
+          stepNum: step.num,
+          total,
+          label: step.label,
+          state: "error",
+          text: `Stage ${step.num}/${total} · ${step.label} (Failed)`,
+        };
+      }
+      const idx = Math.max(0, Math.min(total - 1, STAGE_STEP_INDEX[stage] ?? 0));
+      const step = this.steps[idx];
+      const state = this.getStepState(idx);
+      const suffix = state === "paused" ? " · Review" : "";
+      return {
+        stepNum: step.num,
+        total,
+        label: step.label,
+        state,
+        text: `Stage ${step.num}/${total} · ${step.label}${suffix}`,
+      };
+    },
+
+    get profileStyleSummary() {
+      const parts = [this.toneShortLabel];
+      if (this.profile?.structural_preferences?.require_counter_arguments) {
+        parts.push("Counter-Args");
+      }
+      return parts.join(" · ");
+    },
+
+    get profileRubricSummary() {
+      const count = (this.profile?.rubric_criteria || []).length;
+      if (count === 0) return "Chưa thiết lập";
+      return `Đã nạp (${this.totalRubricWeight}%)`;
+    },
+
+    formatFileMetaLine(file) {
+      if (!file) return "";
+      const sizeStr = this.formatBytes(file.size_bytes);
+      const meta = this.sourceMetadata?.[file.filename];
+      if (!meta) return sizeStr;
+      const authorRaw = String(meta.authors || "").trim();
+      const yearRaw = String(meta.year || "").trim();
+      let shortAuthor = "";
+      if (authorRaw) {
+        const firstAuthor = authorRaw.split(/,|;| and | & /i)[0].trim();
+        shortAuthor =
+          firstAuthor.length > 22 ? `${firstAuthor.slice(0, 21)}…` : firstAuthor;
+      }
+      if (shortAuthor && yearRaw) {
+        return `${shortAuthor}, ${yearRaw} · ${sizeStr}`;
+      }
+      if (shortAuthor) {
+        return `${shortAuthor} · ${sizeStr}`;
+      }
+      if (meta.cite_key) {
+        return `@${meta.cite_key} · ${sizeStr}`;
+      }
+      return sizeStr;
+    },
+
+    formatBytes(bytes) {
+      const b = Number(bytes) || 0;
+      if (b < 1024) return `${b} B`;
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+      return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    },
+
+    toggleSectionExpand(sectionId) {
+      this.expandedSections[sectionId] = !this.expandedSections[sectionId];
+    },
+
+    toggleBibtexExpand(citeKey) {
+      this.expandedBibtex[citeKey] = !this.expandedBibtex[citeKey];
+    },
+
+    rubricBadgeClass(score) {
+      if (score === null || score === undefined) return "status-badge-neutral";
+      const val = Number(score);
+      if (val >= 85) return "status-badge-ok";
+      if (val >= 70) return "status-badge-warn";
+      return "status-badge-err";
+    },
+
+    rubricTextClass(score) {
+      if (score === null || score === undefined) return "text-[#6b7280]";
+      const val = Number(score);
+      if (val >= 85) return "status-text-ok";
+      if (val >= 70) return "status-text-warn";
+      return "status-text-err";
+    },
+
+    rubricBarClass(score) {
+      if (score === null || score === undefined) return "bg-[#6b7280]";
+      const val = Number(score);
+      if (val >= 85) return "status-bar-ok";
+      if (val >= 70) return "status-bar-warn";
+      return "status-bar-err";
+    },
+
+    projectStageBadgeClass(stage) {
+      if (stage === "FAILED") return "status-badge-err";
+      if (stage === "EXPORTED") return "status-badge-ok";
+      if (stage === "AWAITING_OUTLINE_APPROVAL") return "status-badge-warn";
+      return "status-badge-neutral";
+    },
+  };
+}
+
+window.scholarApp = scholarApp;

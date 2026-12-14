@@ -1,0 +1,142 @@
+% !TEX program = xelatex
+% ScholarAgent Local — Academic Essay LaTeX Template (Overleaf & XeLaTeX Ready)
+% Single Source of Truth export template supporting Vietnamese & English UTF-8.
+
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+$if(is_vi)$
+\setmainlanguage{vietnamese}
+\setotherlanguage{english}
+$else$
+\setmainlanguage{english}
+$endif$
+
+% Vietnamese-safe academic font stack (macOS/Windows/Linux/Overleaf compatible)
+\IfFontExistsTF{Times New Roman}{%
+  \setmainfont{Times New Roman}%
+}{%
+  \IfFontExistsTF{DejaVu Serif}{%
+    \setmainfont{DejaVu Serif}%
+  }{%
+    \IfFontExistsTF{Liberation Serif}{%
+      \setmainfont{Liberation Serif}%
+    }{%
+      \setmainfont{Latin Modern Roman}%
+    }%
+  }%
+}
+\IfFontExistsTF{DejaVu Sans}{%
+  \setsansfont{DejaVu Sans}%
+}{}
+\IfFontExistsTF{DejaVu Sans Mono}{%
+  \setmonofont[Scale=0.9]{DejaVu Sans Mono}%
+}{}
+
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{calc}
+\usepackage{float}
+\usepackage{setspace}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+
+\graphicspath{{assets/}}
+
+% Formal mathematical theorem-like environments
+\theoremstyle{plain}
+$if(is_vi)$
+\newtheorem{theorem}{Định lý}[section]
+\newtheorem{lemma}[theorem]{Bổ đề}
+\newtheorem{corollary}[theorem]{Hệ quả}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Định nghĩa}
+\AtBeginDocument{\renewcommand{\proofname}{Chứng minh}}
+$else$
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+$endif$
+
+% BibLaTeX with Biber backend
+$if(has_bibliography)$
+\usepackage[
+  backend=biber,
+  style=$if(biblatex_style)$$biblatex_style$$else$authoryear$endif$,
+  sorting=nyt
+]{biblatex}
+\addbibresource{$if(bibfile)$$bibfile$$else$references.bib$endif$}
+$endif$
+
+\usepackage[
+  unicode,
+  pdfencoding=auto,
+  colorlinks=true,
+  linkcolor=teal!60!black,
+  citecolor=teal!60!black,
+  urlcolor=teal!60!black
+]{hyperref}
+
+% Heading numbers are synchronized directly in final_essay.md (1., 1.1., 2.)
+\setcounter{secnumdepth}{0}
+
+% Page layout, spacing & headers
+\setstretch{1.25}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\small\textcolor{gray}{$if(header_title)$$header_title$$else$$title$$endif$}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Pandoc 3.x compatibility macros
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0.25em}\setlength{\parskip}{0pt}%
+}
+
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{0.70\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{0.80\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<1\p@\resizebox{\@tempa\wd\pandoc@box}{\@tempa\ht\pandoc@box}{\usebox\pandoc@box}%
+  \else\usebox\pandoc@box\fi%
+}
+\def\maxwidth{\ifdim\Gin@nat@width>0.80\linewidth 0.80\linewidth\else\Gin@nat@width\fi}
+\def\maxheight{\ifdim\Gin@nat@height>0.70\textheight 0.70\textheight\else\Gin@nat@height\fi}
+\makeatother
+\setkeys{Gin}{width=\maxwidth,height=\maxheight,keepaspectratio}
+
+% Metadata
+\title{\textbf{$title$}$if(subtitle)$\\[0.4em]\large\textit{\textcolor{gray}{$subtitle$}}$endif$}
+\author{$if(author)$$author$$else$ScholarAgent Local$endif$}
+\date{$if(date)$$date$$else$\today$endif$}
+
+\hypersetup{
+  pdftitle={$title$},
+  pdfauthor={$if(author)$$author$$else$ScholarAgent Local$endif$}
+}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{plain}
+
+$body$
+
+$if(has_bibliography)$
+\printbibliography[heading=bibintoc,title={$if(bibtitle)$$bibtitle$$else$References$endif$}]
+$endif$
+
+\end{document}

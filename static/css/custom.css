@@ -1,0 +1,458 @@
+/* FinEcon Scholar — Slate Charcoal Editorial Research Workstation
+ * Unified low-contrast fatigue-free dark palette with muted status semantics
+ */
+
+:root {
+  /* Core Slate Charcoal Surfaces */
+  --bg-canvas: #141518;
+  --bg-panel: #191b20;
+  --bg-surface: #191b20;
+  --bg-elevated: #21242b;
+  --bg-input: #202227;
+  --bg-hover: #282c34;
+  --bg-inset: #15171c;
+  --bg-console: #111215;
+  --bg-pdf-backdrop: #111215;
+
+  /* Structural Borders */
+  --border-subtle: #2b2f38;
+  --border-hairline: #242830;
+  --border-input: #30343d;
+  --border-strong: #3c4250;
+
+  /* Typography */
+  --text-primary: #eceef2;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+
+  /* Primary Actions & Subtle Indicators */
+  --accent-primary: #e5e7eb;
+  --accent-primary-hover: #d5d8de;
+  --accent-primary-ink: #141518;
+  --accent-indicator: #6b8afd;
+  --tab-underline: #7c8db5;
+
+  /* Citation Key Chips */
+  --cite-bg: #23262d;
+  --cite-text: #b4bccb;
+  --cite-border: #323640;
+
+  /* Muted Low-Saturation Status Semantics */
+  --status-ok-bg: rgba(74, 222, 128, 0.12);
+  --status-ok-text: #86efac;
+  --status-ok-border: rgba(74, 222, 128, 0.25);
+
+  --status-warn-bg: rgba(251, 191, 36, 0.12);
+  --status-warn-text: #fcd34d;
+  --status-warn-border: rgba(251, 191, 36, 0.25);
+
+  --status-err-bg: rgba(248, 113, 113, 0.12);
+  --status-err-text: #fca5a5;
+  --status-err-border: rgba(248, 113, 113, 0.25);
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+html {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family:
+    "Inter",
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+code,
+pre,
+.font-mono {
+  font-family:
+    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Explicit Dark Form Controls — higher specificity than Tailwind CDN Preflight */
+html select,
+html input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html textarea,
+html option,
+html optgroup,
+select,
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+textarea,
+option,
+optgroup {
+  background-color: #202227;
+  color: #eceef2;
+  border: 1px solid #30343d;
+  color-scheme: dark;
+}
+
+html select option,
+html select optgroup,
+select option,
+select optgroup {
+  background-color: #202227;
+  color: #eceef2;
+  border: 1px solid #30343d;
+}
+
+select option:checked,
+select option:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+select option:disabled {
+  color: var(--text-muted);
+}
+
+select:focus,
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+textarea:focus,
+.ed-input:focus {
+  outline: none;
+  border-color: var(--accent-indicator);
+  box-shadow: 0 0 0 1px rgba(107, 138, 253, 0.2);
+}
+
+input::placeholder,
+textarea::placeholder,
+.ed-input::placeholder {
+  color: var(--text-muted);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent-indicator);
+}
+
+/* Hide scrollbars on compact horizontal nav strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Minimalist Slate Scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* Editorial Surfaces & Cards */
+.ed-panel {
+  background-color: var(--bg-panel);
+  border-color: var(--border-subtle);
+}
+
+.ed-card {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.ed-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.ed-input {
+  background-color: #202227;
+  border: 1px solid #30343d;
+  color: #eceef2;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
+
+/* Primary Flat Light CTA (Re-run Pipeline, Export Word, Save) */
+.btn-primary {
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-ink);
+  font-weight: 600;
+  transition:
+    background-color 120ms ease,
+    opacity 120ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+}
+
+/* Secondary Flat Slate Button */
+.btn-secondary {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+/* Monochrome Citation Key Chip ([Author2016]) */
+.cite-chip {
+  background-color: var(--cite-bg);
+  color: var(--cite-text);
+  border: 1px solid var(--cite-border);
+}
+
+.cite-chip-btn {
+  background-color: var(--cite-bg);
+  color: var(--cite-text);
+  border: 1px solid var(--cite-border);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.cite-chip-btn:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* Muted Status Badges & Indicators */
+.status-badge-ok {
+  background-color: var(--status-ok-bg);
+  color: var(--status-ok-text);
+  border: 1px solid var(--status-ok-border);
+}
+
+.status-badge-warn {
+  background-color: var(--status-warn-bg);
+  color: var(--status-warn-text);
+  border: 1px solid var(--status-warn-border);
+}
+
+.status-badge-err {
+  background-color: var(--status-err-bg);
+  color: var(--status-err-text);
+  border: 1px solid var(--status-err-border);
+}
+
+.status-badge-neutral {
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.status-text-ok {
+  color: var(--status-ok-text);
+}
+
+.status-text-warn {
+  color: var(--status-warn-text);
+}
+
+.status-text-err {
+  color: var(--status-err-text);
+}
+
+.status-text-accent {
+  color: var(--accent-indicator);
+}
+
+.status-dot-ok {
+  background-color: var(--status-ok-text);
+}
+
+.status-dot-warn {
+  background-color: var(--status-warn-text);
+}
+
+.status-dot-err {
+  background-color: var(--status-err-text);
+}
+
+.status-dot-accent {
+  background-color: var(--accent-indicator);
+}
+
+.status-dot-idle {
+  background-color: var(--text-muted);
+}
+
+.status-bar-ok {
+  background-color: rgba(134, 239, 172, 0.72);
+}
+
+.status-bar-warn {
+  background-color: rgba(252, 211, 77, 0.72);
+}
+
+.status-bar-err {
+  background-color: rgba(252, 165, 165, 0.72);
+}
+
+.btn-danger-ghost {
+  color: var(--text-muted);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.btn-danger-ghost:hover {
+  color: var(--status-err-text);
+  background-color: var(--status-err-bg);
+}
+
+/* Resizable Split-Pane Vertical Handles */
+.split-resizer {
+  width: 4px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  background-color: transparent;
+  user-select: none;
+  touch-action: none;
+  z-index: 20;
+}
+
+.split-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 1px;
+  width: 1px;
+  background-color: var(--border-subtle);
+  transition:
+    background-color 120ms ease,
+    width 120ms ease;
+}
+
+.split-resizer:hover::before,
+.split-resizer.is-dragging::before {
+  width: 2px;
+  left: 1px;
+  background-color: var(--accent-indicator);
+}
+
+body.is-resizing-panes {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.is-resizing-panes iframe {
+  pointer-events: none !important;
+}
+
+/* Drag & Drop Upload Zone */
+.dropzone-idle {
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-inset);
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.dropzone-idle:hover {
+  border-color: var(--tab-underline);
+  background-color: var(--bg-elevated);
+}
+
+.dropzone-active {
+  border: 1px dashed var(--accent-indicator);
+  background-color: var(--bg-hover);
+}
+
+/* Live Log Console */
+.sse-console {
+  background-color: var(--bg-console);
+}
+
+/* Interactive Option Chips (Profile Drawer & Outline Editor) */
+.spec-chip {
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.spec-chip-active {
+  background-color: var(--bg-hover);
+  border-color: var(--tab-underline);
+  color: var(--text-primary);
+}
+
+.spec-chip-inactive {
+  background-color: var(--bg-inset);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.spec-chip-inactive:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* Workspace Tab Bar Indicator */
+.workspace-tab-active {
+  color: #f4f4f5;
+  border-bottom: 2px solid var(--tab-underline);
+}
+
+.workspace-tab-idle {
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+}
+
+.workspace-tab-idle:hover {
+  color: var(--text-primary);
+}
+
+/* Right Panel PDF Preview Container */
+.pdf-viewport-backdrop {
+  background-color: var(--bg-pdf-backdrop);
+}
+
+.pdf-iframe-shell {
+  background-color: var(--bg-pdf-backdrop);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}

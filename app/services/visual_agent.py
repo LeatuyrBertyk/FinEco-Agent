@@ -1941,3 +1941,55 @@ def replace_project_figure(
         "updated_outline": updated_outline,
         "updated_drafts": updated_drafts,
     }
+
+
+def upload_custom_figure(
+    workspace: WorkspacePaths,
+    *,
+    project_id: str,
+    filename: str,
+    image_bytes: bytes,
+    caption: str = "",
+) -> dict[str, Any]:
+    """Save a user-uploaded custom figure to `assets/custom/`, mirror to `output/assets/custom/`, and register in `asset_catalog.json`."""
+    clean_upload_name = Path(filename or "custom_figure.png").name.strip()
+    ext = Path(clean_upload_name).suffix.lower()
+    width, height = _inspect_custom_image_bytes(image_bytes, ext)
+
+    workspace.assets_custom.mkdir(parents=True, exist_ok=True)
+    stem_base = slugify(Path(clean_upload_name).stem or "custom-figure", max_length=48)
+    digest = hashlib.sha256(image_bytes).hexdigest()[:8]
+    dest_name = f"{stem_base}_{digest}{ext}"
+    dest_path = (workspace.assets_custom / dest_name).resolve()
+    custom_root = workspace.assets_custom.resolve()
+    if custom_root not in dest_path.parents:
+        raise ValueError("Destination image path escaped assets/custom/.")
+
+    dest_path.write_bytes(image_bytes)
+    new_rel_path = f"assets/custom/{dest_name}"
+
+    output_custom_dir = workspace.output / "assets" / "custom"
+    output_custom_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(dest_path, output_custom_dir / dest_name)
+
+    desc = (caption or Path(clean_upload_name).stem or "Custom uploaded figure").strip()
+    asset = AssetItem(
+        filename=dest_name,
+        source_file="manual_upload",
+        location_label="Custom Figure",
+        description=desc,
+        category="custom",
+        relative_path=new_rel_path,
+        width=width,
+        height=height,
+        attribution="Uploaded via Split Editor",
+    )
+    upsert_catalog_asset(workspace, project_id=project_id, asset=asset)
+
+    return {
+        "relative_path": new_rel_path,
+        "filename": dest_name,
+        "url": f"/api/projects/{project_id}/assets/custom/{dest_name}",
+        "markdown": f"![{desc}]({new_rel_path})",
+        "asset": asset.model_dump(mode="json"),
+    }

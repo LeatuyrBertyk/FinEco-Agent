@@ -10,6 +10,7 @@ import logging
 import mimetypes
 import re
 import shutil
+import time
 import urllib.parse
 import zipfile
 from collections.abc import AsyncIterator, Sequence
@@ -19,6 +20,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import (
+    BackgroundTasks,
     Body,
     FastAPI,
     File,
@@ -45,7 +47,12 @@ from app.agents.critic import DEFAULT_MIN_RUBRIC_SCORE, load_critic_logs
 from app.agents.outliner import load_outline, save_outline
 from app.agents.planner import load_execution_plan
 from app.agents.quant_analyst import load_quant_results
-from app.agents.writer import count_words, load_draft_section, save_draft_section
+from app.agents.writer import (
+    count_words,
+    load_draft_section,
+    sanitize_humanizer_tells,
+    save_draft_section,
+)
 from app.config import (
     APP_NAME,
     DomainMode,
@@ -57,6 +64,7 @@ from app.config import (
     load_authoring_skill,
     load_domain_skill,
     load_economics_skill,
+    load_humanizer_skill,
     normalize_model_name,
 )
 from app.database import Database
@@ -119,17 +127,27 @@ from app.services.ingestion import (
     save_source_metadata,
     upsert_source_bibtex,
 )
-from app.services.llm_client import LLMClient, LLMConfigurationError
+from app.services.llm_client import (
+    LLMClient,
+    LLMConfigurationError,
+    call_llm_text,
+    strip_think_tags,
+)
 from app.services.memory_manager import MemoryManager
 from app.services.research import (
     load_research_notes,
     parse_bibtex_entries,
     save_research_notes,
 )
-from app.services.skill_manager import AutoSkillExtractor, SkillManager
+from app.services.skill_manager import (
+    AutoSkillExtractor,
+    SkillManager,
+    extract_skill_from_edit,
+)
 from app.services.trace import summarize_project_observability
 from app.services.validators import (
     apply_hierarchical_heading_numbering,
+    count_prose_words,
     extract_citations_from_markdown,
     extract_image_paths_from_markdown,
     load_valid_bibtex_keys,
@@ -138,7 +156,13 @@ from app.services.validators import (
     resolve_workspace_asset_path,
     validate_outline,
 )
-from app.services.visual_agent import load_asset_catalog, replace_project_figure, save_asset_catalog
+from app.services.verifier import ProgrammaticVerifier
+from app.services.visual_agent import (
+    load_asset_catalog,
+    replace_project_figure,
+    save_asset_catalog,
+    upload_custom_figure,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +216,27 @@ class DraftUpdateRequest(BaseModel):
     """Payload for `PUT /api/projects/{id}/drafts/{section_id}`."""
 
     content_md: str
+
+
+class EditorSaveSectionRequest(BaseModel):
+    """Payload for `POST /api/projects/{id}/editor/save-section`."""
+
+    section_id: str
+    markdown_content: str
+
+
+class EditorRefineSelectionRequest(BaseModel):
+    """Payload for `POST /api/projects/{id}/editor/refine-selection`."""
+
+    section_id: str = ""
+    selected_text: str
+    instruction: str
+
+
+class EditorNormalizeTextRequest(BaseModel):
+    """Payload for `POST /api/projects/{id}/editor/normalize-text`."""
+
+    markdown_content: str
 
 
 class ApproveOutlineRequest(BaseModel):
@@ -290,6 +335,127 @@ def _sanitize_upload_filename(raw_name: str | None) -> str:
             detail="Invalid filename.",
         )
     return clean_name
+
+
+_EDITOR_CITE_BRACKET_RE = re.compile(
+    r"\[[^\[\]\n]*@[A-Za-z][A-Za-z0-9_:-]*[^\[\]\n]*\]"
+)
+_EDITOR_FIRST_KEY_RE = re.compile(r"@([A-Za-z][A-Za-z0-9_:-]*)")
+_EDITOR_PROTECTED_INLINE_RE = re.compile(
+    r"`[^`\n]+`|\$\$[^$\n]+\$\$|(?<!\$)\$(?!\$)[^\n$]+?(?<!\$)\$(?!\$)|!\[[^\]]*\]\([^)]+\)|\[[^\[\]\n]*@[A-Za-z][A-Za-z0-9_:-]*[^\[\]\n]*\]"
+)
+
+
+def _split_overused_semicolons(line: str) -> str:
+    """Split prose lines with overused semicolon chains (>= 2 `;` outside citations/code/math) into clean sentences."""
+    if ";" not in line:
+        return line
+
+    placeholders: dict[str, str] = {}
+
+    def _stash(match: re.Match[str]) -> str:
+        token = f"__EPROTECT{len(placeholders)}__"
+        placeholders[token] = match.group(0)
+        return token
+
+    protected = _EDITOR_PROTECTED_INLINE_RE.sub(_stash, line)
+    if protected.count(";") < 2:
+        return line
+
+    def _cap_after_split(match: re.Match[str]) -> str:
+        first_ch = match.group(1)
+        return f". {first_ch.upper()}"
+
+    split_text = re.sub(r"\s*;\s+([^\W\d_])", _cap_after_split, protected, flags=re.UNICODE)
+    split_text = re.sub(r"\s*;\s+", ". ", split_text)
+
+    for token, original in placeholders.items():
+        split_text = split_text.replace(token, original)
+    return split_text
+
+
+def _normalize_editor_markdown(markdown_text: str) -> str:
+    """1-click deterministic text cleanup: Sentence case headings (preserving proper nouns/acronyms),
+    split overused semicolon chains, replace em/en dashes with ` - ` / `-`, and clean AI clichés."""
+    if not markdown_text or not markdown_text.strip():
+        return markdown_text
+
+    cleaned = sanitize_humanizer_tells(markdown_text)
+    lines = cleaned.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    out: list[str] = []
+    in_fence = False
+    in_display_math = False
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            out.append(line)
+            continue
+        if in_fence:
+            out.append(line)
+            continue
+        if stripped == "$$":
+            in_display_math = not in_display_math
+            out.append(line)
+            continue
+        if in_display_math:
+            out.append(line)
+            continue
+        if (
+            not stripped
+            or stripped.startswith("#")
+            or stripped.startswith("![")
+            or stripped.startswith(":::")
+            or ("|" in line and stripped.startswith("|"))
+        ):
+            out.append(line)
+            continue
+        out.append(_split_overused_semicolons(line))
+
+    return "\n".join(out)
+
+
+def _enforce_preserved_citations(
+    original_text: str,
+    revised_text: str,
+) -> tuple[str, list[str]]:
+    """Guarantee that every `[@CiteKey, ...]` citation token in `original_text` survives verbatim in `revised_text`."""
+    orig_tokens: list[str] = []
+    for tok in _EDITOR_CITE_BRACKET_RE.findall(original_text or ""):
+        if tok not in orig_tokens:
+            orig_tokens.append(tok)
+
+    if not orig_tokens:
+        return revised_text, []
+
+    result = revised_text
+    missing: list[str] = []
+    for tok in orig_tokens:
+        if tok in result:
+            continue
+        # Check if LLM kept the bare key `[@Key]` but stripped page locator like `, tr. 18`
+        key_match = _EDITOR_FIRST_KEY_RE.search(tok)
+        upgraded = False
+        if key_match:
+            cite_key = key_match.group(1)
+            bare_re = re.compile(rf"\[[^\[\]\n]*@{re.escape(cite_key)}\b[^\[\]\n]*\]")
+            if bare_re.search(result):
+                result = bare_re.sub(lambda _m, t=tok: t, result, count=1)
+                upgraded = True
+        if not upgraded and tok not in result:
+            missing.append(tok)
+
+    if missing:
+        appendix = " ".join(missing)
+        m_end = re.search(r"([.!?…])(\s*)$", result)
+        if m_end:
+            insert_pos = m_end.start(1)
+            result = f"{result[:insert_pos].rstrip()} {appendix}{m_end.group(1)}{m_end.group(2)}"
+        else:
+            result = f"{result.rstrip()} {appendix}"
+
+    return result, orig_tokens
 
 
 def _resolve_safe_asset_path(workspace: WorkspacePaths, subpath: str) -> Path:
@@ -2061,6 +2227,428 @@ def create_app(
             "rebuilt": rebuilt,
             "learned_skill_draft": learned_skill_draft,
         }
+
+    # ------------------------------------------------------------------
+    # Fullscreen Split Editor APIs (Phase 18)
+    # ------------------------------------------------------------------
+
+    @application.get("/api/projects/{project_id}/editor-state")
+    def get_project_editor_state(project_id: str) -> dict[str, Any]:
+        """Return all sections, BibTeX citations, and visual figures for the fullscreen Split Editor."""
+        project, workspace = _require_project(project_id)
+        outline = load_outline(workspace)
+        profile = load_or_init_professor_profile(workspace)
+        critic_logs = load_critic_logs(workspace)
+
+        latest_report_by_section: dict[str, CriticReport] = {}
+        for report in critic_logs:
+            prev = latest_report_by_section.get(report.section_id)
+            if prev is None or report.iteration >= prev.iteration:
+                latest_report_by_section[report.section_id] = report
+
+        sections_payload: list[dict[str, Any]] = []
+        seen_section_ids: set[str] = set()
+
+        if outline is not None:
+            for sec in outline.sections:
+                seen_section_ids.add(sec.id)
+                md_text = load_draft_section(workspace, sec.id) or ""
+                bib_keys, local_refs = (
+                    extract_citations_from_markdown(md_text) if md_text else ([], [])
+                )
+                figs = extract_image_paths_from_markdown(md_text) if md_text else []
+                actual_words = count_prose_words(md_text) if md_text else 0
+                latest_rep = latest_report_by_section.get(sec.id)
+                if latest_rep is not None:
+                    sec_status = (
+                        "approved"
+                        if (
+                            latest_rep.deterministic_passed
+                            and latest_rep.rubric_score >= DEFAULT_MIN_RUBRIC_SCORE
+                        )
+                        else (
+                            "failed"
+                            if latest_rep.iteration >= MAX_REVISION_ITERATIONS
+                            else "revising"
+                        )
+                    )
+                elif md_text:
+                    sec_status = "drafting"
+                else:
+                    sec_status = "pending"
+
+                sections_payload.append(
+                    {
+                        "section_id": sec.id,
+                        "title": sec.title,
+                        "markdown_content": md_text,
+                        "target_words": sec.target_words,
+                        "actual_words": actual_words,
+                        "status": sec_status,
+                        "cite_keys_used": [*bib_keys, *local_refs]
+                        if md_text
+                        else list(sec.assigned_cite_keys),
+                        "figures_used": figs if md_text else list(sec.assigned_figures),
+                    }
+                )
+
+        if workspace.drafts.is_dir():
+            for draft_file in sorted(workspace.drafts.glob("*.md")):
+                sec_id = draft_file.stem
+                if sec_id in seen_section_ids:
+                    continue
+                md_text = draft_file.read_text(encoding="utf-8").strip()
+                first_h = next(
+                    (
+                        ln.lstrip("#").strip()
+                        for ln in md_text.splitlines()
+                        if ln.lstrip().startswith("#")
+                    ),
+                    sec_id,
+                )
+                bib_keys, local_refs = (
+                    extract_citations_from_markdown(md_text) if md_text else ([], [])
+                )
+                figs = extract_image_paths_from_markdown(md_text) if md_text else []
+                sections_payload.append(
+                    {
+                        "section_id": sec_id,
+                        "title": first_h,
+                        "markdown_content": md_text,
+                        "target_words": 0,
+                        "actual_words": count_prose_words(md_text) if md_text else 0,
+                        "status": "drafting" if md_text else "pending",
+                        "cite_keys_used": [*bib_keys, *local_refs],
+                        "figures_used": figs,
+                    }
+                )
+
+        bib_text = (
+            workspace.references_bib.read_text(encoding="utf-8")
+            if workspace.references_bib.is_file()
+            else ""
+        )
+        citations_payload: list[dict[str, Any]] = []
+        for block in _extract_bibtex_blocks(bib_text):
+            fields = block.get("fields") or {}
+            citations_payload.append(
+                {
+                    "cite_key": block["cite_key"],
+                    "entry_type": block["entry_type"],
+                    "author": str(fields.get("author") or "").strip(),
+                    "year": str(fields.get("year") or "").strip(),
+                    "title": str(fields.get("title") or "").strip().strip("{}"),
+                    "publisher_or_journal": str(
+                        fields.get("journal")
+                        or fields.get("publisher")
+                        or fields.get("institution")
+                        or ""
+                    ).strip(),
+                    "doi": block.get("doi"),
+                    "fields": fields,
+                    "raw": block["raw"],
+                }
+            )
+
+        catalog = load_asset_catalog(workspace, project_id=project.id)
+        figures_payload: list[dict[str, Any]] = []
+        seen_fig_paths: set[str] = set()
+        for asset in catalog.assets:
+            disk_path = workspace.root / asset.relative_path
+            if not disk_path.is_file():
+                continue
+            seen_fig_paths.add(asset.relative_path)
+            figures_payload.append(
+                {
+                    "filename": asset.filename,
+                    "relative_path": asset.relative_path,
+                    "category": asset.category,
+                    "description": asset.description,
+                    "width": asset.width,
+                    "height": asset.height,
+                    "url": _rewrite_asset_url(asset.relative_path, project.id),
+                }
+            )
+
+        if workspace.assets.is_dir():
+            for asset_file in sorted(workspace.assets.rglob("*")):
+                if not asset_file.is_file():
+                    continue
+                if asset_file.suffix.lower() not in {".png", ".jpg", ".jpeg", ".svg", ".webp"}:
+                    continue
+                rel_p = f"assets/{asset_file.relative_to(workspace.assets).as_posix()}"
+                if rel_p in seen_fig_paths:
+                    continue
+                seen_fig_paths.add(rel_p)
+                category = asset_file.parent.name if asset_file.parent != workspace.assets else "custom"
+                figures_payload.append(
+                    {
+                        "filename": asset_file.name,
+                        "relative_path": rel_p,
+                        "category": category,
+                        "description": asset_file.stem,
+                        "width": 0,
+                        "height": 0,
+                        "url": _rewrite_asset_url(rel_p, project.id),
+                    }
+                )
+
+        ts_ms = int(time.time() * 1000)
+        has_pdf = workspace.final_essay_pdf.is_file()
+        return {
+            "project_id": project.id,
+            "project_title": project.title,
+            "language": project.language,
+            "citation_style": profile.citation_style,
+            "sections": sections_payload,
+            "citations": citations_payload,
+            "figures": figures_payload,
+            "pdf_url": f"/api/projects/{project.id}/export/pdf?v={ts_ms}" if has_pdf else "",
+            "has_pdf": has_pdf,
+            "has_md": workspace.final_essay_md.is_file(),
+            "has_docx": workspace.final_essay_docx.is_file(),
+            "typst_available": bool(shutil.which("typst")),
+        }
+
+    @application.post("/api/projects/{project_id}/editor/save-section")
+    def save_editor_section(
+        project_id: str,
+        payload: EditorSaveSectionRequest,
+        background_tasks: BackgroundTasks,
+    ) -> dict[str, Any]:
+        """Save section Markdown, run ProgrammaticVerifier, trigger background Auto-Skill learning, and recompile MD/PDF/DOCX."""
+        project, workspace = _require_project(project_id)
+        clean_sec_id = re.sub(r"[^A-Za-z0-9_-]+", "", payload.section_id.strip())
+        if not clean_sec_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid section_id.",
+            )
+        content_md = payload.markdown_content.strip()
+        if not content_md:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="markdown_content cannot be empty.",
+            )
+
+        before_text = load_draft_section(workspace, clean_sec_id) or ""
+        save_draft_section(workspace, clean_sec_id, content_md)
+
+        outline = load_outline(workspace)
+        target_words = 0
+        if outline is not None:
+            for sec in outline.sections:
+                if sec.id == clean_sec_id:
+                    target_words = int(sec.target_words or 0)
+                    break
+
+        verifier = ProgrammaticVerifier()
+        verifier_report = verifier.verify_section(
+            section_id=clean_sec_id,
+            target_words=target_words,
+            draft_md=content_md,
+            workspace=workspace,
+            require_retrieval_for_numbers=False,
+        )
+        actual_words = verifier_report.prose_words
+
+        edit_context = {
+            "section_id": clean_sec_id,
+            "project_id": project.id,
+            "project_title": project.title,
+            "skills_dir": cfg.resolved_skills_dir,
+        }
+        background_tasks.add_task(
+            extract_skill_from_edit,
+            before_text,
+            content_md,
+            edit_context,
+        )
+
+        rebuilt = _rebuild_essay_artifacts_sync(project, workspace)
+        has_pdf = workspace.final_essay_pdf.is_file()
+        ts_ms = int(time.time() * 1000)
+        pdf_url = f"/api/projects/{project.id}/export/pdf?v={ts_ms}" if has_pdf else ""
+
+        return {
+            "ok": True,
+            "section_id": clean_sec_id,
+            "actual_words": actual_words,
+            "target_words": target_words,
+            "verifier_passed": verifier_report.passed,
+            "issues": verifier_report.errors,
+            "checks": [c.model_dump(mode="json") for c in verifier_report.checks],
+            "pdf_url": pdf_url,
+            "rebuilt": rebuilt,
+            "exports": {
+                "pdf": has_pdf,
+                "md": workspace.final_essay_md.is_file(),
+                "docx": workspace.final_essay_docx.is_file(),
+            },
+        }
+
+    @application.post("/api/projects/{project_id}/editor/refine-selection")
+    async def refine_editor_selection(
+        project_id: str,
+        payload: EditorRefineSelectionRequest,
+    ) -> dict[str, Any]:
+        """Refine a highlighted excerpt using `MODEL_PROSE_WRITER` (Hermes via 9Router, Gemini fallback) while preserving all `[@...]` citations."""
+        project, workspace = _require_project(project_id)
+        selected_text = payload.selected_text.strip()
+        instruction = payload.instruction.strip()
+        if not selected_text:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="selected_text cannot be empty.",
+            )
+        if not instruction:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="instruction cannot be empty.",
+            )
+
+        profile = load_or_init_professor_profile(workspace)
+        language_label = "Vietnamese" if project.language == "vi" else "English"
+        humanizer_text = load_humanizer_skill(settings=cfg, strip_frontmatter=True)
+        sm = SkillManager(
+            skills_dir=cfg.resolved_skills_dir,
+            agents_md_path=cfg.agents_md_path,
+        )
+        skill_body = ""
+        try:
+            skill_doc = sm.load_skill("academic-prose-humanizer", include_drafts=False)
+            skill_body = skill_doc.body.strip()
+        except Exception:
+            skill_body = ""
+
+        voice_block = ""
+        if (profile.voice_sample or "").strip():
+            voice_block = (
+                "\n# User Voice Sample (Match Cadence, Rhythm & Academic Register)\n"
+                f"{profile.voice_sample.strip()}\n"
+            )
+
+        humanizer_block = "\n".join(
+            part for part in (skill_body, humanizer_text) if part
+        ).strip()
+        humanizer_section = (
+            f"\n# Anti-AI Humanizer Guidelines\n{humanizer_block[:3000]}\n"
+            if humanizer_block
+            else ""
+        )
+
+        orig_cites = list(dict.fromkeys(_EDITOR_CITE_BRACKET_RE.findall(selected_text)))
+        cite_lock_note = (
+            f"- MANDATORY CITATION LOCK: Keep EVERY ONE of these exact citation tokens verbatim (including page locators): {', '.join(orig_cites)}\n"
+            if orig_cites
+            else "- Preserve any citation syntax `[@...]` verbatim if present.\n"
+        )
+
+        system_instruction = (
+            f"You are an expert {language_label} financial & economic academic copy-editor (anti-ai-humanizer). "
+            "Refine ONLY the provided excerpt according to the user's instruction. "
+            "Eliminate AI writing clichés, enforce natural Sentence Burstiness, forbid em-dashes (`—`) and en-dashes (`–`), "
+            "use Vietnamese Sentence case on any headings preserving proper nouns/acronyms (`Đường Phillips`, `(PPF)`), "
+            "NEVER fabricate numbers, and preserve EVERY citation token `[@...]` verbatim. "
+            "Return ONLY the revised excerpt text with no commentary or outer markdown fences."
+        )
+
+        prompt = (
+            f"# Section ID: {payload.section_id or 'unspecified'}\n"
+            f"# Editing Instruction\n{instruction}\n\n"
+            "# Hard Invariants\n"
+            f"{cite_lock_note}"
+            "- Preserve all verified numbers, percentages, years, formulas (`$...$`), and image links verbatim.\n"
+            "- Zero em-dashes (`—`) or en-dashes (`–`); use commas or ` - `.\n"
+            "- Output ONLY the revised passage.\n"
+            f"{voice_block}"
+            f"{humanizer_section}\n"
+            f"# Original Selected Text\n{selected_text}"
+        )
+
+        try:
+            raw_reply = await call_llm_text(
+                active_orchestrator.llm,
+                prompt,
+                tier="prose_writer",
+                task_role="prose_writer",
+                system_instruction=system_instruction,
+                temperature=0.35,
+            )
+        except Exception as exc:
+            logger.warning(
+                "refine_editor_selection failed for %s/%s: %s",
+                project_id,
+                payload.section_id,
+                exc,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"AI refinement failed: {exc}",
+            ) from exc
+
+        cleaned = strip_think_tags(str(raw_reply or "")).strip()
+        fence_m = re.fullmatch(
+            r"```(?:markdown|md)?\s*\n(.*?)\n```", cleaned, flags=re.DOTALL
+        )
+        if fence_m:
+            cleaned = fence_m.group(1).strip()
+
+        if not cleaned:
+            cleaned = selected_text
+
+        cleaned = sanitize_humanizer_tells(cleaned)
+        revised_text, preserved_cites = _enforce_preserved_citations(
+            selected_text, cleaned
+        )
+
+        return {
+            "ok": True,
+            "section_id": payload.section_id,
+            "original_text": selected_text,
+            "revised_text": revised_text,
+            "preserved_citations": preserved_cites,
+        }
+
+    @application.post("/api/projects/{project_id}/editor/normalize-text")
+    def normalize_editor_text_endpoint(
+        project_id: str,
+        payload: EditorNormalizeTextRequest,
+    ) -> dict[str, Any]:
+        """1-click deterministic typography & prose cleaner (Vietnamese Sentence case headings, semicolon chains, long dashes)."""
+        _require_project(project_id)
+        raw_md = payload.markdown_content or ""
+        normalized = _normalize_editor_markdown(raw_md)
+        return {
+            "ok": True,
+            "markdown_content": normalized,
+            "changed": normalized != raw_md,
+            "actual_words": count_prose_words(normalized),
+        }
+
+    @application.post("/api/projects/{project_id}/editor/upload-figure")
+    async def upload_editor_custom_figure(
+        project_id: str,
+        file: UploadFile = File(...),
+        caption: str = Form(default=""),
+    ) -> dict[str, Any]:
+        """Upload a new custom figure into `assets/custom/` directly from the Split Editor toolbar."""
+        project, workspace = _require_project(project_id)
+        image_bytes = await file.read()
+        try:
+            info = upload_custom_figure(
+                workspace,
+                project_id=project.id,
+                filename=file.filename or "custom_figure.png",
+                image_bytes=image_bytes,
+                caption=caption,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+        return {"ok": True, **info}
 
     @application.delete("/api/projects/{project_id}/files/{filename}")
     def delete_project_file(project_id: str, filename: str) -> dict[str, str]:

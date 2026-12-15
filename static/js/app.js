@@ -37,6 +37,7 @@ const RUNNING_STAGES = new Set([
 ]);
 
 const PANE_STORAGE_KEY = "fineco_agent_pane_widths_v2";
+const SPLIT_EDITOR_STORAGE_KEY = "fineco_split_editor_left_pct_v1";
 const DEFAULT_PANE_WIDTHS = { left: 292, center: 520 };
 const PANE_LIMITS = {
   leftMin: 260,
@@ -210,11 +211,47 @@ function scholarApp() {
       source_type: "book",
     },
 
-    // Manual Figure Replacement & Direct Draft Editing state
+    // Manual Figure Replacement & Fullscreen Split Editor (Phase 18) state
     isReplacingFigure: false,
     editingDraftSectionId: "",
     draftEditBuffer: "",
     isSavingDraft: false,
+    splitEditor: {
+      open: false,
+      loading: false,
+      language: "vi",
+      sections: [],
+      citations: [],
+      figures: [],
+      activeSectionId: "",
+      content: "",
+      buffers: {},
+      savedBuffers: {},
+      isDirty: false,
+      isSaving: false,
+      isNormalizing: false,
+      isRefining: false,
+      isUploadingFigure: false,
+      leftPct: 58,
+      resizing: false,
+      _resizeCleanup: null,
+      pdfUrl: "",
+      hasMd: false,
+      hasDocx: false,
+      showCitationPopover: false,
+      citationQuery: "",
+      citationPage: "",
+      showMediaPopover: false,
+      uploadFigureCaption: "",
+      showSelectionMenu: false,
+      selection: { start: 0, end: 0, text: "", wordCount: 0 },
+      customRefineInstruction: "",
+      refineResult: null,
+      verifierChecked: false,
+      verifierPassed: true,
+      verifierIssues: [],
+      showVerifierIssues: false,
+    },
 
     // API Key Setup & Onboarding Modal state
     showApiKeyModal: false,
@@ -767,6 +804,14 @@ function scholarApp() {
       this.expandedSections = {};
       this.editingDraftSectionId = "";
       this.draftEditBuffer = "";
+      this.splitEditor.open = false;
+      this.splitEditor.activeSectionId = "";
+      this.splitEditor.content = "";
+      this.splitEditor.buffers = {};
+      this.splitEditor.savedBuffers = {};
+      this.splitEditor.isDirty = false;
+      this.splitEditor.refineResult = null;
+      this.splitEditor.showSelectionMenu = false;
       this.showSourceMetaModal = false;
       this.openDropdown = null;
       this.isPromptExpanded = false;
@@ -2291,14 +2336,817 @@ function scholarApp() {
     },
 
     // -----------------------------------------------------------------
-    // Direct Chapter Markdown Editing on Web (0 LLM Calls)
+    // Fullscreen 2-Column Split Editor Controller (Phase 18)
     // -----------------------------------------------------------------
 
+    countEditorProseWords(markdownText) {
+      if (!markdownText || !String(markdownText).trim()) return 0;
+      let body = String(markdownText);
+      body = body.replace(/```[\s\S]*?```/g, " ");
+      body = body.replace(/\$\$[\s\S]*?\$\$/g, " ");
+      body = body.replace(/`[^`\n]+`/g, " ");
+      body = body.replace(/!\[[^\]]*\]\([^)\n]+\)/g, " ");
+      body = body.replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, "$1");
+      body = body.replace(/\{[^{}\n]+\}/g, " ");
+      body = body.replace(/^[ \t]*#{1,6}[ \t]+/gm, "");
+      body = body.replace(/^[ \t]*\|?[-:\s|]+\|?[ \t]*$/gm, " ");
+      const matches = body.match(/[\p{L}\p{N}]+/gu);
+      return matches ? matches.length : 0;
+    },
+
+    get activeSplitEditorSection() {
+      return (
+        (this.splitEditor.sections || []).find(
+          (s) => s.section_id === this.splitEditor.activeSectionId,
+        ) || null
+      );
+    },
+
+    formatSplitSectionOptionTitle(sec, idx = 0) {
+      if (!sec) return "";
+      const rawTitle = String(sec.title || sec.section_id || "").trim();
+      if (/^\d+(?:\.\d+)*\.?\s+/.test(rawTitle)) {
+        return rawTitle;
+      }
+      return `${idx + 1}. ${rawTitle}`;
+    },
+
+    get activeSplitEditorSectionLabel() {
+      const idx = (this.splitEditor.sections || []).findIndex(
+        (s) => s.section_id === this.splitEditor.activeSectionId,
+      );
+      if (idx < 0) return "Chọn chương để biên tập...";
+      return this.formatSplitSectionOptionTitle(
+        this.splitEditor.sections[idx],
+        idx,
+      );
+    },
+
+    isSplitSectionDirty(sectionId) {
+      if (!sectionId) return false;
+      const cur = this.splitEditor.buffers[sectionId];
+      const saved = this.splitEditor.savedBuffers[sectionId];
+      if (cur === undefined || saved === undefined) return false;
+      return cur !== saved;
+    },
+
+    get splitEditorActiveWords() {
+      return this.countEditorProseWords(this.splitEditor.content);
+    },
+
+    get splitEditorWordBudgetState() {
+      const sec = this.activeSplitEditorSection;
+      const target = Number(sec?.target_words || 0);
+      const actual = this.splitEditorActiveWords;
+      if (!target || target <= 0) {
+        return { actual, target: 0, ratio: 0, status: "neutral" };
+      }
+      const ratio = actual / target;
+      if (ratio >= 0.92 && ratio <= 1.12) {
+        return { actual, target, ratio, status: "ok" };
+      }
+      if (ratio >= 0.8 && ratio <= 1.25) {
+        return { actual, target, ratio, status: "warn" };
+      }
+      return { actual, target, ratio, status: "err" };
+    },
+
+    get splitEditorWordCounterText() {
+      const st = this.splitEditorWordBudgetState;
+      const actualStr = st.actual.toLocaleString("vi-VN");
+      if (st.target > 0) {
+        return `${actualStr} / ${st.target.toLocaleString("vi-VN")} từ`;
+      }
+      return `${actualStr} từ`;
+    },
+
+    get splitEditorWordCounterClass() {
+      const st = this.splitEditorWordBudgetState.status;
+      if (st === "ok") return "status-badge-ok";
+      if (st === "warn") return "status-badge-warn";
+      if (st === "err") return "status-badge-err";
+      return "status-badge-neutral";
+    },
+
+    get splitEditorWordCounterTitle() {
+      const st = this.splitEditorWordBudgetState;
+      if (!st.target) return `Số từ thực tế: ${st.actual}`;
+      const pct = Math.round(st.ratio * 100);
+      return `Đạt ${pct}% ngân sách từ (chuẩn 92%–112%: ${Math.floor(st.target * 0.92)}–${Math.floor(st.target * 1.12)} từ)`;
+    },
+
+    get splitEditorPdfSrc() {
+      if (!this.splitEditor.pdfUrl) return "";
+      return this.splitEditor.pdfUrl;
+    },
+
+    get filteredSplitEditorCitations() {
+      const q = String(this.splitEditor.citationQuery || "")
+        .trim()
+        .toLowerCase();
+      const list = this.splitEditor.citations || [];
+      if (!q) return list;
+      return list.filter((c) => {
+        const key = String(c.cite_key || "").toLowerCase();
+        const author = String(c.author || "").toLowerCase();
+        const year = String(c.year || "").toLowerCase();
+        const title = String(c.title || "").toLowerCase();
+        return (
+          key.includes(q) ||
+          author.includes(q) ||
+          year.includes(q) ||
+          title.includes(q)
+        );
+      });
+    },
+
+    clampSplitEditorLeftPct(rawPct) {
+      const root = document.getElementById("split-editor-body");
+      const totalWidth = root?.clientWidth || window.innerWidth || 1440;
+      const minPct = Math.min(68, Math.max(36, (520 / totalWidth) * 100));
+      const maxPct = Math.min(75, ((totalWidth - 320) / totalWidth) * 100);
+      const val = Number(rawPct) || 58;
+      return Math.round(Math.max(minPct, Math.min(maxPct, val)) * 10) / 10;
+    },
+
+    async openSplitEditor(sectionId = null) {
+      if (!this.activeProjectId) {
+        this.showToast("Vui lòng chọn dự án trước khi biên tập.", "warning");
+        return;
+      }
+
+      // Restore persisted split width
+      try {
+        const savedPct = window.localStorage.getItem(SPLIT_EDITOR_STORAGE_KEY);
+        if (savedPct) {
+          this.splitEditor.leftPct = this.clampSplitEditorLeftPct(
+            parseFloat(savedPct),
+          );
+        } else {
+          this.splitEditor.leftPct = 58;
+        }
+      } catch {
+        this.splitEditor.leftPct = 58;
+      }
+
+      this.splitEditor.loading = true;
+      this.splitEditor.showCitationPopover = false;
+      this.splitEditor.showMediaPopover = false;
+      this.splitEditor.showSelectionMenu = false;
+      this.splitEditor.refineResult = null;
+      this.splitEditor.showVerifierIssues = false;
+      this.splitEditor.verifierChecked = false;
+      this.splitEditor.verifierIssues = [];
+      this.closeDropdown();
+
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/editor-state`,
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể tải dữ liệu biên tập.");
+        }
+        const data = await res.json();
+        const sections = Array.isArray(data.sections) ? data.sections : [];
+        if (sections.length === 0) {
+          this.showToast(
+            "Chưa có chương bản thảo nào để biên tập.",
+            "warning",
+          );
+          return;
+        }
+
+        this.splitEditor.language = data.language || "vi";
+        this.splitEditor.sections = sections;
+        this.splitEditor.citations = Array.isArray(data.citations)
+          ? data.citations
+          : [];
+        this.splitEditor.figures = Array.isArray(data.figures)
+          ? data.figures
+          : [];
+        this.splitEditor.pdfUrl = data.pdf_url || "";
+        this.splitEditor.hasMd = Boolean(data.has_md);
+        this.splitEditor.hasDocx = Boolean(data.has_docx);
+
+        const buffers = {};
+        const savedBuffers = {};
+        for (const s of sections) {
+          buffers[s.section_id] = s.markdown_content || "";
+          savedBuffers[s.section_id] = s.markdown_content || "";
+        }
+        this.splitEditor.buffers = buffers;
+        this.splitEditor.savedBuffers = savedBuffers;
+
+        const targetSec =
+          (sectionId &&
+            sections.find((s) => s.section_id === sectionId)?.section_id) ||
+          (this.splitEditor.activeSectionId &&
+            sections.find(
+              (s) => s.section_id === this.splitEditor.activeSectionId,
+            )?.section_id) ||
+          sections[0].section_id;
+
+        this.splitEditor.activeSectionId = targetSec;
+        this.splitEditor.content = buffers[targetSec] || "";
+        this.splitEditor.isDirty = false;
+        this.splitEditor.selection = {
+          start: 0,
+          end: 0,
+          text: "",
+          wordCount: 0,
+        };
+        this.splitEditor.open = true;
+
+        this.$nextTick(() => {
+          const ta = document.getElementById("split-editor-textarea");
+          if (ta) ta.focus();
+        });
+      } catch (err) {
+        console.error(err);
+        this.showToast(
+          err.message || "Không thể mở không gian biên tập.",
+          "error",
+        );
+      } finally {
+        this.splitEditor.loading = false;
+      }
+    },
+
+    async closeSplitEditor() {
+      const anyDirty = (this.splitEditor.sections || []).some((s) =>
+        this.isSplitSectionDirty(s.section_id),
+      );
+      if (anyDirty) {
+        const ok = window.confirm(
+          "Bạn còn nội dung chưa lưu trong trình biên tập. Bạn có chắc muốn thoát?",
+        );
+        if (!ok) return;
+      }
+      this.splitEditor.open = false;
+      this.splitEditor.showCitationPopover = false;
+      this.splitEditor.showMediaPopover = false;
+      this.splitEditor.showSelectionMenu = false;
+      this.splitEditor.refineResult = null;
+      this.splitEditor.showVerifierIssues = false;
+      this.closeDropdown("split_editor_section");
+      if (this.activeProjectId) {
+        await this.hydrateProjectState(this.activeProjectId);
+      }
+    },
+
+    selectSplitEditorSection(sectionId) {
+      if (!sectionId) return;
+      // Persist current section's in-memory buffer before switching
+      if (this.splitEditor.activeSectionId) {
+        this.splitEditor.buffers[this.splitEditor.activeSectionId] =
+          this.splitEditor.content;
+      }
+      this.splitEditor.activeSectionId = sectionId;
+      this.splitEditor.content = this.splitEditor.buffers[sectionId] ?? "";
+      this.splitEditor.isDirty = this.isSplitSectionDirty(sectionId);
+      this.splitEditor.showSelectionMenu = false;
+      this.splitEditor.refineResult = null;
+      this.splitEditor.selection = { start: 0, end: 0, text: "", wordCount: 0 };
+      this.splitEditor.verifierChecked = false;
+      this.splitEditor.verifierIssues = [];
+      this.splitEditor.showVerifierIssues = false;
+      this.closeDropdown("split_editor_section");
+
+      this.$nextTick(() => {
+        const ta = document.getElementById("split-editor-textarea");
+        if (ta) {
+          ta.focus();
+          ta.scrollTop = 0;
+        }
+      });
+    },
+
+    handleSplitEditorInput() {
+      const secId = this.splitEditor.activeSectionId;
+      if (!secId) return;
+      this.splitEditor.buffers[secId] = this.splitEditor.content;
+      this.splitEditor.isDirty = this.isSplitSectionDirty(secId);
+      const sec = this.activeSplitEditorSection;
+      if (sec) {
+        sec.actual_words = this.countEditorProseWords(this.splitEditor.content);
+      }
+    },
+
+    handleSplitEditorKeydown(event) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        this.saveSplitEditorSection();
+        return;
+      }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        const ta = event.target;
+        if (!ta) return;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const val = this.splitEditor.content || "";
+        if (event.shiftKey) {
+          // Outdent leading 2 spaces on selected line(s)
+          const lineStart = val.lastIndexOf("\n", start - 1) + 1;
+          const block = val.slice(lineStart, end);
+          const outdented = block.replace(/^  /gm, "");
+          const diff = block.length - outdented.length;
+          this.splitEditor.content =
+            val.slice(0, lineStart) + outdented + val.slice(end);
+          this.handleSplitEditorInput();
+          this.$nextTick(() => {
+            ta.selectionStart = Math.max(lineStart, start - (val.slice(lineStart, lineStart + 2) === "  " ? 2 : 0));
+            ta.selectionEnd = Math.max(ta.selectionStart, end - diff);
+          });
+        } else {
+          this.splitEditor.content =
+            val.slice(0, start) + "  " + val.slice(end);
+          this.handleSplitEditorInput();
+          this.$nextTick(() => {
+            ta.selectionStart = ta.selectionEnd = start + 2;
+          });
+        }
+      }
+    },
+
+    startSplitEditorResize(event) {
+      if (!this.isDesktop) return;
+      if (this.splitEditor._resizeCleanup) {
+        this.splitEditor._resizeCleanup();
+      }
+      const root = document.getElementById("split-editor-body");
+      const totalWidth = root?.clientWidth || window.innerWidth || 1440;
+      const startX = event.clientX;
+      const startLeftPx = (this.splitEditor.leftPct / 100) * totalWidth;
+
+      this.splitEditor.resizing = true;
+      document.body.classList.add("is-resizing-panes");
+      const iframe = document.getElementById("split-editor-pdf-iframe");
+      if (iframe) {
+        iframe.style.pointerEvents = "none";
+      }
+
+      const onMouseMove = (moveEvt) => {
+        const dx = moveEvt.clientX - startX;
+        const nextPx = startLeftPx + dx;
+        const nextPct = (nextPx / totalWidth) * 100;
+        this.splitEditor.leftPct = this.clampSplitEditorLeftPct(nextPct);
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", cleanup);
+        window.removeEventListener("blur", cleanup);
+        document.body.classList.remove("is-resizing-panes");
+        const pdfEl = document.getElementById("split-editor-pdf-iframe");
+        if (pdfEl) {
+          pdfEl.style.pointerEvents = "";
+        }
+        this.splitEditor.resizing = false;
+        this.splitEditor._resizeCleanup = null;
+        try {
+          window.localStorage.setItem(
+            SPLIT_EDITOR_STORAGE_KEY,
+            String(this.splitEditor.leftPct),
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      };
+
+      this.splitEditor._resizeCleanup = cleanup;
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", cleanup);
+      window.addEventListener("blur", cleanup);
+    },
+
+    resetSplitEditorWidth() {
+      this.splitEditor.leftPct = this.clampSplitEditorLeftPct(58);
+      try {
+        window.localStorage.setItem(
+          SPLIT_EDITOR_STORAGE_KEY,
+          String(this.splitEditor.leftPct),
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    },
+
+    insertTextAtEditorCursor(snippet) {
+      const ta = document.getElementById("split-editor-textarea");
+      const val = this.splitEditor.content || "";
+      if (!ta) {
+        this.splitEditor.content = val + snippet;
+        this.handleSplitEditorInput();
+        return;
+      }
+      const start = ta.selectionStart ?? val.length;
+      const end = ta.selectionEnd ?? val.length;
+      this.splitEditor.content =
+        val.slice(0, start) + snippet + val.slice(end);
+      this.handleSplitEditorInput();
+      this.$nextTick(() => {
+        ta.focus();
+        const cursor = start + snippet.length;
+        ta.selectionStart = cursor;
+        ta.selectionEnd = cursor;
+      });
+    },
+
+    toggleSplitCitationPopover() {
+      this.splitEditor.showMediaPopover = false;
+      this.splitEditor.showCitationPopover =
+        !this.splitEditor.showCitationPopover;
+      if (this.splitEditor.showCitationPopover) {
+        this.$nextTick(() => {
+          const inp = document.getElementById("split-editor-cite-search");
+          if (inp) inp.focus();
+        });
+      }
+    },
+
+    insertCitationAtCursor(citeKey) {
+      if (!citeKey) return;
+      const page = String(this.splitEditor.citationPage || "").trim();
+      const locPrefix = this.splitEditor.language === "en" ? "p." : "tr.";
+      const token = page
+        ? `[@${citeKey}, ${locPrefix} ${page}]`
+        : `[@${citeKey}]`;
+      this.insertTextAtEditorCursor(token);
+      this.splitEditor.showCitationPopover = false;
+      this.splitEditor.citationPage = "";
+    },
+
+    toggleSplitMediaPopover() {
+      this.splitEditor.showCitationPopover = false;
+      this.splitEditor.showMediaPopover = !this.splitEditor.showMediaPopover;
+    },
+
+    insertMarkdownTableAtCursor() {
+      const tableSnippet =
+        "\n\n| Chỉ tiêu | Giai đoạn 1 | Giai đoạn 2 |\n" +
+        "| :--- | ---: | ---: |\n" +
+        "| Chỉ số A | 0,0% | 0,0% |\n" +
+        "| Chỉ số B | 0,0% | 0,0% |\n" +
+        "| Chỉ số C | 0,0% | 0,0% |\n\n";
+      this.insertTextAtEditorCursor(tableSnippet);
+      this.splitEditor.showMediaPopover = false;
+      this.showToast("Đã chèn bảng Markdown mẫu (3×3).", "info", 2200);
+    },
+
+    insertFigureMarkdownAtCursor(relPath, caption = "") {
+      if (!relPath) return;
+      const cleanCap = String(caption || "Biểu đồ minh họa").trim();
+      const snippet = `\n\n![${cleanCap}](${relPath})\n\n`;
+      this.insertTextAtEditorCursor(snippet);
+      this.splitEditor.showMediaPopover = false;
+    },
+
+    async uploadCustomFigureInEditor(event) {
+      const inputEl = event?.target;
+      const file = inputEl?.files?.[0];
+      if (!this.activeProjectId || !file || this.splitEditor.isUploadingFigure) {
+        return;
+      }
+      this.splitEditor.isUploadingFigure = true;
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append(
+          "caption",
+          String(this.splitEditor.uploadFigureCaption || "").trim(),
+        );
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/editor/upload-figure`,
+          {
+            method: "POST",
+            body: formData,
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể tải ảnh lên.");
+        }
+        const data = await res.json();
+        this.assetCacheBust = Date.now();
+        this.splitEditor.figures.unshift({
+          filename: data.filename,
+          relative_path: data.relative_path,
+          category: "custom",
+          description: data.asset?.description || data.filename,
+          url: data.url,
+        });
+        this.insertTextAtEditorCursor(`\n\n${data.markdown}\n\n`);
+        this.splitEditor.uploadFigureCaption = "";
+        this.splitEditor.showMediaPopover = false;
+        this.showToast(
+          `Đã lưu ảnh vào ${data.relative_path} và chèn vào vị trí con trỏ.`,
+          "success",
+          3400,
+        );
+      } catch (err) {
+        this.showToast(err.message || "Lỗi khi tải ảnh lên.", "error");
+      } finally {
+        this.splitEditor.isUploadingFigure = false;
+        if (inputEl) inputEl.value = "";
+      }
+    },
+
+    async replaceFigureInEditor(oldFigurePath, event) {
+      await this.replaceProjectFigure(oldFigurePath, event);
+      // Reload editor-state figures & PDF preview cleanly while preserving unsaved text buffer
+      if (!this.activeProjectId) return;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/editor-state`,
+        );
+        if (res.ok) {
+          const data = await res.json();
+          this.splitEditor.figures = Array.isArray(data.figures)
+            ? data.figures
+            : this.splitEditor.figures;
+          if (data.pdf_url) {
+            this.reloadSplitEditorPdfPreservingHash(data.pdf_url);
+          }
+          // Sync updated image path in current section if not dirty
+          const updatedSec = (data.sections || []).find(
+            (s) => s.section_id === this.splitEditor.activeSectionId,
+          );
+          if (updatedSec && !this.splitEditor.isDirty) {
+            this.splitEditor.content = updatedSec.markdown_content || "";
+            this.splitEditor.buffers[updatedSec.section_id] =
+              this.splitEditor.content;
+            this.splitEditor.savedBuffers[updatedSec.section_id] =
+              this.splitEditor.content;
+          }
+        }
+      } catch (err) {
+        console.warn("Unable to refresh editor state after figure replace:", err);
+      }
+    },
+
+    async normalizeSplitEditorText() {
+      if (
+        !this.activeProjectId ||
+        this.splitEditor.isNormalizing ||
+        !this.splitEditor.content.trim()
+      ) {
+        return;
+      }
+      this.splitEditor.isNormalizing = true;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/editor/normalize-text`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              markdown_content: this.splitEditor.content,
+            }),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể chuẩn hóa văn bản.");
+        }
+        const data = await res.json();
+        if (data.changed) {
+          this.splitEditor.content = data.markdown_content;
+          this.handleSplitEditorInput();
+          this.showToast(
+            "Đã chuẩn hóa tiêu đề Sentence case, tách chuỗi dấu ';' và làm sạch gạch ngang dài.",
+            "success",
+            3600,
+          );
+        } else {
+          this.showToast(
+            "Văn bản đã sạch định dạng, không cần thay đổi thêm.",
+            "info",
+            2600,
+          );
+        }
+      } catch (err) {
+        this.showToast(err.message || "Lỗi khi chuẩn hóa câu chữ.", "error");
+      } finally {
+        this.splitEditor.isNormalizing = false;
+      }
+    },
+
+    handleEditorSelectionChange() {
+      const ta = document.getElementById("split-editor-textarea");
+      if (!ta) return;
+      const start = ta.selectionStart ?? 0;
+      const end = ta.selectionEnd ?? 0;
+      const rawSelected =
+        end > start ? (this.splitEditor.content || "").slice(start, end) : "";
+      const trimmed = rawSelected.trim();
+      if (trimmed.length >= 6) {
+        const words = trimmed.split(/\s+/).filter(Boolean).length;
+        this.splitEditor.selection = {
+          start,
+          end,
+          text: rawSelected,
+          wordCount: words,
+        };
+        this.splitEditor.showSelectionMenu = true;
+      } else {
+        this.splitEditor.selection = { start, end, text: "", wordCount: 0 };
+        if (!this.splitEditor.isRefining) {
+          this.splitEditor.showSelectionMenu = false;
+        }
+      }
+    },
+
+    openRefineMenuFromToolbar() {
+      this.handleEditorSelectionChange();
+      if (!this.splitEditor.selection.text) {
+        this.showToast(
+          "Hãy bôi đen một đoạn văn bản trong khung Edit trước khi gọi AI Sửa đoạn chọn.",
+          "warning",
+          3400,
+        );
+        return;
+      }
+      this.splitEditor.showSelectionMenu = true;
+    },
+
+    async runRefineSelection(instruction) {
+      const cleanInstr = String(instruction || "").trim();
+      const sel = this.splitEditor.selection;
+      if (!this.activeProjectId || !sel.text || !cleanInstr || this.splitEditor.isRefining) {
+        return;
+      }
+      this.splitEditor.isRefining = true;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/editor/refine-selection`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              section_id: this.splitEditor.activeSectionId,
+              selected_text: sel.text,
+              instruction: cleanInstr,
+            }),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể tinh chỉnh đoạn văn chọn.");
+        }
+        const data = await res.json();
+        this.splitEditor.refineResult = {
+          original_text: sel.text,
+          revised_text: data.revised_text || sel.text,
+          preserved_citations: Array.isArray(data.preserved_citations)
+            ? data.preserved_citations
+            : [],
+          start: sel.start,
+          end: sel.end,
+        };
+        this.splitEditor.showSelectionMenu = false;
+        this.splitEditor.customRefineInstruction = "";
+      } catch (err) {
+        this.showToast(
+          err.message || "Lỗi khi gọi AI tinh chỉnh đoạn chọn.",
+          "error",
+          4500,
+        );
+      } finally {
+        this.splitEditor.isRefining = false;
+      }
+    },
+
+    applyRefinedSelection() {
+      const rr = this.splitEditor.refineResult;
+      if (!rr) return;
+      const val = this.splitEditor.content || "";
+      let nextContent = val;
+      if (val.slice(rr.start, rr.end) === rr.original_text) {
+        nextContent =
+          val.slice(0, rr.start) + rr.revised_text + val.slice(rr.end);
+      } else {
+        const idx = val.indexOf(rr.original_text);
+        if (idx >= 0) {
+          nextContent =
+            val.slice(0, idx) +
+            rr.revised_text +
+            val.slice(idx + rr.original_text.length);
+        }
+      }
+      this.splitEditor.content = nextContent;
+      this.handleSplitEditorInput();
+      this.splitEditor.refineResult = null;
+      this.splitEditor.selection = { start: 0, end: 0, text: "", wordCount: 0 };
+      this.showToast("Đã áp dụng bản tinh chỉnh vào chương.", "success", 2800);
+    },
+
+    cancelRefinedSelection() {
+      this.splitEditor.refineResult = null;
+    },
+
+    reloadSplitEditorPdfPreservingHash(newPdfUrl) {
+      if (!newPdfUrl) return;
+      let existingHash = "";
+      try {
+        const iframe = document.getElementById("split-editor-pdf-iframe");
+        if (iframe && iframe.contentWindow && iframe.contentWindow.location) {
+          existingHash = iframe.contentWindow.location.hash || "";
+        }
+      } catch {
+        // Cross-origin or PDF viewer frame restriction — fallback to current url hash
+      }
+      if (!existingHash && this.splitEditor.pdfUrl.includes("#")) {
+        existingHash = "#" + this.splitEditor.pdfUrl.split("#").slice(1).join("#");
+      }
+      const baseNew = newPdfUrl.split("#")[0];
+      this.splitEditor.pdfUrl = existingHash ? `${baseNew}${existingHash}` : baseNew;
+    },
+
+    async saveSplitEditorSection() {
+      const secId = this.splitEditor.activeSectionId;
+      if (!this.activeProjectId || !secId || this.splitEditor.isSaving) return;
+      const content = String(this.splitEditor.content || "").trim();
+      if (!content) {
+        this.showToast("Nội dung chương không được để trống.", "warning");
+        return;
+      }
+
+      this.splitEditor.isSaving = true;
+      try {
+        const res = await fetch(
+          `/api/projects/${this.activeProjectId}/editor/save-section`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              section_id: secId,
+              markdown_content: content,
+            }),
+          },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể lưu & biên dịch PDF.");
+        }
+        const data = await res.json();
+
+        this.splitEditor.buffers[secId] = this.splitEditor.content;
+        this.splitEditor.savedBuffers[secId] = this.splitEditor.content;
+        this.splitEditor.isDirty = false;
+        this.splitEditor.verifierChecked = true;
+        this.splitEditor.verifierPassed = Boolean(data.verifier_passed);
+        this.splitEditor.verifierIssues = Array.isArray(data.issues)
+          ? data.issues
+          : [];
+
+        const secObj = this.activeSplitEditorSection;
+        if (secObj) {
+          secObj.markdown_content = this.splitEditor.content;
+          secObj.actual_words = Number(data.actual_words || 0);
+        }
+        const mainDraft = (this.drafts || []).find((d) => d.section_id === secId);
+        if (mainDraft) {
+          mainDraft.content_md = this.splitEditor.content;
+          mainDraft.word_count = Number(data.actual_words || 0);
+        }
+
+        if (data.exports) {
+          this.exports.pdf = Boolean(data.exports.pdf);
+          this.exports.md = Boolean(data.exports.md);
+          this.exports.docx = Boolean(data.exports.docx);
+          this.splitEditor.hasMd = Boolean(data.exports.md);
+          this.splitEditor.hasDocx = Boolean(data.exports.docx);
+        }
+        this.pdfCacheBust = Date.now();
+        if (data.pdf_url) {
+          this.reloadSplitEditorPdfPreservingHash(data.pdf_url);
+        }
+
+        this.showToast(
+          data.pdf_url
+            ? `Đã lưu ${secId} (${data.actual_words} từ) & biên dịch lại PDF / Word.`
+            : `Đã lưu ${secId} (${data.actual_words} từ) & cập nhật Markdown / Word.`,
+          data.verifier_passed ? "success" : "warning",
+          3600,
+        );
+      } catch (err) {
+        console.error(err);
+        this.showToast(
+          err.message || "Lỗi khi lưu & biên dịch chương.",
+          "error",
+          4800,
+        );
+      } finally {
+        this.splitEditor.isSaving = false;
+      }
+    },
+
+    // Legacy direct draft helpers retained for backward compatibility
     startEditingDraft(sec) {
       if (!sec || !sec.section_id) return;
-      this.expandedSections[sec.section_id] = true;
-      this.editingDraftSectionId = sec.section_id;
-      this.draftEditBuffer = sec.content_md || "";
+      this.openSplitEditor(sec.section_id);
     },
 
     cancelEditingDraft() {
@@ -3252,7 +4100,46 @@ function scholarApp() {
       return this.openDropdown === name;
     },
 
+    handleGlobalKeydown(event) {
+      if (
+        this.splitEditor.open &&
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "s"
+      ) {
+        event.preventDefault();
+        this.saveSplitEditorSection();
+      }
+    },
+
     handleGlobalEscape() {
+      if (this.splitEditor.open) {
+        if (this.splitEditor.refineResult) {
+          this.cancelRefinedSelection();
+          return;
+        }
+        if (this.splitEditor.showCitationPopover) {
+          this.splitEditor.showCitationPopover = false;
+          return;
+        }
+        if (this.splitEditor.showMediaPopover) {
+          this.splitEditor.showMediaPopover = false;
+          return;
+        }
+        if (this.splitEditor.showSelectionMenu) {
+          this.splitEditor.showSelectionMenu = false;
+          return;
+        }
+        if (this.splitEditor.showVerifierIssues) {
+          this.splitEditor.showVerifierIssues = false;
+          return;
+        }
+        if (this.openDropdown) {
+          this.openDropdown = null;
+          return;
+        }
+        this.closeSplitEditor();
+        return;
+      }
       if (this.openDropdown) {
         this.openDropdown = null;
         return;

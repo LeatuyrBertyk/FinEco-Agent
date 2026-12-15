@@ -280,3 +280,27 @@ class AutoSkillExtractor:
         )
         skill_md.write_text(content, encoding="utf-8")
         return _parse_skill_file(skill_md, is_learned=True)
+
+
+def extract_skill_from_edit(
+    before_text: str,
+    after_text: str,
+    context: dict[str, Any] | None = None,
+) -> SkillDocument | None:
+    """Extract a reusable learned style skill (`status: draft`) from a manual editor diff.
+
+    Intended for background execution after `POST /api/projects/{id}/editor/save-section`.
+    """
+    ctx = context or {}
+    skills_dir_raw = ctx.get("skills_dir")
+    skills_dir = Path(skills_dir_raw) if skills_dir_raw is not None else None
+    section_id = str(ctx.get("section_id") or "section").strip() or "section"
+    project_title = str(ctx.get("project_title") or "").strip()
+
+    extractor = AutoSkillExtractor(skills_dir=skills_dir)
+    return extractor.extract_from_edit(
+        section_id=section_id,
+        original_md=before_text,
+        edited_md=after_text,
+        project_title=project_title,
+    )

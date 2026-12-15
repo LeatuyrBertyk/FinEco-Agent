@@ -1158,23 +1158,11 @@ def render_typst_document(
 
     is_vi = project.language == "vi"
     title_text = normalize_vietnamese_heading_case((outline.title or project.title).strip())
-    subtitle_text = project.topic.strip()
-    if subtitle_text.lower() == title_text.lower():
-        subtitle_block = ""
-    else:
-        subtitle_block = (
-            "  #block(below: 0.45em)[\n"
-            '    #text(size: 10.5pt, style: "italic", fill: luma(80))['
-            f"{escape_typst_text(subtitle_text)}]\n"
-            "  ]"
-        )
 
     bib_style = CITATION_STYLE_MAP.get(profile.citation_style, "apa")
     bib_title = "Tài liệu tham khảo" if is_vi else "References"
     figure_supplement = "Hình" if is_vi else "Figure"
     author_name = APP_NAME
-    date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    meta_line = f"{profile.profile_name} · {profile.citation_style} · {date_str}"
 
     template_text = tpl_path.read_text(encoding="utf-8")
     replacements = {
@@ -1182,8 +1170,8 @@ def render_typst_document(
         "{{AUTHOR}}": escape_typst_string(author_name),
         "{{HEADER_TITLE}}": escape_typst_text(title_text),
         "{{DISPLAY_TITLE}}": escape_typst_text(title_text),
-        "{{SUBTITLE_BLOCK}}": subtitle_block,
-        "{{META_LINE}}": escape_typst_text(meta_line),
+        "{{SUBTITLE_BLOCK}}": "",
+        "{{META_LINE}}": "",
         "{{LANG}}": "vi" if is_vi else "en",
         "{{FIGURE_SUPPLEMENT}}": escape_typst_text(figure_supplement),
         "{{BODY}}": body_typst.rstrip(),

@@ -53,6 +53,8 @@ OUTLINER_SYSTEM_INSTRUCTION = (
     "summing to `section.target_words`) and populate `rubric_criteria` (and `rubric_mapping`) with exact "
     "criterion names from the Professor Profile rubric. "
     "NEVER invent or hallucinate citation keys or image filenames. "
+    "Treat the user's initial prompt (`topic`/`initial_prompt`) strictly as research scope and assignment instructions; "
+    "craft a clean, standalone academic essay `title` and NEVER turn the raw prompt into a document subtitle. "
     "Return strictly valid JSON matching the Outline schema."
 )
 
@@ -638,10 +640,11 @@ class OutlinerAgent:
         )
         plan_json = execution_plan.model_dump_json(indent=2)
 
+        initial_prompt = (project.initial_prompt or project.topic).strip()
         parts: list[str] = [
             "# Essay Assignment",
-            f"- Title: {project.title}",
-            f"- Topic: {project.topic}",
+            f"- Project Title: {project.title}",
+            f"- Initial Prompt / Research Requirements (do NOT reuse verbatim as a subtitle): {initial_prompt}",
             f"- Language: {language_label}",
             f"- Requested Total Target Word Count: {project.target_word_count}",
             f"- MANDATORY Allocated Outline Word Budget (105% buffer for humanization): {buffered_word_budget} words",

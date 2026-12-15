@@ -105,6 +105,44 @@ function scholarApp() {
     // Global metadata & navigation
     steps: PIPELINE_STEPS,
     citationStyles: ["APA 7th", "IEEE", "Chicago", "Harvard"],
+    citationStyleOptions: [
+      {
+        value: "APA 7th",
+        label: "APA 7th",
+        meta: "Author–Date · Tài chính, Kinh tế & Quản trị",
+      },
+      {
+        value: "IEEE",
+        label: "IEEE",
+        meta: "Numeric [1] · Kỹ thuật & Định lượng",
+      },
+      {
+        value: "Chicago",
+        label: "Chicago",
+        meta: "Author–Date · Nghiên cứu học thuật",
+      },
+      {
+        value: "Harvard",
+        label: "Harvard",
+        meta: "Author–Date · Kinh doanh & Chính sách",
+      },
+    ],
+    languageOptions: [
+      { value: "vi", label: "Tiếng Việt (vi)", badge: "VI" },
+      { value: "en", label: "English (en)", badge: "EN" },
+    ],
+    sourceTypeOptions: [
+      { value: "book", label: "Sách / Giáo trình", badge: "@book" },
+      { value: "article", label: "Bài báo khoa học", badge: "@article" },
+      {
+        value: "report",
+        label: "Báo cáo tài chính / Báo cáo vĩ mô",
+        badge: "@techreport",
+      },
+      { value: "slides", label: "Slide bài giảng", badge: "@misc" },
+      { value: "dataset", label: "Bộ dữ liệu / Bảng tính", badge: "@misc" },
+      { value: "misc", label: "Khác", badge: "@misc" },
+    ],
     toneOptions: [
       { value: "formal_academic", label: "Formal Academic" },
       { value: "analytical_critical", label: "Analytical Critical" },
@@ -347,8 +385,15 @@ function scholarApp() {
 
     // UI state
     activeTab: "pipeline",
+    openDropdown: null,
     showStagePopover: false,
     pdfCacheBust: Date.now(),
+
+    // Left Sidebar Initial Prompt (`YÊU CẦU ĐỀ BÀI`) card state
+    isPromptExpanded: false,
+    isEditingPrompt: false,
+    promptEditBuffer: "",
+    isSavingPrompt: false,
 
     // Resizable 3-column split-pane state
     isDesktop: typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
@@ -723,6 +768,10 @@ function scholarApp() {
       this.editingDraftSectionId = "";
       this.draftEditBuffer = "";
       this.showSourceMetaModal = false;
+      this.openDropdown = null;
+      this.isPromptExpanded = false;
+      this.isEditingPrompt = false;
+      this.promptEditBuffer = "";
       window.localStorage.setItem("scholaragent_active_project", projectId);
 
       await this.hydrateProjectState(projectId);
@@ -1407,6 +1456,7 @@ function scholarApp() {
           body: JSON.stringify({
             title,
             topic,
+            initial_prompt: topic,
             target_word_count:
               Number(this.newProjectForm.target_word_count) || 2500,
             language: this.newProjectForm.language || "vi",
@@ -3182,6 +3232,196 @@ function scholarApp() {
       if (stage === "EXPORTED") return "status-badge-ok";
       if (stage === "AWAITING_OUTLINE_APPROVAL") return "status-badge-warn";
       return "status-badge-neutral";
+    },
+
+    // -----------------------------------------------------------------
+    // Unified Custom Dropdown & Initial Prompt Card Helpers
+    // -----------------------------------------------------------------
+
+    toggleDropdown(name) {
+      this.openDropdown = this.openDropdown === name ? null : name;
+    },
+
+    closeDropdown(name = null) {
+      if (!name || this.openDropdown === name) {
+        this.openDropdown = null;
+      }
+    },
+
+    isDropdownOpen(name) {
+      return this.openDropdown === name;
+    },
+
+    handleGlobalEscape() {
+      if (this.openDropdown) {
+        this.openDropdown = null;
+        return;
+      }
+      if (this.showStagePopover) {
+        this.showStagePopover = false;
+        return;
+      }
+      if (this.showExportMenu) {
+        this.showExportMenu = false;
+        return;
+      }
+      if (this.showModelPopover) {
+        this.showModelPopover = false;
+        return;
+      }
+      if (this.lightboxAsset) {
+        this.lightboxAsset = null;
+        return;
+      }
+      if (this.showSourceMetaModal) {
+        this.showSourceMetaModal = false;
+        return;
+      }
+      if (this.showNewProjectModal) {
+        this.showNewProjectModal = false;
+        return;
+      }
+      if (this.showGoogleSetupModal) {
+        this.showGoogleSetupModal = false;
+        return;
+      }
+      if (this.showApiKeyModal && this.apiKeyStatus.configured) {
+        this.showApiKeyModal = false;
+        return;
+      }
+      if (this.showProfileDrawer) {
+        this.showProfileDrawer = false;
+        return;
+      }
+      if (this.isEditingPrompt) {
+        this.cancelEditingPrompt();
+      }
+    },
+
+    projectShortTopic(proj) {
+      if (!proj) return "";
+      return String(proj.initial_prompt || proj.topic || "")
+        .replace(/\s+/g, " ")
+        .trim();
+    },
+
+    projectSecondaryMeta(proj) {
+      if (!proj) return "";
+      const shortPrompt = this.projectShortTopic(proj);
+      const lang = String(proj.language || "vi").toUpperCase();
+      const words = proj.target_word_count ?? "";
+      return [shortPrompt, lang, words].filter(Boolean).join(" · ");
+    },
+
+    get activeProjectPrompt() {
+      return String(
+        this.activeProject?.initial_prompt || this.activeProject?.topic || "",
+      ).trim();
+    },
+
+    get isPromptLong() {
+      const txt = this.activeProjectPrompt;
+      if (!txt) return false;
+      const newlineCount = (txt.match(/\n/g) || []).length;
+      return txt.length > 165 || newlineCount >= 4;
+    },
+
+    startEditingPrompt() {
+      if (!this.activeProject) return;
+      this.promptEditBuffer = this.activeProjectPrompt;
+      this.isEditingPrompt = true;
+      this.isPromptExpanded = true;
+    },
+
+    cancelEditingPrompt() {
+      this.isEditingPrompt = false;
+      this.promptEditBuffer = "";
+    },
+
+    async saveEditedPrompt() {
+      if (!this.activeProjectId || this.isSavingPrompt) return;
+      const trimmed = String(this.promptEditBuffer || "").trim();
+      if (!trimmed) {
+        this.showToast("Yêu cầu đề bài không được để trống.", "warning");
+        return;
+      }
+      this.isSavingPrompt = true;
+      try {
+        const res = await fetch(`/api/projects/${this.activeProjectId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            topic: trimmed,
+            initial_prompt: trimmed,
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Không thể cập nhật yêu cầu đề bài.");
+        }
+        const updated = await res.json();
+        this.activeProject = updated;
+        const idx = this.projects.findIndex((p) => p.id === updated.id);
+        if (idx >= 0) {
+          this.projects[idx] = updated;
+        }
+        this.isEditingPrompt = false;
+        this.promptEditBuffer = "";
+        this.showToast("Đã cập nhật yêu cầu đề bài.", "success", 3000);
+      } catch (err) {
+        this.showToast(
+          err.message || "Lỗi khi cập nhật yêu cầu đề bài.",
+          "error",
+        );
+      } finally {
+        this.isSavingPrompt = false;
+      }
+    },
+
+    get selectedPresetLabel() {
+      if (!this.selectedPresetId) {
+        return "Chọn preset mẫu hoặc preset đã lưu...";
+      }
+      const match =
+        this.builtinPresets.find((p) => p.id === this.selectedPresetId) ||
+        this.presets.find((p) => p.id === this.selectedPresetId);
+      return match?.profile_name || "Chọn preset mẫu hoặc preset đã lưu...";
+    },
+
+    async selectPresetById(presetId) {
+      this.selectedPresetId = presetId || "";
+      this.closeDropdown("profile_preset");
+      if (this.selectedPresetId) {
+        await this.applySelectedPreset();
+      }
+    },
+
+    selectCitationStyle(style) {
+      if (!style) return;
+      this.profile.citation_style = style;
+      this.closeDropdown("citation_style");
+    },
+
+    get selectedCitationStyleOption() {
+      return (
+        this.citationStyleOptions.find(
+          (o) => o.value === this.profile.citation_style,
+        ) || this.citationStyleOptions[0]
+      );
+    },
+
+    get selectedLanguageLabel() {
+      const opt = this.languageOptions.find(
+        (o) => o.value === this.newProjectForm.language,
+      );
+      return opt ? opt.label : "Tiếng Việt (vi)";
+    },
+
+    get selectedSourceTypeLabel() {
+      const opt = this.sourceTypeOptions.find(
+        (o) => o.value === this.sourceMetaForm.source_type,
+      );
+      return opt ? `${opt.label} (${opt.badge})` : "Sách / Giáo trình (@book)";
     },
   };
 }

@@ -968,12 +968,6 @@ def export_latex(
     is_vi = project.language == "vi"
     bib_style = BIBLATEX_STYLE_MAP.get(active_profile.citation_style, "authoryear")
     bib_title = "Tài liệu tham khảo" if is_vi else "References"
-    subtitle_text = (
-        ""
-        if project.topic.strip().lower() == title_text.strip().lower()
-        else project.topic.strip()
-    )
-    date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     warnings: list[str] = []
     pandoc_bin = None if force_fallback else shutil.which("pandoc")
@@ -1003,8 +997,6 @@ def export_latex(
                 "-M",
                 f"author={APP_NAME}",
                 "-M",
-                f"date={date_str}",
-                "-M",
                 f"lang={'vi' if is_vi else 'en'}",
                 "-M",
                 f"bibtitle={bib_title}",
@@ -1017,8 +1009,6 @@ def export_latex(
             ]
             if lua_filter.is_file():
                 cmd.append(f"--lua-filter={lua_filter}")
-            if subtitle_text:
-                cmd.extend(["-M", f"subtitle={subtitle_text}"])
             if is_vi:
                 cmd.extend(["-V", "is_vi=true"])
             if has_bib:
@@ -1062,9 +1052,9 @@ def export_latex(
                 "bibfile": "references.bib",
                 "header_title": escape_latex_text(title_text),
                 "title": escape_latex_text(title_text),
-                "subtitle": escape_latex_text(subtitle_text),
+                "subtitle": "",
                 "author": APP_NAME,
-                "date": date_str,
+                "date": "",
                 "body": body_tex.rstrip(),
                 "has_bibliography": has_bib,
                 "bibtitle": escape_latex_text(bib_title),
@@ -1811,7 +1801,7 @@ def export_docx(
         title_text, body_md = _extract_title_and_preprocess_markdown(
             raw_md,
             fallback_title=project.title,
-            strip_top_h1=False,
+            strip_top_h1=True,
             strip_references_section=use_pandoc_citeproc,
         )
         body_md = normalize_markdown_asset_paths_to_root(body_md)
@@ -1901,10 +1891,11 @@ def export_docx(
                 pandoc_bin,
                 str(src_md_path),
                 f"--from={PANDOC_MARKDOWN_FROM_FORMAT}",
+                "--shift-heading-level-by=-1",
                 f"--reference-doc={ref_doc}",
                 f"--resource-path={resource_path}",
                 "-M",
-                f"author={APP_NAME}",
+                f"title={title_text}",
                 "-M",
                 f"lang={project.language}",
                 "-M",

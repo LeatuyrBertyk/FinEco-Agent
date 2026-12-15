@@ -84,6 +84,7 @@ from app.schemas.project import (
     IngestionResult,
     Project,
     ProjectCreate,
+    ProjectUpdate,
     SourceMetadata,
     StageStatus,
 )
@@ -1746,6 +1747,26 @@ def create_app(
     def get_project(project_id: str) -> Project:
         project, _ = _require_project(project_id)
         return project
+
+    @application.patch("/api/projects/{project_id}", response_model=Project)
+    @application.put("/api/projects/{project_id}", response_model=Project)
+    def update_project(project_id: str, payload: ProjectUpdate) -> Project:
+        _require_project(project_id)
+        updated = database.update_project(
+            project_id,
+            title=payload.title,
+            topic=payload.topic,
+            initial_prompt=payload.initial_prompt,
+            target_word_count=payload.target_word_count,
+            language=payload.language,
+            custom_instructions=payload.custom_instructions,
+        )
+        if updated is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Project not found.",
+            )
+        return updated
 
     @application.delete("/api/projects/{project_id}")
     def delete_project(project_id: str) -> dict[str, str]:

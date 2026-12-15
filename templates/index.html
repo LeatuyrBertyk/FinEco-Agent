@@ -43,7 +43,7 @@
     </script>
 
     <!-- Editorial Minimalist Workstation Styles -->
-    <link rel="stylesheet" href="/static/css/custom.css?v=slate3" />
+    <link rel="stylesheet" href="/static/css/custom.css?v=slate4" />
 
     <!-- Initial Runtime Model Config (hydrated from SQLite app_settings / .env) -->
     <script>
@@ -65,7 +65,7 @@
 
     <!-- HTMX & Alpine.js (CDN, Zero Build Step) -->
     <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
-    <script src="/static/js/app.js?v=slate3" defer></script>
+    <script src="/static/js/app.js?v=slate4" defer></script>
     <script
       src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"
       defer
@@ -76,6 +76,7 @@
     class="bg-[#141518] text-[#eceef2] h-screen overflow-hidden flex flex-col selection:bg-[#3c4250] selection:text-[#eceef2]"
     x-data="scholarApp()"
     x-init="init()"
+    @keydown.escape.window="handleGlobalEscape()"
   >
     <!-- =================================================================== -->
     <!-- TOP BAR: 52px Flat Slate Editorial Header                           -->
@@ -149,8 +150,7 @@
         <!-- 1. Model Selector Popover (Left, next to Brand Name) -->
         <div
           class="relative flex items-center"
-          @click.outside="showModelPopover = false"
-          @keydown.escape.window="showModelPopover = false"
+          @click.outside="if (showModelPopover) { showModelPopover = false; closeDropdown(); }"
         >
           <button
             id="header-model-selector-btn"
@@ -201,7 +201,7 @@
             x-show="showModelPopover"
             x-cloak
             x-transition.opacity.duration.100ms
-            class="absolute left-0 top-full mt-1.5 w-[440px] max-w-[94vw] max-h-[82vh] overflow-y-auto rounded-md bg-[#191b20] border border-[#2b2f38] shadow-xl p-4 z-40 space-y-3.5"
+            class="ed-popover-panel absolute left-0 top-full mt-1.5 w-[440px] max-w-[94vw] max-h-[82vh] overflow-y-auto p-4 z-40 space-y-3.5"
           >
             <!-- Popover Header + Refresh Button -->
             <div
@@ -272,18 +272,76 @@
                   >PDF Tables · Plan JSON · Quant</span
                 >
               </div>
-              <select
-                id="model-data-code-select"
-                x-model="modelDraft.model_data_code"
-                class="ed-input w-full rounded text-[13.5px] font-mono px-2.5 py-1.5"
+              <div
+                class="relative"
+                @click.outside="closeDropdown('model_data_code')"
               >
-                <template
-                  x-for="m in modelSelectOptions"
-                  :key="`datacode-${m}`"
+                <select
+                  id="model-data-code-select"
+                  x-model="modelDraft.model_data_code"
+                  class="hidden"
+                  tabindex="-1"
+                  aria-hidden="true"
                 >
-                  <option :value="m" x-text="m"></option>
-                </template>
-              </select>
+                  <template
+                    x-for="m in modelSelectOptions"
+                    :key="`datacode-${m}`"
+                  >
+                    <option :value="m" x-text="m"></option>
+                  </template>
+                </select>
+                <button
+                  type="button"
+                  @click="toggleDropdown('model_data_code')"
+                  :aria-expanded="isDropdownOpen('model_data_code')"
+                  class="ed-dropdown-trigger px-2.5 py-2 text-[13.5px] font-mono"
+                  :class="isDropdownOpen('model_data_code') ? 'is-open' : ''"
+                >
+                  <span
+                    class="truncate"
+                    x-text="modelDraft.model_data_code || 'Chọn model Gemini...'"
+                  ></span>
+                  <svg
+                    class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                    :class="isDropdownOpen('model_data_code') ? 'rotate-180 text-[#eceef2]' : ''"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 9l-7 7-7-7"
+                    />
+                  </svg>
+                </button>
+                <div
+                  x-show="isDropdownOpen('model_data_code')"
+                  x-cloak
+                  x-transition.opacity.duration.100ms
+                  class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-56 overflow-y-auto z-50"
+                >
+                  <template
+                    x-for="m in modelSelectOptions"
+                    :key="`dd-datacode-${m}`"
+                  >
+                    <button
+                      type="button"
+                      @click="modelDraft.model_data_code = m; closeDropdown('model_data_code')"
+                      class="ed-dropdown-item font-mono text-[13px]"
+                      :class="modelDraft.model_data_code === m ? 'is-selected' : ''"
+                    >
+                      <span class="truncate" x-text="m"></span>
+                      <span
+                        x-show="modelDraft.model_data_code === m"
+                        class="ed-dropdown-check"
+                        >✓</span
+                      >
+                    </button>
+                  </template>
+                </div>
+              </div>
               <div class="grid grid-cols-2 gap-2 pt-0.5">
                 <div>
                   <label
@@ -291,18 +349,76 @@
                     class="text-[12.5px] text-[#9ca3af] block mb-1"
                     >Gemini Smart (Fallback)</label
                   >
-                  <select
-                    id="model-smart-select"
-                    x-model="modelDraft.model_smart"
-                    class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
+                  <div
+                    class="relative"
+                    @click.outside="closeDropdown('model_smart')"
                   >
-                    <template
-                      x-for="m in modelSelectOptions"
-                      :key="`smart-${m}`"
+                    <select
+                      id="model-smart-select"
+                      x-model="modelDraft.model_smart"
+                      class="hidden"
+                      tabindex="-1"
+                      aria-hidden="true"
                     >
-                      <option :value="m" x-text="m"></option>
-                    </template>
-                  </select>
+                      <template
+                        x-for="m in modelSelectOptions"
+                        :key="`smart-${m}`"
+                      >
+                        <option :value="m" x-text="m"></option>
+                      </template>
+                    </select>
+                    <button
+                      type="button"
+                      @click="toggleDropdown('model_smart')"
+                      :aria-expanded="isDropdownOpen('model_smart')"
+                      class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                      :class="isDropdownOpen('model_smart') ? 'is-open' : ''"
+                    >
+                      <span
+                        class="truncate"
+                        x-text="modelDraft.model_smart || 'Chọn...'"
+                      ></span>
+                      <svg
+                        class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                        :class="isDropdownOpen('model_smart') ? 'rotate-180 text-[#eceef2]' : ''"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </button>
+                    <div
+                      x-show="isDropdownOpen('model_smart')"
+                      x-cloak
+                      x-transition.opacity.duration.100ms
+                      class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                    >
+                      <template
+                        x-for="m in modelSelectOptions"
+                        :key="`dd-smart-${m}`"
+                      >
+                        <button
+                          type="button"
+                          @click="modelDraft.model_smart = m; closeDropdown('model_smart')"
+                          class="ed-dropdown-item font-mono text-[12.5px]"
+                          :class="modelDraft.model_smart === m ? 'is-selected' : ''"
+                        >
+                          <span class="truncate" x-text="m"></span>
+                          <span
+                            x-show="modelDraft.model_smart === m"
+                            class="ed-dropdown-check"
+                            >✓</span
+                          >
+                        </button>
+                      </template>
+                    </div>
+                  </div>
                 </div>
                 <div>
                   <label
@@ -310,18 +426,76 @@
                     class="text-[12.5px] text-[#9ca3af] block mb-1"
                     >Gemini Fast</label
                   >
-                  <select
-                    id="model-fast-select"
-                    x-model="modelDraft.model_fast"
-                    class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
+                  <div
+                    class="relative"
+                    @click.outside="closeDropdown('model_fast')"
                   >
-                    <template
-                      x-for="m in modelSelectOptions"
-                      :key="`fast-${m}`"
+                    <select
+                      id="model-fast-select"
+                      x-model="modelDraft.model_fast"
+                      class="hidden"
+                      tabindex="-1"
+                      aria-hidden="true"
                     >
-                      <option :value="m" x-text="m"></option>
-                    </template>
-                  </select>
+                      <template
+                        x-for="m in modelSelectOptions"
+                        :key="`fast-${m}`"
+                      >
+                        <option :value="m" x-text="m"></option>
+                      </template>
+                    </select>
+                    <button
+                      type="button"
+                      @click="toggleDropdown('model_fast')"
+                      :aria-expanded="isDropdownOpen('model_fast')"
+                      class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                      :class="isDropdownOpen('model_fast') ? 'is-open' : ''"
+                    >
+                      <span
+                        class="truncate"
+                        x-text="modelDraft.model_fast || 'Chọn...'"
+                      ></span>
+                      <svg
+                        class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                        :class="isDropdownOpen('model_fast') ? 'rotate-180 text-[#eceef2]' : ''"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </button>
+                    <div
+                      x-show="isDropdownOpen('model_fast')"
+                      x-cloak
+                      x-transition.opacity.duration.100ms
+                      class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                    >
+                      <template
+                        x-for="m in modelSelectOptions"
+                        :key="`dd-fast-${m}`"
+                      >
+                        <button
+                          type="button"
+                          @click="modelDraft.model_fast = m; closeDropdown('model_fast')"
+                          class="ed-dropdown-item font-mono text-[12.5px]"
+                          :class="modelDraft.model_fast === m ? 'is-selected' : ''"
+                        >
+                          <span class="truncate" x-text="m"></span>
+                          <span
+                            x-show="modelDraft.model_fast === m"
+                            class="ed-dropdown-check"
+                            >✓</span
+                          >
+                        </button>
+                      </template>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -462,21 +636,80 @@
                     class="text-[12.5px] text-[#9ca3af] block"
                     >Hermes Model ID (chọn hoặc nhập tự do)</label
                   >
-                  <select
+                  <div
                     x-show="nineRouterModels.length > 0"
-                    aria-label="Chọn model từ 9Router"
-                    @change="if ($event.target.value) modelDraft.hermes_prose_model = $event.target.value"
-                    :value="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : ''"
-                    class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
+                    class="relative"
+                    @click.outside="closeDropdown('popover_9router')"
                   >
-                    <option value="">-- Chọn model từ 9Router (Hermes ưu tiên đầu) --</option>
-                    <template
-                      x-for="m in nineRouterModels"
-                      :key="`popover-nr-${m}`"
+                    <select
+                      aria-label="Chọn model từ 9Router"
+                      @change="if ($event.target.value) modelDraft.hermes_prose_model = $event.target.value"
+                      :value="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : ''"
+                      class="hidden"
+                      tabindex="-1"
+                      aria-hidden="true"
                     >
-                      <option :value="m" x-text="m"></option>
-                    </template>
-                  </select>
+                      <option value="">-- Chọn model từ 9Router --</option>
+                      <template
+                        x-for="m in nineRouterModels"
+                        :key="`popover-nr-${m}`"
+                      >
+                        <option :value="m" x-text="m"></option>
+                      </template>
+                    </select>
+                    <button
+                      type="button"
+                      @click="toggleDropdown('popover_9router')"
+                      :aria-expanded="isDropdownOpen('popover_9router')"
+                      class="ed-dropdown-trigger px-2.5 py-1.5 text-[13px] font-mono"
+                      :class="isDropdownOpen('popover_9router') ? 'is-open' : ''"
+                    >
+                      <span
+                        class="truncate"
+                        :class="nineRouterModels.includes(modelDraft.hermes_prose_model) ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
+                        x-text="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : 'Chọn model từ 9Router (Hermes ưu tiên đầu)...'"
+                      ></span>
+                      <svg
+                        class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                        :class="isDropdownOpen('popover_9router') ? 'rotate-180 text-[#eceef2]' : ''"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </button>
+                    <div
+                      x-show="isDropdownOpen('popover_9router')"
+                      x-cloak
+                      x-transition.opacity.duration.100ms
+                      class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto z-50"
+                    >
+                      <template
+                        x-for="m in nineRouterModels"
+                        :key="`dd-popover-nr-${m}`"
+                      >
+                        <button
+                          type="button"
+                          @click="modelDraft.hermes_prose_model = m; closeDropdown('popover_9router')"
+                          class="ed-dropdown-item font-mono text-[13px]"
+                          :class="modelDraft.hermes_prose_model === m ? 'is-selected' : ''"
+                        >
+                          <span class="truncate" x-text="m"></span>
+                          <span
+                            x-show="modelDraft.hermes_prose_model === m"
+                            class="ed-dropdown-check"
+                            >✓</span
+                          >
+                        </button>
+                      </template>
+                    </div>
+                  </div>
                   <input
                     id="popover-hermes-model-input"
                     type="text"
@@ -665,19 +898,79 @@
 
               <!-- Add Fallback Selector -->
               <div class="flex items-center gap-2 pt-0.5">
-                <select
-                  aria-label="Add fallback model"
-                  x-model="fallbackToAdd"
-                  class="ed-input flex-1 min-w-0 rounded text-[13px] font-mono px-2.5 py-1.5"
+                <div
+                  class="relative flex-1 min-w-0"
+                  @click.outside="closeDropdown('add_fallback')"
                 >
-                  <option value="">+ Add fallback model...</option>
-                  <template
-                    x-for="m in availableFallbackAdditions"
-                    :key="`add-fb-${m}`"
+                  <select
+                    aria-label="Add fallback model"
+                    x-model="fallbackToAdd"
+                    class="hidden"
+                    tabindex="-1"
+                    aria-hidden="true"
                   >
-                    <option :value="m" x-text="m"></option>
-                  </template>
-                </select>
+                    <option value="">+ Add fallback model...</option>
+                    <template
+                      x-for="m in availableFallbackAdditions"
+                      :key="`add-fb-${m}`"
+                    >
+                      <option :value="m" x-text="m"></option>
+                    </template>
+                  </select>
+                  <button
+                    type="button"
+                    @click="toggleDropdown('add_fallback')"
+                    :disabled="availableFallbackAdditions.length === 0"
+                    :aria-expanded="isDropdownOpen('add_fallback')"
+                    class="ed-dropdown-trigger px-2.5 py-1.5 text-[13px] font-mono"
+                    :class="isDropdownOpen('add_fallback') ? 'is-open' : ''"
+                  >
+                    <span
+                      class="truncate"
+                      :class="fallbackToAdd ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
+                      x-text="fallbackToAdd || '+ Add fallback model...'"
+                    ></span>
+                    <svg
+                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                      :class="isDropdownOpen('add_fallback') ? 'rotate-180 text-[#eceef2]' : ''"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M19 9l-7 7-7-7"
+                      />
+                    </svg>
+                  </button>
+                  <div
+                    x-show="isDropdownOpen('add_fallback')"
+                    x-cloak
+                    x-transition.opacity.duration.100ms
+                    class="ed-dropdown-menu absolute left-0 right-0 bottom-full mb-1 max-h-48 overflow-y-auto z-50"
+                  >
+                    <template
+                      x-for="m in availableFallbackAdditions"
+                      :key="`dd-add-fb-${m}`"
+                    >
+                      <button
+                        type="button"
+                        @click="fallbackToAdd = m; closeDropdown('add_fallback')"
+                        class="ed-dropdown-item font-mono text-[13px]"
+                        :class="fallbackToAdd === m ? 'is-selected' : ''"
+                      >
+                        <span class="truncate" x-text="m"></span>
+                        <span
+                          x-show="fallbackToAdd === m"
+                          class="ed-dropdown-check"
+                          >✓</span
+                        >
+                      </button>
+                    </template>
+                  </div>
+                </div>
                 <button
                   type="button"
                   @click="addFallbackModel()"
@@ -760,7 +1053,6 @@
         <div
           class="relative flex items-center"
           @click.outside="showStagePopover = false"
-          @keydown.escape.window="showStagePopover = false"
         >
           <button
             id="header-stage-progress-btn"
@@ -828,25 +1120,26 @@
             x-show="showStagePopover"
             x-cloak
             x-transition.opacity.duration.100ms
-            class="absolute right-0 top-full mt-1.5 w-64 rounded-md bg-[#191b20] border border-[#2b2f38] shadow-xl py-2 z-40"
+            class="ed-dropdown-menu absolute right-0 top-full mt-1.5 w-68 z-40"
           >
             <div
-              class="px-3.5 py-2 border-b border-[#242830] flex items-center justify-between"
+              class="px-3 py-2 border-b border-[#323744] flex items-center justify-between"
             >
-              <span class="section-label text-[#9ca3af]">
+              <span class="prompt-context-label">
                 Pipeline Progress
               </span>
               <span
-                class="font-mono tabular-nums text-[12.5px] text-[#9ca3af]"
+                class="font-mono tabular-nums text-[12px] text-[#9ca3af]"
                 x-text="activeProject ? `${headerStageInfo.stepNum}/${headerStageInfo.total}` : 'IDLE'"
               ></span>
             </div>
-            <div class="py-1">
+            <div class="pt-1 space-y-0.5">
               <template x-for="(step, idx) in steps" :key="step.key">
                 <button
                   type="button"
                   @click="activeTab = (step.key === 'outline' ? 'outline' : 'pipeline'); showStagePopover = false"
-                  class="w-full px-3.5 py-2 flex items-center justify-between gap-2 text-left text-[14px] hover:bg-[#21242b] transition-colors"
+                  class="ed-dropdown-item text-[13.5px]"
+                  :class="getStepState(idx) === 'active' || getStepState(idx) === 'paused' ? 'is-selected' : ''"
                 >
                   <div class="flex items-center gap-2.5 min-w-0">
                     <span
@@ -860,19 +1153,7 @@
                       }"
                     >
                       <template x-if="getStepState(idx) === 'completed'">
-                        <svg
-                          class="w-3.5 h-3.5"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2.4"
-                            d="M5 13l4 4L19 7"
-                          />
-                        </svg>
+                        <span>✓</span>
                       </template>
                       <template x-if="getStepState(idx) !== 'completed'">
                         <span x-text="step.num"></span>
@@ -881,25 +1162,32 @@
                     <span
                       class="truncate"
                       :class="{
-                        'text-[#eceef2] font-medium': getStepState(idx) === 'active' || getStepState(idx) === 'paused',
+                        'text-[#f4f4f5] font-medium': getStepState(idx) === 'active' || getStepState(idx) === 'paused',
                         'text-[#d1d5db]': getStepState(idx) === 'completed',
                         'status-text-err font-medium': getStepState(idx) === 'error',
-                        'text-[#6b7280]': getStepState(idx) === 'pending',
+                        'text-[#8b92a2]': getStepState(idx) === 'pending',
                       }"
                       x-text="`${step.num}. ${step.label}`"
                     ></span>
                   </div>
-                  <span
-                    class="text-[12.5px] font-mono shrink-0"
-                    :class="{
-                      'status-text-ok': getStepState(idx) === 'completed',
-                      'status-text-accent': getStepState(idx) === 'active',
-                      'status-text-warn': getStepState(idx) === 'paused',
-                      'status-text-err': getStepState(idx) === 'error',
-                      'text-[#6b7280]': getStepState(idx) === 'pending',
-                    }"
-                    x-text="getStepState(idx) === 'completed' ? 'Done' : (getStepState(idx) === 'active' ? 'Active' : (getStepState(idx) === 'paused' ? 'Review' : (getStepState(idx) === 'error' ? 'Failed' : '—')))"
-                  ></span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <span
+                      class="text-[12px] font-mono"
+                      :class="{
+                        'status-text-ok': getStepState(idx) === 'completed',
+                        'status-text-accent': getStepState(idx) === 'active',
+                        'status-text-warn': getStepState(idx) === 'paused',
+                        'status-text-err': getStepState(idx) === 'error',
+                        'text-[#6b7280]': getStepState(idx) === 'pending',
+                      }"
+                      x-text="getStepState(idx) === 'completed' ? 'Done' : (getStepState(idx) === 'active' ? 'Active' : (getStepState(idx) === 'paused' ? 'Review' : (getStepState(idx) === 'error' ? 'Failed' : '—')))"
+                    ></span>
+                    <span
+                      x-show="headerStageInfo.stepNum === step.num"
+                      class="ed-dropdown-check"
+                      >✓</span
+                    >
+                  </div>
                 </button>
               </template>
             </div>
@@ -1004,36 +1292,194 @@
             </div>
           </div>
 
-          <select
-            aria-label="Select project"
-            :value="activeProjectId"
-            @change="selectProject($event.target.value)"
-            class="ed-input w-full rounded text-[14px] px-3 py-2"
+          <!-- Custom Interactive Project Selector Dropdown (2-line rich items) -->
+          <div
+            id="project-selector-dropdown"
+            class="relative"
+            @click.outside="closeDropdown('project')"
           >
-            <option value="" x-show="projects.length === 0">
-              No projects — click + New
-            </option>
-            <template x-for="proj in projects" :key="proj.id">
-              <option :value="proj.id" x-text="proj.title"></option>
-            </template>
-          </select>
+            <select
+              aria-label="Select project"
+              :value="activeProjectId"
+              @change="selectProject($event.target.value)"
+              class="hidden"
+              tabindex="-1"
+              aria-hidden="true"
+            >
+              <option value="" x-show="projects.length === 0">
+                No projects — click + New
+              </option>
+              <template x-for="proj in projects" :key="proj.id">
+                <option :value="proj.id" x-text="proj.title"></option>
+              </template>
+            </select>
 
+            <button
+              id="project-selector-btn"
+              type="button"
+              @click="toggleDropdown('project')"
+              aria-haspopup="listbox"
+              :aria-expanded="isDropdownOpen('project')"
+              class="ed-dropdown-trigger px-3 py-2 text-[14px]"
+              :class="isDropdownOpen('project') ? 'is-open' : ''"
+            >
+              <span
+                class="truncate font-medium"
+                :class="activeProject ? 'text-[#f4f4f5]' : 'text-[#9ca3af]'"
+                x-text="activeProject ? activeProject.title : 'No projects — click + New'"
+              ></span>
+              <svg
+                class="w-4 h-4 text-[#8b92a2] transition-transform shrink-0"
+                :class="isDropdownOpen('project') ? 'rotate-180 text-[#eceef2]' : ''"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M19 9l-7 7-7-7"
+                />
+              </svg>
+            </button>
+
+            <div
+              id="project-selector-menu"
+              x-show="isDropdownOpen('project')"
+              x-cloak
+              x-transition.opacity.duration.100ms
+              role="listbox"
+              class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1.5 max-h-72 overflow-y-auto z-40 space-y-0.5"
+            >
+              <div
+                x-show="projects.length === 0"
+                class="px-3 py-2.5 text-[13px] text-[#9ca3af]"
+              >
+                Chưa có project nào — nhấn <strong class="text-[#f4f4f5]">+ New</strong> để tạo mới.
+              </div>
+              <template x-for="proj in projects" :key="`dd-proj-${proj.id}`">
+                <button
+                  type="button"
+                  role="option"
+                  :aria-selected="proj.id === activeProjectId"
+                  @click="selectProject(proj.id)"
+                  class="ed-dropdown-item items-start"
+                  :class="proj.id === activeProjectId ? 'is-selected' : ''"
+                >
+                  <div class="min-w-0 flex-1 space-y-0.5">
+                    <div
+                      class="text-[13.5px] font-semibold text-[#f4f4f5] truncate leading-snug"
+                      x-text="proj.title"
+                    ></div>
+                    <div
+                      class="flex items-center gap-1 text-[12px] text-[#9ca3af] leading-snug min-w-0"
+                      :title="projectSecondaryMeta(proj)"
+                    >
+                      <span
+                        class="truncate min-w-0"
+                        x-text="projectShortTopic(proj)"
+                      ></span>
+                      <span
+                        class="shrink-0 font-mono text-[11.5px] text-[#8b92a2] whitespace-nowrap"
+                        x-text="`· ${(proj.language || 'vi').toUpperCase()} · ${proj.target_word_count}`"
+                      ></span>
+                    </div>
+                  </div>
+                  <span
+                    x-show="proj.id === activeProjectId"
+                    class="ed-dropdown-check mt-0.5"
+                    aria-hidden="true"
+                    >✓</span
+                  >
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Structured Initial Prompt Card (`YÊU CẦU ĐỀ BÀI`) -->
           <template x-if="activeProject">
-            <div class="space-y-2.5 pt-0.5">
-              <p
-                class="text-[14px] text-[#9ca3af] line-clamp-2 leading-relaxed"
-                :title="activeProject.topic"
-                x-text="activeProject.topic"
-              ></p>
-              <div class="flex items-center gap-2">
-                <span
-                  class="px-2 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[#d1d5db] font-mono text-[13px] leading-tight"
-                  x-text="activeProject.language.toUpperCase()"
-                ></span>
-                <span
-                  class="px-2 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[#d1d5db] font-mono tabular-nums text-[13px] leading-tight"
-                  x-text="activeProject.target_word_count"
-                ></span>
+            <div id="project-initial-prompt-card" class="prompt-context-card space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="prompt-context-label">YÊU CẦU ĐỀ BÀI</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span
+                    class="prompt-context-badge"
+                    x-text="(activeProject.language || 'vi').toUpperCase()"
+                  ></span>
+                  <span
+                    class="prompt-context-badge"
+                    x-text="activeProject.target_word_count"
+                  ></span>
+                  <button
+                    id="edit-project-prompt-btn"
+                    type="button"
+                    @click="isEditingPrompt ? cancelEditingPrompt() : startEditingPrompt()"
+                    :title="isEditingPrompt ? 'Đóng chỉnh sửa' : 'Sửa yêu cầu đề bài'"
+                    aria-label="Sửa yêu cầu đề bài"
+                    class="inline-flex items-center justify-center w-6 h-6 rounded text-[#8b92a2] hover:text-[#f4f4f5] hover:bg-[#2a2f3b] transition-colors"
+                  >
+                    <svg
+                      class="w-3.5 h-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.8"
+                        d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Read Mode -->
+              <div x-show="!isEditingPrompt" class="space-y-1.5">
+                <p
+                  class="prompt-context-text"
+                  :class="!isPromptExpanded && isPromptLong ? 'prompt-context-clamped' : ''"
+                  x-text="activeProjectPrompt"
+                ></p>
+                <button
+                  x-show="isPromptLong"
+                  type="button"
+                  @click="isPromptExpanded = !isPromptExpanded"
+                  class="text-[12px] font-medium text-[#8b92a2] hover:text-[#eceef2] transition-colors"
+                  x-text="isPromptExpanded ? 'Thu gọn' : 'Xem thêm'"
+                ></button>
+              </div>
+
+              <!-- Inline Edit Mode -->
+              <div x-show="isEditingPrompt" x-cloak class="space-y-2">
+                <textarea
+                  id="edit-project-prompt-textarea"
+                  x-model="promptEditBuffer"
+                  rows="4"
+                  placeholder="Nhập yêu cầu đề bài / câu hỏi nghiên cứu..."
+                  class="ed-input w-full rounded px-2.5 py-2 text-[13.5px] leading-relaxed resize-y"
+                ></textarea>
+                <div class="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    @click="cancelEditingPrompt()"
+                    :disabled="isSavingPrompt"
+                    class="btn-secondary px-2.5 py-1 rounded text-[12.5px] font-medium disabled:opacity-50"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    id="save-project-prompt-btn"
+                    type="button"
+                    @click="saveEditedPrompt()"
+                    :disabled="isSavingPrompt"
+                    class="btn-primary px-3 py-1 rounded text-[12.5px] disabled:opacity-50"
+                  >
+                    <span x-text="isSavingPrompt ? 'Đang lưu...' : 'Lưu'"></span>
+                  </button>
+                </div>
               </div>
             </div>
           </template>
@@ -2316,22 +2762,83 @@
                               </span>
                             </template>
                           </div>
-                          <select
-                            @change="if ($event.target.value) { assignFigureToSection($event.target.value, asset.relative_path, 'add'); $event.target.value = ''; }"
-                            class="ed-input w-full rounded px-2.5 py-1.5 text-[13px]"
+                          <div
+                            class="relative"
+                            @click.outside="closeDropdown(`pin_fig:${asset.relative_path}`)"
                           >
-                            <option value="">Ghim vào mục...</option>
-                            <template
-                              x-for="sec in (outline?.sections || [])"
-                              :key="`opt-${asset.relative_path}-${sec.id}`"
+                            <select
+                              @change="if ($event.target.value) { assignFigureToSection($event.target.value, asset.relative_path, 'add'); $event.target.value = ''; }"
+                              class="hidden"
+                              tabindex="-1"
+                              aria-hidden="true"
                             >
-                              <option
-                                :value="sec.id"
-                                :disabled="isAssetAssignedToSection(asset.relative_path, sec.id)"
-                                x-text="`${sec.id}: ${sec.title}${isAssetAssignedToSection(asset.relative_path, sec.id) ? ' ✓' : ''}`"
-                              ></option>
-                            </template>
-                          </select>
+                              <option value="">Ghim vào mục...</option>
+                              <template
+                                x-for="sec in (outline?.sections || [])"
+                                :key="`opt-${asset.relative_path}-${sec.id}`"
+                              >
+                                <option
+                                  :value="sec.id"
+                                  :disabled="isAssetAssignedToSection(asset.relative_path, sec.id)"
+                                  x-text="`${sec.id}: ${sec.title}${isAssetAssignedToSection(asset.relative_path, sec.id) ? ' ✓' : ''}`"
+                                ></option>
+                              </template>
+                            </select>
+                            <button
+                              type="button"
+                              @click="toggleDropdown(`pin_fig:${asset.relative_path}`)"
+                              :aria-expanded="isDropdownOpen(`pin_fig:${asset.relative_path}`)"
+                              class="ed-dropdown-trigger px-2.5 py-1.5 text-[13px]"
+                              :class="isDropdownOpen(`pin_fig:${asset.relative_path}`) ? 'is-open' : ''"
+                            >
+                              <span class="truncate text-[#9ca3af]"
+                                >Ghim vào mục...</span
+                              >
+                              <svg
+                                class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                                :class="isDropdownOpen(`pin_fig:${asset.relative_path}`) ? 'rotate-180 text-[#eceef2]' : ''"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                              >
+                                <path
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                  stroke-width="2"
+                                  d="M19 9l-7 7-7-7"
+                                />
+                              </svg>
+                            </button>
+                            <div
+                              x-show="isDropdownOpen(`pin_fig:${asset.relative_path}`)"
+                              x-cloak
+                              x-transition.opacity.duration.100ms
+                              class="ed-dropdown-menu absolute left-0 right-0 bottom-full mb-1 max-h-52 overflow-y-auto z-40"
+                            >
+                              <template
+                                x-for="sec in (outline?.sections || [])"
+                                :key="`dd-pin-${asset.relative_path}-${sec.id}`"
+                              >
+                                <button
+                                  type="button"
+                                  :disabled="isAssetAssignedToSection(asset.relative_path, sec.id)"
+                                  @click="assignFigureToSection(sec.id, asset.relative_path, 'add'); closeDropdown(`pin_fig:${asset.relative_path}`)"
+                                  class="ed-dropdown-item text-[13px]"
+                                  :class="isAssetAssignedToSection(asset.relative_path, sec.id) ? 'is-selected is-disabled' : ''"
+                                >
+                                  <span
+                                    class="truncate"
+                                    x-text="`${sec.id}: ${sec.title}`"
+                                  ></span>
+                                  <span
+                                    x-show="isAssetAssignedToSection(asset.relative_path, sec.id)"
+                                    class="ed-dropdown-check"
+                                    >✓</span
+                                  >
+                                </button>
+                              </template>
+                            </div>
+                          </div>
                         </div>
                       </div>
                       <div
@@ -3149,7 +3656,6 @@
           <div
             class="relative shrink-0"
             @click.away="showExportMenu = false"
-            @keydown.escape.window="showExportMenu = false"
           >
             <button
               type="button"
@@ -3166,84 +3672,84 @@
             <div
               x-show="showExportMenu"
               x-cloak
-              x-transition
+              x-transition.opacity.duration.100ms
               role="menu"
-              class="absolute bottom-full right-0 mb-1.5 w-56 rounded-md bg-[#21242b] border border-[#2b2f38] shadow-xl py-1.5 z-40"
+              class="ed-dropdown-menu absolute bottom-full right-0 mb-1.5 w-60 z-40"
             >
               <a
                 role="menuitem"
                 :href="exports.pdf ? exportUrl('pdf', true) : '#'"
                 @click="showExportMenu = false"
-                :class="exports.pdf ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
-                class="flex items-center justify-between px-3.5 py-2 text-[14px] transition-colors"
+                :class="exports.pdf ? '' : 'is-disabled'"
+                class="ed-dropdown-item text-[13.5px]"
               >
                 <span>Export PDF</span>
-                <span class="font-mono text-[12.5px] text-[#6b7280]">.pdf</span>
+                <span class="font-mono text-[12px] text-[#8b92a2]">.pdf</span>
               </a>
               <a
                 role="menuitem"
                 :href="exports.md ? exportUrl('latex_zip', true) : '#'"
                 @click="showExportMenu = false"
-                :class="exports.md ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
-                class="flex items-center justify-between px-3.5 py-2 text-[14px] transition-colors"
+                :class="exports.md ? '' : 'is-disabled'"
+                class="ed-dropdown-item text-[13.5px]"
               >
                 <span title="Overleaf Bundle (.zip)">LaTeX .zip</span>
-                <span class="font-mono text-[12.5px] text-[#6b7280]">.zip</span>
+                <span class="font-mono text-[12px] text-[#8b92a2]">.zip</span>
               </a>
               <a
                 role="menuitem"
                 :href="exports.md ? exportUrl('md', true) : '#'"
                 @click="showExportMenu = false"
-                :class="exports.md ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
-                class="flex items-center justify-between px-3.5 py-2 text-[14px] transition-colors"
+                :class="exports.md ? '' : 'is-disabled'"
+                class="ed-dropdown-item text-[13.5px]"
               >
                 <span>Markdown (.md)</span>
-                <span class="font-mono text-[12.5px] text-[#6b7280]">.md</span>
+                <span class="font-mono text-[12px] text-[#8b92a2]">.md</span>
               </a>
-              <div class="my-1 border-t border-[#2b2f38]"></div>
+              <div class="ed-dropdown-divider"></div>
               <a
                 role="menuitem"
                 :href="exports.md ? exportUrl('tex', true) : '#'"
                 @click="showExportMenu = false"
-                :class="exports.md ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
-                class="flex items-center justify-between px-3.5 py-2 text-[14px] transition-colors"
+                :class="exports.md ? '' : 'is-disabled'"
+                class="ed-dropdown-item text-[13.5px]"
               >
                 <span>LaTeX (.tex)</span>
-                <span class="font-mono text-[12.5px] text-[#6b7280]">.tex</span>
+                <span class="font-mono text-[12px] text-[#8b92a2]">.tex</span>
               </a>
               <a
                 role="menuitem"
                 :href="activeProject ? exportUrl('bib', true) : '#'"
                 @click="showExportMenu = false"
-                :class="activeProject ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
-                class="flex items-center justify-between px-3.5 py-2 text-[14px] transition-colors"
+                :class="activeProject ? '' : 'is-disabled'"
+                class="ed-dropdown-item text-[13.5px]"
               >
                 <span>BibTeX (.bib)</span>
-                <span class="font-mono text-[12.5px] text-[#6b7280]">.bib</span>
+                <span class="font-mono text-[12px] text-[#8b92a2]">.bib</span>
               </a>
               <a
                 role="menuitem"
                 :href="activeProject ? exportUrl('zip', true) : '#'"
                 @click="showExportMenu = false"
                 title="Export Bundle (.zip)"
-                :class="activeProject ? 'text-[#eceef2] hover:bg-[#282c34]' : 'text-[#4b5563] pointer-events-none'"
-                class="flex items-center justify-between px-3.5 py-2 text-[14px] transition-colors"
+                :class="activeProject ? '' : 'is-disabled'"
+                class="ed-dropdown-item text-[13.5px]"
               >
                 <span>Export Bundle (.zip)</span>
-                <span class="font-mono text-[12.5px] text-[#6b7280]">.zip</span>
+                <span class="font-mono text-[12px] text-[#8b92a2]">.zip</span>
               </a>
               <template x-if="googleAuth.connected">
                 <div>
-                  <div class="my-1 border-t border-[#2b2f38]"></div>
+                  <div class="ed-dropdown-divider"></div>
                   <button
                     type="button"
                     role="menuitem"
                     @click="showExportMenu = false; disconnectGoogleDocs()"
-                    class="w-full text-left flex items-center justify-between px-3.5 py-2 text-[14px] text-[#fca5a5] hover:bg-[rgba(248,113,113,0.12)] transition-colors"
+                    class="ed-dropdown-item text-[13.5px] text-[#fca5a5]"
                   >
                     <span>Disconnect Google</span>
                     <span
-                      class="text-[12.5px] text-[#6b7280] truncate max-w-[90px]"
+                      class="text-[12px] text-[#8b92a2] truncate max-w-[90px]"
                       :title="googleAuth.email || ''"
                       x-text="googleAuth.email || 'OAuth'"
                     ></span>
@@ -3262,8 +3768,7 @@
     <div
       x-show="showProfileDrawer"
       x-cloak
-      @keydown.escape.window="showProfileDrawer = false"
-      @click.self="showProfileDrawer = false"
+      @click.self="if (showProfileDrawer) { showProfileDrawer = false; closeDropdown(); }"
       class="fixed inset-0 z-50 bg-black/70 flex justify-end"
     >
       <div
@@ -3328,36 +3833,150 @@
               </template>
             </div>
 
-            <select
-              aria-label="Professor profile presets"
-              x-model="selectedPresetId"
-              @change="applySelectedPreset()"
-              class="ed-input w-full rounded text-[14px] px-3 py-2"
+            <!-- Custom Interactive Preset Selector Dropdown -->
+            <div
+              class="relative"
+              @click.outside="closeDropdown('profile_preset')"
             >
-              <option value="">Chọn preset mẫu hoặc preset đã lưu...</option>
-              <optgroup label="Preset mẫu theo khối ngành">
+              <select
+                aria-label="Professor profile presets"
+                x-model="selectedPresetId"
+                @change="applySelectedPreset()"
+                class="hidden"
+                tabindex="-1"
+                aria-hidden="true"
+              >
+                <option value="">Chọn preset mẫu hoặc preset đã lưu...</option>
+                <optgroup label="Preset mẫu theo khối ngành">
+                  <template
+                    x-for="preset in builtinPresets"
+                    :key="`opt-${preset.id}`"
+                  >
+                    <option
+                      :value="preset.id"
+                      x-text="preset.profile_name"
+                    ></option>
+                  </template>
+                </optgroup>
+                <optgroup
+                  label="Preset cá nhân đã lưu"
+                  x-show="presets.length > 0"
+                >
+                  <template x-for="preset in presets" :key="preset.id">
+                    <option
+                      :value="preset.id"
+                      x-text="preset.profile_name"
+                    ></option>
+                  </template>
+                </optgroup>
+              </select>
+
+              <button
+                id="profile-preset-dropdown-btn"
+                type="button"
+                @click="toggleDropdown('profile_preset')"
+                :aria-expanded="isDropdownOpen('profile_preset')"
+                class="ed-dropdown-trigger px-3 py-2 text-[14px]"
+                :class="isDropdownOpen('profile_preset') ? 'is-open' : ''"
+              >
+                <span
+                  class="truncate"
+                  :class="selectedPresetId ? 'text-[#f4f4f5] font-medium' : 'text-[#9ca3af]'"
+                  x-text="selectedPresetLabel"
+                ></span>
+                <svg
+                  class="w-4 h-4 text-[#8b92a2] transition-transform shrink-0"
+                  :class="isDropdownOpen('profile_preset') ? 'rotate-180 text-[#eceef2]' : ''"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M19 9l-7 7-7-7"
+                  />
+                </svg>
+              </button>
+
+              <div
+                x-show="isDropdownOpen('profile_preset')"
+                x-cloak
+                x-transition.opacity.duration.100ms
+                class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1.5 max-h-64 overflow-y-auto z-50"
+              >
+                <div
+                  x-show="builtinPresets.length > 0"
+                  class="ed-dropdown-group-label"
+                >
+                  Preset mẫu theo khối ngành
+                </div>
                 <template
                   x-for="preset in builtinPresets"
-                  :key="`opt-${preset.id}`"
+                  :key="`dd-builtin-${preset.id}`"
                 >
-                  <option
-                    :value="preset.id"
-                    x-text="preset.profile_name"
-                  ></option>
+                  <button
+                    type="button"
+                    @click="selectPresetById(preset.id)"
+                    class="ed-dropdown-item text-[13.5px]"
+                    :class="selectedPresetId === preset.id || profile.profile_name === preset.profile_name ? 'is-selected' : ''"
+                  >
+                    <div class="min-w-0 flex-1">
+                      <div
+                        class="text-[#f4f4f5] font-medium truncate"
+                        x-text="preset.profile_name"
+                      ></div>
+                      <div
+                        class="text-[12px] text-[#9ca3af] font-mono"
+                        x-text="preset.profile?.citation_style || 'APA 7th'"
+                      ></div>
+                    </div>
+                    <span
+                      x-show="selectedPresetId === preset.id || profile.profile_name === preset.profile_name"
+                      class="ed-dropdown-check"
+                      >✓</span
+                    >
+                  </button>
                 </template>
-              </optgroup>
-              <optgroup
-                label="Preset cá nhân đã lưu"
-                x-show="presets.length > 0"
-              >
-                <template x-for="preset in presets" :key="preset.id">
-                  <option
-                    :value="preset.id"
-                    x-text="preset.profile_name"
-                  ></option>
+
+                <template x-if="presets.length > 0">
+                  <div>
+                    <div class="ed-dropdown-divider"></div>
+                    <div class="ed-dropdown-group-label">
+                      Preset cá nhân đã lưu
+                    </div>
+                    <template
+                      x-for="preset in presets"
+                      :key="`dd-saved-${preset.id}`"
+                    >
+                      <button
+                        type="button"
+                        @click="selectPresetById(preset.id)"
+                        class="ed-dropdown-item text-[13.5px]"
+                        :class="selectedPresetId === preset.id ? 'is-selected' : ''"
+                      >
+                        <div class="min-w-0 flex-1">
+                          <div
+                            class="text-[#f4f4f5] font-medium truncate"
+                            x-text="preset.profile_name"
+                          ></div>
+                          <div
+                            class="text-[12px] text-[#9ca3af] font-mono"
+                            x-text="preset.profile?.citation_style || 'APA 7th'"
+                          ></div>
+                        </div>
+                        <span
+                          x-show="selectedPresetId === preset.id"
+                          class="ed-dropdown-check"
+                          >✓</span
+                        >
+                      </button>
+                    </template>
+                  </div>
                 </template>
-              </optgroup>
-            </select>
+              </div>
+            </div>
             <div class="flex gap-2">
               <input
                 type="text"
@@ -3412,19 +4031,91 @@
             </p>
           </div>
 
-          <!-- Citation Style -->
+          <!-- Citation Style (Custom Interactive Dropdown) -->
           <div class="space-y-2">
             <div class="text-[14px] font-medium text-[#d1d5db]">Citation Style</div>
-            <div class="flex flex-wrap gap-2">
-              <template x-for="style in citationStyles" :key="style">
-                <button
-                  type="button"
-                  @click="profile.citation_style = style"
-                  class="spec-chip px-3 py-1.5 rounded border text-[13.5px] font-medium"
-                  :class="profile.citation_style === style ? 'spec-chip-active' : 'spec-chip-inactive'"
-                  x-text="style"
-                ></button>
-              </template>
+            <div
+              class="relative"
+              @click.outside="closeDropdown('citation_style')"
+            >
+              <select
+                aria-label="Citation Style"
+                x-model="profile.citation_style"
+                class="hidden"
+                tabindex="-1"
+                aria-hidden="true"
+              >
+                <template x-for="style in citationStyles" :key="`opt-cs-${style}`">
+                  <option :value="style" x-text="style"></option>
+                </template>
+              </select>
+              <button
+                id="profile-citation-style-btn"
+                type="button"
+                @click="toggleDropdown('citation_style')"
+                :aria-expanded="isDropdownOpen('citation_style')"
+                class="ed-dropdown-trigger px-3 py-2 text-[14px]"
+                :class="isDropdownOpen('citation_style') ? 'is-open' : ''"
+              >
+                <div class="min-w-0 flex items-center gap-2">
+                  <span
+                    class="font-mono font-medium text-[#f4f4f5]"
+                    x-text="profile.citation_style"
+                  ></span>
+                  <span
+                    class="text-[12.5px] text-[#9ca3af] truncate"
+                    x-text="selectedCitationStyleOption?.meta || ''"
+                  ></span>
+                </div>
+                <svg
+                  class="w-4 h-4 text-[#8b92a2] transition-transform shrink-0"
+                  :class="isDropdownOpen('citation_style') ? 'rotate-180 text-[#eceef2]' : ''"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M19 9l-7 7-7-7"
+                  />
+                </svg>
+              </button>
+              <div
+                x-show="isDropdownOpen('citation_style')"
+                x-cloak
+                x-transition.opacity.duration.100ms
+                class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1.5 z-50"
+              >
+                <template
+                  x-for="opt in citationStyleOptions"
+                  :key="`dd-cs-${opt.value}`"
+                >
+                  <button
+                    type="button"
+                    @click="selectCitationStyle(opt.value)"
+                    class="ed-dropdown-item"
+                    :class="profile.citation_style === opt.value ? 'is-selected' : ''"
+                  >
+                    <div class="min-w-0 flex-1 space-y-0.5">
+                      <div
+                        class="text-[13.5px] font-semibold font-mono text-[#f4f4f5]"
+                        x-text="opt.label"
+                      ></div>
+                      <div
+                        class="text-[12px] text-[#9ca3af] truncate"
+                        x-text="opt.meta"
+                      ></div>
+                    </div>
+                    <span
+                      x-show="profile.citation_style === opt.value"
+                      class="ed-dropdown-check"
+                      >✓</span
+                    >
+                  </button>
+                </template>
+              </div>
             </div>
           </div>
 
@@ -3741,12 +4432,11 @@
     <div
       x-show="showNewProjectModal"
       x-cloak
-      @keydown.escape.window="showNewProjectModal = false"
       class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
       <div
-        @click.away="showNewProjectModal = false"
-        class="w-full max-w-lg rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-hidden"
+        @click.away="if (showNewProjectModal) { showNewProjectModal = false; closeDropdown(); }"
+        class="w-full max-w-lg rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-visible"
       >
         <div
           class="px-5 py-4 border-b border-[#2b2f38] flex items-center justify-between"
@@ -3811,18 +4501,74 @@
               />
             </label>
 
-            <label class="block">
+            <div class="block">
               <span class="text-[14px] font-medium text-[#d1d5db]"
                 >Essay Language</span
               >
-              <select
-                x-model="newProjectForm.language"
-                class="ed-input mt-1.5 w-full rounded px-3 py-2 text-[14px]"
+              <div
+                class="relative mt-1.5"
+                @click.outside="closeDropdown('new_project_lang')"
               >
-                <option value="vi">Tiếng Việt (vi)</option>
-                <option value="en">English (en)</option>
-              </select>
-            </label>
+                <select
+                  aria-label="Essay Language"
+                  x-model="newProjectForm.language"
+                  class="hidden"
+                  tabindex="-1"
+                  aria-hidden="true"
+                >
+                  <option value="vi">Tiếng Việt (vi)</option>
+                  <option value="en">English (en)</option>
+                </select>
+                <button
+                  type="button"
+                  @click="toggleDropdown('new_project_lang')"
+                  :aria-expanded="isDropdownOpen('new_project_lang')"
+                  class="ed-dropdown-trigger px-3 py-2 text-[14px]"
+                  :class="isDropdownOpen('new_project_lang') ? 'is-open' : ''"
+                >
+                  <span class="truncate" x-text="selectedLanguageLabel"></span>
+                  <svg
+                    class="w-4 h-4 text-[#8b92a2] transition-transform shrink-0"
+                    :class="isDropdownOpen('new_project_lang') ? 'rotate-180 text-[#eceef2]' : ''"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 9l-7 7-7-7"
+                    />
+                  </svg>
+                </button>
+                <div
+                  x-show="isDropdownOpen('new_project_lang')"
+                  x-cloak
+                  x-transition.opacity.duration.100ms
+                  class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 z-50"
+                >
+                  <template
+                    x-for="opt in languageOptions"
+                    :key="`dd-lang-${opt.value}`"
+                  >
+                    <button
+                      type="button"
+                      @click="newProjectForm.language = opt.value; closeDropdown('new_project_lang')"
+                      class="ed-dropdown-item text-[13.5px]"
+                      :class="newProjectForm.language === opt.value ? 'is-selected' : ''"
+                    >
+                      <span class="truncate" x-text="opt.label"></span>
+                      <span
+                        x-show="newProjectForm.language === opt.value"
+                        class="ed-dropdown-check"
+                        >✓</span
+                      >
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </div>
           </div>
 
           <label class="block">
@@ -3863,7 +4609,6 @@
       x-show="lightboxAsset"
       x-cloak
       @click="lightboxAsset = null"
-      @keydown.escape.window="lightboxAsset = null"
       class="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-6 cursor-zoom-out"
     >
       <div
@@ -3888,7 +4633,6 @@
     <div
       x-show="showGoogleSetupModal"
       x-cloak
-      @keydown.escape.window="showGoogleSetupModal = false"
       class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
       <div
@@ -3991,7 +4735,6 @@
       id="api-key-setup-modal"
       x-show="showApiKeyModal"
       x-cloak
-      @keydown.escape.window="if (apiKeyStatus.configured) showApiKeyModal = false"
       class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
       <div
@@ -4209,18 +4952,77 @@
                   : (nineRouterStatus.error || 'Không kết nối được 9Router')"
               ></div>
 
-              <select
+              <div
                 x-show="nineRouterModels.length > 0"
-                aria-label="Chọn Hermes Model từ 9Router"
-                @change="if ($event.target.value) apiKeyForm.hermes_prose_model = $event.target.value"
-                :value="nineRouterModels.includes(apiKeyForm.hermes_prose_model) ? apiKeyForm.hermes_prose_model : ''"
-                class="ed-input w-full rounded px-3 py-1.5 text-[13.5px] font-mono"
+                class="relative"
+                @click.outside="closeDropdown('modal_9router')"
               >
-                <option value="">-- Chọn model từ 9Router (Hermes ở đầu) --</option>
-                <template x-for="m in nineRouterModels" :key="`modal-nr-${m}`">
-                  <option :value="m" x-text="m"></option>
-                </template>
-              </select>
+                <select
+                  aria-label="Chọn Hermes Model từ 9Router"
+                  @change="if ($event.target.value) apiKeyForm.hermes_prose_model = $event.target.value"
+                  :value="nineRouterModels.includes(apiKeyForm.hermes_prose_model) ? apiKeyForm.hermes_prose_model : ''"
+                  class="hidden"
+                  tabindex="-1"
+                  aria-hidden="true"
+                >
+                  <option value="">-- Chọn model từ 9Router (Hermes ở đầu) --</option>
+                  <template x-for="m in nineRouterModels" :key="`modal-nr-${m}`">
+                    <option :value="m" x-text="m"></option>
+                  </template>
+                </select>
+                <button
+                  type="button"
+                  @click="toggleDropdown('modal_9router')"
+                  :aria-expanded="isDropdownOpen('modal_9router')"
+                  class="ed-dropdown-trigger px-3 py-1.5 text-[13.5px] font-mono"
+                  :class="isDropdownOpen('modal_9router') ? 'is-open' : ''"
+                >
+                  <span
+                    class="truncate"
+                    :class="nineRouterModels.includes(apiKeyForm.hermes_prose_model) ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
+                    x-text="nineRouterModels.includes(apiKeyForm.hermes_prose_model) ? apiKeyForm.hermes_prose_model : 'Chọn model từ 9Router (Hermes ở đầu)...'"
+                  ></span>
+                  <svg
+                    class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                    :class="isDropdownOpen('modal_9router') ? 'rotate-180 text-[#eceef2]' : ''"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 9l-7 7-7-7"
+                    />
+                  </svg>
+                </button>
+                <div
+                  x-show="isDropdownOpen('modal_9router')"
+                  x-cloak
+                  x-transition.opacity.duration.100ms
+                  class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto z-50"
+                >
+                  <template
+                    x-for="m in nineRouterModels"
+                    :key="`dd-modal-nr-${m}`"
+                  >
+                    <button
+                      type="button"
+                      @click="apiKeyForm.hermes_prose_model = m; closeDropdown('modal_9router')"
+                      class="ed-dropdown-item font-mono text-[13px]"
+                      :class="apiKeyForm.hermes_prose_model === m ? 'is-selected' : ''"
+                    >
+                      <span class="truncate" x-text="m"></span>
+                      <span
+                        x-show="apiKeyForm.hermes_prose_model === m"
+                        class="ed-dropdown-check"
+                        >✓</span
+                      >
+                    </button>
+                  </template>
+                </div>
+              </div>
 
               <input
                 id="modal-hermes-model-input"
@@ -4314,11 +5116,10 @@
       x-cloak
       x-transition.opacity
       class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
-      @keydown.escape.window="showSourceMetaModal = false"
     >
       <div
-        class="w-full max-w-lg rounded-md border border-[#2b2f38] bg-[#191b20] shadow-2xl overflow-hidden"
-        @click.outside="showSourceMetaModal = false"
+        class="w-full max-w-lg rounded-md border border-[#2b2f38] bg-[#191b20] shadow-2xl overflow-visible"
+        @click.outside="if (showSourceMetaModal) { showSourceMetaModal = false; closeDropdown(); }"
       >
         <div
           class="px-5 py-4 border-b border-[#2b2f38] flex items-center justify-between"
@@ -4401,19 +5202,84 @@
               <label class="block text-[13px] font-medium text-[#d1d5db] mb-1">
                 Loại tài liệu
               </label>
-              <select
-                x-model="sourceMetaForm.source_type"
-                class="ed-input w-full rounded px-3 py-2 text-[14px]"
+              <div
+                class="relative"
+                @click.outside="closeDropdown('source_type')"
               >
-                <option value="book">Sách / Giáo trình (@book)</option>
-                <option value="article">Bài báo khoa học (@article)</option>
-                <option value="report">
-                  Báo cáo tài chính / Báo cáo vĩ mô (@techreport)
-                </option>
-                <option value="slides">Slide bài giảng (@misc)</option>
-                <option value="dataset">Bộ dữ liệu / Bảng tính (@misc)</option>
-                <option value="misc">Khác (@misc)</option>
-              </select>
+                <select
+                  aria-label="Loại tài liệu"
+                  x-model="sourceMetaForm.source_type"
+                  class="hidden"
+                  tabindex="-1"
+                  aria-hidden="true"
+                >
+                  <option value="book">Sách / Giáo trình (@book)</option>
+                  <option value="article">Bài báo khoa học (@article)</option>
+                  <option value="report">
+                    Báo cáo tài chính / Báo cáo vĩ mô (@techreport)
+                  </option>
+                  <option value="slides">Slide bài giảng (@misc)</option>
+                  <option value="dataset">Bộ dữ liệu / Bảng tính (@misc)</option>
+                  <option value="misc">Khác (@misc)</option>
+                </select>
+                <button
+                  type="button"
+                  @click="toggleDropdown('source_type')"
+                  :aria-expanded="isDropdownOpen('source_type')"
+                  class="ed-dropdown-trigger px-3 py-2 text-[13.5px]"
+                  :class="isDropdownOpen('source_type') ? 'is-open' : ''"
+                >
+                  <span
+                    class="truncate"
+                    x-text="selectedSourceTypeLabel"
+                  ></span>
+                  <svg
+                    class="w-4 h-4 text-[#8b92a2] transition-transform shrink-0"
+                    :class="isDropdownOpen('source_type') ? 'rotate-180 text-[#eceef2]' : ''"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 9l-7 7-7-7"
+                    />
+                  </svg>
+                </button>
+                <div
+                  x-show="isDropdownOpen('source_type')"
+                  x-cloak
+                  x-transition.opacity.duration.100ms
+                  class="ed-dropdown-menu absolute left-0 right-0 bottom-full mb-1 max-h-56 overflow-y-auto z-50"
+                >
+                  <template
+                    x-for="opt in sourceTypeOptions"
+                    :key="`dd-st-${opt.value}`"
+                  >
+                    <button
+                      type="button"
+                      @click="sourceMetaForm.source_type = opt.value; closeDropdown('source_type')"
+                      class="ed-dropdown-item text-[13px]"
+                      :class="sourceMetaForm.source_type === opt.value ? 'is-selected' : ''"
+                    >
+                      <div class="min-w-0 flex-1 flex items-center justify-between gap-2">
+                        <span class="truncate" x-text="opt.label"></span>
+                        <span
+                          class="font-mono text-[11.5px] text-[#8b92a2] shrink-0"
+                          x-text="opt.badge"
+                        ></span>
+                      </div>
+                      <span
+                        x-show="sourceMetaForm.source_type === opt.value"
+                        class="ed-dropdown-check"
+                        >✓</span
+                      >
+                    </button>
+                  </template>
+                </div>
+              </div>
             </div>
             <div>
               <label class="block text-[13px] font-medium text-[#d1d5db] mb-1">

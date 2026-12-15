@@ -103,6 +103,7 @@ class Database:
             for row in conn.execute("PRAGMA table_info(projects)").fetchall()
         }
         migrations = (
+            ("initial_prompt", "TEXT NOT NULL DEFAULT ''"),
             ("failed_stage", "TEXT DEFAULT NULL"),
             ("google_doc_id", "TEXT DEFAULT NULL"),
             ("google_doc_url", "TEXT DEFAULT NULL"),
@@ -121,6 +122,7 @@ class Database:
                     slug TEXT UNIQUE NOT NULL,
                     title TEXT NOT NULL,
                     topic TEXT NOT NULL,
+                    initial_prompt TEXT NOT NULL DEFAULT '',
                     target_word_count INTEGER NOT NULL DEFAULT 2500,
                     language TEXT NOT NULL DEFAULT 'vi',
                     custom_instructions TEXT NOT NULL DEFAULT '',
@@ -482,21 +484,24 @@ class Database:
         """Insert a new essay project and return the persisted `Project` model."""
         now = _utc_now_iso()
         project_id = uuid.uuid4().hex[:12]
+        resolved_prompt = (payload.initial_prompt or payload.topic).strip()
+        resolved_topic = (payload.topic or resolved_prompt).strip()
         with self.connect() as conn:
             slug = self._generate_unique_slug(conn, payload.title)
             conn.execute(
                 """
                 INSERT INTO projects (
-                    id, slug, title, topic, target_word_count, language,
+                    id, slug, title, topic, initial_prompt, target_word_count, language,
                     custom_instructions, stage, failed_stage, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
                     slug,
-                    payload.title,
-                    payload.topic,
+                    payload.title.strip(),
+                    resolved_topic,
+                    resolved_prompt,
                     payload.target_word_count,
                     payload.language,
                     payload.custom_instructions,
@@ -506,6 +511,54 @@ class Database:
                     now,
                 ),
             )
+            row = conn.execute(
+                "SELECT * FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+            return self._row_to_project(conn, row)
+
+    def update_project(
+        self,
+        project_id: str,
+        *,
+        title: str | None = None,
+        topic: str | None = None,
+        initial_prompt: str | None = None,
+        target_word_count: int | None = None,
+        language: str | None = None,
+        custom_instructions: str | None = None,
+    ) -> Project | None:
+        """Update editable project fields (persisting `topic` and `initial_prompt` in sync)."""
+        updates: dict[str, Any] = {}
+        if title is not None and title.strip():
+            updates["title"] = title.strip()
+        resolved_prompt: str | None = None
+        if initial_prompt is not None and initial_prompt.strip():
+            resolved_prompt = initial_prompt.strip()
+        elif topic is not None and topic.strip():
+            resolved_prompt = topic.strip()
+        if resolved_prompt is not None:
+            updates["topic"] = resolved_prompt
+            updates["initial_prompt"] = resolved_prompt
+        if target_word_count is not None:
+            updates["target_word_count"] = int(target_word_count)
+        if language is not None and language in {"vi", "en"}:
+            updates["language"] = language
+        if custom_instructions is not None:
+            updates["custom_instructions"] = custom_instructions
+
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+            if existing is None:
+                return None
+            if updates:
+                updates["updated_at"] = _utc_now_iso()
+                set_clause = ", ".join(f"{col} = ?" for col in updates.keys())
+                conn.execute(
+                    f"UPDATE projects SET {set_clause} WHERE id = ?",
+                    (*updates.values(), project_id),
+                )
             row = conn.execute(
                 "SELECT * FROM projects WHERE id = ?", (project_id,)
             ).fetchone()
@@ -626,11 +679,17 @@ class Database:
         row_keys = set(row.keys())
         raw_failed_stage = row["failed_stage"] if "failed_stage" in row_keys else None
         failed_stage = StageStatus(raw_failed_stage) if raw_failed_stage else None
+        raw_initial_prompt = (
+            str(row["initial_prompt"] or "").strip()
+            if "initial_prompt" in row_keys
+            else ""
+        )
         return Project(
             id=row["id"],
             slug=row["slug"],
             title=row["title"],
             topic=row["topic"],
+            initial_prompt=raw_initial_prompt or row["topic"],
             target_word_count=row["target_word_count"],
             language=row["language"],
             custom_instructions=row["custom_instructions"],

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class StageStatus(str, Enum):
@@ -59,10 +59,33 @@ class ProjectCreate(BaseModel):
     """Payload for creating a new essay project."""
 
     title: str = Field(min_length=1, max_length=200)
-    topic: str = Field(min_length=1, max_length=4000)
+    topic: str = Field(default="", max_length=4000)
+    initial_prompt: str = Field(default="", max_length=4000)
     target_word_count: int = Field(default=2500, ge=200, le=50000)
     language: Literal["vi", "en"] = "vi"
     custom_instructions: str = ""
+
+    @model_validator(mode="after")
+    def _sync_topic_and_initial_prompt(self) -> ProjectCreate:
+        clean_topic = self.topic.strip()
+        clean_prompt = self.initial_prompt.strip()
+        resolved = clean_prompt or clean_topic
+        if not resolved:
+            raise ValueError("Either 'topic' or 'initial_prompt' must be non-empty.")
+        self.topic = clean_topic or resolved
+        self.initial_prompt = clean_prompt or resolved
+        return self
+
+
+class ProjectUpdate(BaseModel):
+    """Payload for updating editable project context fields (prompt/topic, title, target words, language)."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    topic: str | None = Field(default=None, min_length=1, max_length=4000)
+    initial_prompt: str | None = Field(default=None, min_length=1, max_length=4000)
+    target_word_count: int | None = Field(default=None, ge=200, le=50000)
+    language: Literal["vi", "en"] | None = None
+    custom_instructions: str | None = None
 
 
 class Project(BaseModel):
@@ -72,6 +95,7 @@ class Project(BaseModel):
     slug: str
     title: str
     topic: str
+    initial_prompt: str = ""
     target_word_count: int = Field(default=2500, ge=200, le=50000)
     language: Literal["vi", "en"] = "vi"
     custom_instructions: str = ""
@@ -82,6 +106,12 @@ class Project(BaseModel):
     files: list[FileItem] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @model_validator(mode="after")
+    def _ensure_initial_prompt(self) -> Project:
+        if not self.initial_prompt.strip() and self.topic.strip():
+            self.initial_prompt = self.topic.strip()
+        return self
 
 
 class SourceMetadata(BaseModel):

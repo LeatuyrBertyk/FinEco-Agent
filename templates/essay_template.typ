@@ -119,7 +119,7 @@
 )
 
 #align(center)[
-  #block(below: 0.55em)[
+  #block(above: 0pt, below: 1.4em)[
     #text(
       font: ("Fira Sans", "DejaVu Sans", "DejaVu Serif"),
       size: 18pt,
@@ -127,18 +127,7 @@
       fill: rgb("#0f172a"),
     )[{{DISPLAY_TITLE}}]
   ]
-  {{SUBTITLE_BLOCK}}
-  #block(below: 0.8em)[
-    #text(
-      font: ("Fira Sans", "DejaVu Sans"),
-      size: 9.5pt,
-      fill: luma(95),
-    )[{{META_LINE}}]
-  ]
-  #line(length: 100%, stroke: 0.7pt + rgb("#cbd5e1"))
 ]
-
-#v(0.7em)
 
 {{BODY}}
 

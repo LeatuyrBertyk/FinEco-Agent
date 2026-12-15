@@ -1193,7 +1193,7 @@ def render_typst_document(
 
 
 def find_typst_binary(typst_bin: str = "typst") -> str | None:
-    """Locate the `typst` CLI executable on PATH or at an explicit path."""
+    """Locate the `typst` CLI executable on PATH, bundled inside frozen binaries, or at an explicit path."""
     if not typst_bin or not typst_bin.strip():
         return None
     candidate = typst_bin.strip()
@@ -1202,7 +1202,21 @@ def find_typst_binary(typst_bin: str = "typst") -> str | None:
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
         return None
-    return shutil.which(candidate)
+    found = shutil.which(candidate)
+    if found:
+        return found
+    if candidate.lower() in {"typst", "typst.exe"}:
+        from app.config import get_bundle_root, get_executable_dir
+
+        bin_name = "typst.exe" if os.name == "nt" else "typst"
+        for bundled in (
+            get_bundle_root() / "bin" / bin_name,
+            get_executable_dir() / bin_name,
+            get_executable_dir() / "bin" / bin_name,
+        ):
+            if bundled.is_file() and os.access(bundled, os.X_OK):
+                return str(bundled)
+    return None
 
 
 def _strip_typst_code_fences(raw_text: str) -> str:

@@ -816,10 +816,15 @@ def generate_matplotlib_chart(
             "MPLCONFIGDIR": str(mpl_cache_dir),
             "PYTHONIOENCODING": "utf-8",
         }
+        for key in ("TEMP", "TMP", "SYSTEMROOT", "COMSPEC", "LOCALAPPDATA", "USERPROFILE", "LD_LIBRARY_PATH"):
+            if key in os.environ:
+                env[key] = os.environ[key]
+
+        from app.config import build_python_script_cmd
 
         try:
             proc = subprocess.run(
-                [sys.executable, "-I", str(runner_script_path)],
+                build_python_script_cmd(runner_script_path, isolated=True),
                 cwd=tmp_dir_str,
                 capture_output=True,
                 text=True,

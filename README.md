@@ -10,9 +10,10 @@
 - [Tính năng nổi bật](#tính-năng-nổi-bật)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Yêu cầu hệ thống](#yêu-cầu-hệ-thống)
-- [Cài đặt nhanh](#cài-đặt-nhanh)
+- [Chạy nhanh bằng 1 file thực thi (One-Click)](#chạy-nhanh-bằng-1-file-thực-thi-one-click)
+- [Cài đặt và khởi chạy từ mã nguồn](#cài-đặt-và-khởi-chạy-từ-mã-nguồn)
 - [Cấu hình biến môi trường](#cấu-hình-biến-môi-trường)
-- [Danh sách lệnh (Commands)](#danh-sách-lệnh-commands)
+- [Danh sách lệnh](#danh-sách-lệnh)
 - [Đánh giá Offline & Bảo mật](#đánh-giá-offline--bảo-mật)
 
 ---
@@ -76,6 +77,9 @@ FinEco-Agent/
 │   ├── pipeline/                # Orchestrator 6 giai đoạn, SectionWriterAgent, WorkflowState
 │   ├── schemas/                 # Pydantic models cho Project, Profile, Pipeline
 │   └── services/                # AgentLoop, ToolRegistry, HybridRAG, Memory, Security, Verifier, Compiler, Exporters
+├── launcher.py                  # Entrypoint chạy 1 chạm (tự mở trình duyệt, hỗ trợ PyInstaller)
+├── packaging/                   # Cấu hình PyInstaller (.spec) & script đóng gói đa nền tảng
+├── .github/workflows/           # GitHub Actions tự build file chạy Linux / Windows / macOS
 ├── mcp_server.py                # MCP Server (stdio & streamable_http) với SHA-256 Tool Pinning
 ├── evals/                       # Bộ kiểm thử hồi quy offline (cases.json, baseline.json, run_eval.py)
 ├── skills/                      # Kỹ năng Progressive Disclosure (finecon-academic-authoring, academic-prose-humanizer)
@@ -83,7 +87,7 @@ FinEco-Agent/
 ├── static/                      # JS (Alpine.js + HTMX + SSE) & CSS giao diện Dark Slate
 ├── tests/                       # Bộ unit & integration tests (Phase 1 -> Phase 15)
 ├── AGENTS.md                    # Quy tắc bất biến của Harness (nạp vào Static Prefix)
-├── Makefile                     # Tập lệnh chuẩn hóa cho phát triển, kiểm thử, eval & MCP
+├── Makefile                     # Tập lệnh chuẩn hóa cho phát triển, kiểm thử, eval, build & MCP
 ├── requirements.txt             # Danh sách thư viện Python
 ├── pyproject.toml               # Cấu hình package, CLI entrypoints & pytest
 └── .env.example                 # Mẫu biến môi trường (an toàn, không chứa key thật)
@@ -102,16 +106,38 @@ FinEco-Agent/
 
 ---
 
-## Cài đặt và khởi chạy
+## Chạy nhanh bằng 1 file thực thi (One-Click)
+
+Bạn có thể đóng gói toàn bộ **FinEco Agent** thành **1 file thực thi độc lập duy nhất** (`dist/FinEco-Agent` trên Linux/macOS hoặc `dist/FinEco-Agent.exe` trên Windows) để chia sẻ cho mọi người dùng ngay mà không cần cài Python hay thư viện:
 
 ```bash
-# 1. Create virtutal environment and install dependencies
+# 1. Cài PyInstaller (chỉ cần 1 lần trên máy build)
+.venv/bin/pip install pyinstaller
+
+# 2. Đóng gói 1 file chạy độc lập (tự tích hợp sẵn Typst nếu máy có)
+make build-exe
+# Hoặc: python packaging/build.py --clean
+# Trên Linux có thể kèm --install-desktop để thêm biểu tượng vào menu ứng dụng
+```
+
+### Cách người dùng sử dụng file đã đóng gói
+
+- **Chạy 1 chạm**: Nhấp đúp vào `FinEco-Agent` (Linux/macOS) hoặc `FinEco-Agent.exe` (Windows) — ứng dụng sẽ tự chọn cổng trống (`8000` hoặc kế tiếp), khởi động máy chủ cục bộ và **tự động mở trình duyệt**. Nếu FinEco Agent đang chạy sẵn, bấm lại sẽ tự mở lại tab trình duyệt thay vì báo lỗi trùng cổng.
+- **Dữ liệu & API Key**: Mặc định lưu gọn tại thư mục người dùng (`~/.local/share/FinEco-Agent` trên Linux, `%LOCALAPPDATA%\FinEco-Agent` trên Windows, `~/Library/Application Support/FinEco-Agent` trên macOS). Bạn có thể nhập Gemini/OpenAI API key trực tiếp trên giao diện **Settings**, hoặc chạy với `--portable` để lưu toàn bộ dữ liệu vào thư mục `fineco_data/` ngay cạnh file chạy.
+- **Tự động build đa nền tảng (Windows / Linux / macOS)**: Repo đã tích hợp workflow [`.github/workflows/build-release.yml`](.github/workflows/build-release.yml) — chỉ cần chạy tay trong tab **GitHub Actions** (`Run workflow`) hoặc đẩy tag `v1.0.0` để tự động xuất file chạy cho cả 3 hệ điều hành.
+
+---
+
+## Cài đặt và khởi chạy từ mã nguồn
+
+```bash
+# 1. Create virtual environment and install dependencies
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 
-# 2. Create .env file from example and fill yout local API key
+# 2. Create .env file from example and fill your local API key
 cp .env.example .env
 
 # 3. Start Web UI (default at http://127.0.0.1:8000)
@@ -157,8 +183,9 @@ make venv          # Create new virtual environment
 make install       # Install all dependencies from requirements.txt
 make dev           # Start Web UI with developer mode (auto-reload)
 make run           # Start Web UI with stable mode
+make build-exe     # Build standalone one-click executable in dist/FinEco-Agent
 make test          # Run all pytest suite
-make eval          # Run đánh regression evaluation offline (k=3)
+make eval          # Run offline regression evaluation (k=3)
 make mcp-stdio     # Start MCP Server via protocol stdio
 make mcp-http      # Start MCP Server via streamable_http (default port :8765)
 make check-syntax  # Check syntax of all Python source code

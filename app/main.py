@@ -1539,7 +1539,7 @@ def create_app(
                 "nine_router_api_key": model_cfg["nine_router_api_key"],
                 "hermes_prose_model": model_cfg["hermes_prose_model"],
                 "use_9router_for_prose": model_cfg["use_9router_for_prose"],
-                "typst_available": bool(shutil.which("typst")),
+                "typst_available": find_typst_binary() is not None,
             },
         )
 
@@ -1548,7 +1548,7 @@ def create_app(
         return {
             "status": "ok",
             "phase": "5",
-            "typst_available": bool(shutil.which("typst")),
+            "typst_available": find_typst_binary() is not None,
             "pandoc_available": bool(shutil.which("pandoc")),
             "xelatex_available": bool(shutil.which("xelatex")),
         }

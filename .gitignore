@@ -29,6 +29,20 @@ htmlcov/
 *.egg-info/
 dist/
 build/
+release-assets/
+release-artifacts/
+*.spec
+!packaging/fineco_agent.spec
+packaging/icon.png
+packaging/icon.ico
+/FinEco-Agent
+/FinEco-Agent.exe
+*.AppImage
+*.dmg
+
+# Portable one-click runtime data
+fineco_data/
+.fineco_portable
 
 # Runtime databases, workspaces, traces & auto-learned drafts
 *.db

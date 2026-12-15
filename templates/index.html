@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>
-      {{ app_title | default("FinEco Agent") }} — Nghiên cứu Tài chính,
-      Ngân hàng &amp; Kinh tế
+      {{ app_title | default("FinEco Agent") }} — Finance, Banking &amp;
+      Economics Research
     </title>
 
     <!-- Fonts: Inter + JetBrains Mono -->
@@ -43,7 +43,7 @@
     </script>
 
     <!-- Editorial Minimalist Workstation Styles -->
-    <link rel="stylesheet" href="/static/css/custom.css?v=slate6" />
+    <link rel="stylesheet" href="/static/css/custom.css?v=slate7" />
 
     <!-- Initial Runtime Model Config (hydrated from SQLite app_settings / .env) -->
     <script>
@@ -65,7 +65,7 @@
 
     <!-- HTMX & Alpine.js (CDN, Zero Build Step) -->
     <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
-    <script src="/static/js/app.js?v=slate6" defer></script>
+    <script src="/static/js/app.js?v=slate7" defer></script>
     <script
       src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"
       defer
@@ -85,12 +85,12 @@
     <header
       class="h-[52px] shrink-0 bg-[#141518] border-b border-[#2b2f38] px-3.5 flex items-center justify-between gap-3 z-30"
     >
-      <!-- LEFT CLUSTER: Sidebar Toggle + Logo + FinEco Agent + Model Selector + API Keys -->
+      <!-- LEFT CLUSTER: Sidebar Toggle + Logo + FinEco Agent + Unified Models & API Keys Button -->
       <div class="flex items-center gap-2 shrink-0 min-w-0">
         <button
           type="button"
           @click="sidebarCollapsed = !sidebarCollapsed"
-          :title="sidebarCollapsed ? 'Hiện cột tài liệu trái' : 'Ẩn cột tài liệu trái'"
+          :title="sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'"
           aria-label="Toggle left sidebar"
           class="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#21242b] transition-colors shrink-0"
         >
@@ -148,903 +148,56 @@
           aria-hidden="true"
         ></span>
 
-        <!-- 1. Model Selector Popover (Left, next to Brand Name) -->
-        <div
-          class="relative flex items-center"
-          @click.outside="if (showModelPopover) { showModelPopover = false; closeDropdown(); }"
-        >
-          <button
-            id="header-model-selector-btn"
-            type="button"
-            @click="toggleModelPopover()"
-            class="h-8 inline-flex items-center gap-1.5 px-2.5 rounded border text-[13px] whitespace-nowrap transition-colors"
-            :class="showModelPopover
-              ? 'bg-[#282c34] border-[#4b5563] text-[#eceef2]'
-              : 'bg-[#21242b] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:text-[#eceef2]'"
-            :title="modelConfig.use_9router_for_prose && modelConfig.prose_writer_active_provider === '9router'
-              ? `9Router Hermes Prose: ${modelConfig.hermes_prose_model} @ ${modelConfig.nine_router_base_url} | Data/Code (Gemini): ${modelConfig.model_data_code}`
-              : `Data/Code (Gemini): ${modelConfig.model_data_code} | Prose Writer: ${modelConfig.model_prose_writer || modelConfig.model_smart} (${modelConfig.prose_writer_active_provider === 'openai_compat' ? 'External API' : 'Gemini'})`"
-          >
-            <span
-              class="inline-block w-2 h-2 rounded-full shrink-0"
-              :class="{
-                'status-dot-ok': modelConfig.use_9router_for_prose && nineRouterStatus.connected,
-                'status-dot-accent': !(modelConfig.use_9router_for_prose && nineRouterStatus.connected) && sseState === 'connected',
-                'status-dot-warn': !(modelConfig.use_9router_for_prose && nineRouterStatus.connected) && sseState === 'connecting',
-                'status-dot-err': !(modelConfig.use_9router_for_prose && nineRouterStatus.connected) && sseState === 'error',
-                'status-dot-idle': !(modelConfig.use_9router_for_prose && nineRouterStatus.connected) && sseState === 'idle',
-              }"
-            ></span>
-            <span
-              class="font-mono text-[13px] max-w-[175px] truncate"
-              x-text="primaryHeaderModelName"
-              >{% if use_9router_for_prose and prose_writer_active_provider == '9router' %}Hermes · Gemini{% else %}{{ model_data_code | default(model_smart) }}{% endif %}</span
-            >
-            <svg
-              class="w-3.5 h-3.5 text-[#6b7280] transition-transform shrink-0"
-              :class="showModelPopover ? 'rotate-180 text-[#eceef2]' : ''"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </button>
-
-          <!-- Model Settings Dropdown Popover -->
-          <div
-            id="header-model-popover"
-            x-show="showModelPopover"
-            x-cloak
-            x-transition.opacity.duration.100ms
-            class="ed-popover-panel absolute left-0 top-full mt-1.5 w-[440px] max-w-[94vw] max-h-[82vh] overflow-y-auto p-4 z-40 space-y-3.5"
-          >
-            <!-- Popover Header + Refresh Button -->
-            <div
-              class="flex items-center justify-between gap-2 pb-2.5 border-b border-[#242830]"
-            >
-              <div class="min-w-0">
-                <div
-                  class="text-[14px] font-semibold text-[#eceef2] flex items-center gap-2"
-                >
-                  <span>Multi-LLM Task Router</span>
-                  <span
-                    x-show="availableModels.length > 0"
-                    class="px-2 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[12.5px] font-mono tabular-nums text-[#9ca3af]"
-                    x-text="`${availableModels.length} Gemini`"
-                  ></span>
-                </div>
-                <p class="text-[13px] text-[#9ca3af] mt-0.5 leading-snug">
-                  9Router (Hermes) cho viết bài &amp; phản biện · Gemini cho PDF
-                  Data, Plan &amp; Quant Code. Lưu trực tiếp SQLite.
-                </p>
-              </div>
-              <button
-                type="button"
-                @click="loadAvailableModels(true)"
-                :disabled="isLoadingModels"
-                title="Refresh available models from Gemini API"
-                class="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[13px] font-medium disabled:opacity-50 shrink-0"
-              >
-                <svg
-                  class="w-3.5 h-3.5"
-                  :class="isLoadingModels ? 'animate-spin' : ''"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                  />
-                </svg>
-                <span
-                  x-text="isLoadingModels ? 'Loading...' : 'Refresh'"
-                ></span>
-              </button>
-            </div>
-
-            <!-- API Warning Notice -->
-            <div
-              x-show="modelsError"
-              class="rounded status-badge-warn px-3 py-2 text-[13px] leading-snug"
-              x-text="modelsError"
-            ></div>
-
-            <!-- GROUP 1: Data / Code Model (Gemini) -->
-            <div
-              class="rounded bg-[#15171c] border border-[#2b2f38] p-3 space-y-2.5"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <label
-                  for="model-data-code-select"
-                  class="text-[13px] font-semibold text-[#eceef2]"
-                >
-                  1. Data/Code Model (Gemini)
-                </label>
-                <span class="text-[12.5px] text-[#6b7280]"
-                  >PDF Tables · Plan JSON · Quant</span
-                >
-              </div>
-              <div
-                class="relative"
-                @click.outside="closeDropdown('model_data_code')"
-              >
-                <select
-                  id="model-data-code-select"
-                  x-model="modelDraft.model_data_code"
-                  class="hidden"
-                  tabindex="-1"
-                  aria-hidden="true"
-                >
-                  <template
-                    x-for="m in modelSelectOptions"
-                    :key="`datacode-${m}`"
-                  >
-                    <option :value="m" x-text="m"></option>
-                  </template>
-                </select>
-                <button
-                  type="button"
-                  @click="toggleDropdown('model_data_code')"
-                  :aria-expanded="isDropdownOpen('model_data_code')"
-                  class="ed-dropdown-trigger px-2.5 py-2 text-[13.5px] font-mono"
-                  :class="isDropdownOpen('model_data_code') ? 'is-open' : ''"
-                >
-                  <span
-                    class="truncate"
-                    x-text="modelDraft.model_data_code || 'Chọn model Gemini...'"
-                  ></span>
-                  <svg
-                    class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                    :class="isDropdownOpen('model_data_code') ? 'rotate-180 text-[#eceef2]' : ''"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M19 9l-7 7-7-7"
-                    />
-                  </svg>
-                </button>
-                <div
-                  x-show="isDropdownOpen('model_data_code')"
-                  x-cloak
-                  x-transition.opacity.duration.100ms
-                  class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-56 overflow-y-auto z-50"
-                >
-                  <template
-                    x-for="m in modelSelectOptions"
-                    :key="`dd-datacode-${m}`"
-                  >
-                    <button
-                      type="button"
-                      @click="modelDraft.model_data_code = m; closeDropdown('model_data_code')"
-                      class="ed-dropdown-item font-mono text-[13px]"
-                      :class="modelDraft.model_data_code === m ? 'is-selected' : ''"
-                    >
-                      <span class="truncate" x-text="m"></span>
-                      <span
-                        x-show="modelDraft.model_data_code === m"
-                        class="ed-dropdown-check"
-                        >✓</span
-                      >
-                    </button>
-                  </template>
-                </div>
-              </div>
-              <div class="grid grid-cols-2 gap-2 pt-0.5">
-                <div>
-                  <label
-                    for="model-smart-select"
-                    class="text-[12.5px] text-[#9ca3af] block mb-1"
-                    >Gemini Smart (Fallback)</label
-                  >
-                  <div
-                    class="relative"
-                    @click.outside="closeDropdown('model_smart')"
-                  >
-                    <select
-                      id="model-smart-select"
-                      x-model="modelDraft.model_smart"
-                      class="hidden"
-                      tabindex="-1"
-                      aria-hidden="true"
-                    >
-                      <template
-                        x-for="m in modelSelectOptions"
-                        :key="`smart-${m}`"
-                      >
-                        <option :value="m" x-text="m"></option>
-                      </template>
-                    </select>
-                    <button
-                      type="button"
-                      @click="toggleDropdown('model_smart')"
-                      :aria-expanded="isDropdownOpen('model_smart')"
-                      class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
-                      :class="isDropdownOpen('model_smart') ? 'is-open' : ''"
-                    >
-                      <span
-                        class="truncate"
-                        x-text="modelDraft.model_smart || 'Chọn...'"
-                      ></span>
-                      <svg
-                        class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                        :class="isDropdownOpen('model_smart') ? 'rotate-180 text-[#eceef2]' : ''"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width="2"
-                          d="M19 9l-7 7-7-7"
-                        />
-                      </svg>
-                    </button>
-                    <div
-                      x-show="isDropdownOpen('model_smart')"
-                      x-cloak
-                      x-transition.opacity.duration.100ms
-                      class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
-                    >
-                      <template
-                        x-for="m in modelSelectOptions"
-                        :key="`dd-smart-${m}`"
-                      >
-                        <button
-                          type="button"
-                          @click="modelDraft.model_smart = m; closeDropdown('model_smart')"
-                          class="ed-dropdown-item font-mono text-[12.5px]"
-                          :class="modelDraft.model_smart === m ? 'is-selected' : ''"
-                        >
-                          <span class="truncate" x-text="m"></span>
-                          <span
-                            x-show="modelDraft.model_smart === m"
-                            class="ed-dropdown-check"
-                            >✓</span
-                          >
-                        </button>
-                      </template>
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label
-                    for="model-fast-select"
-                    class="text-[12.5px] text-[#9ca3af] block mb-1"
-                    >Gemini Fast</label
-                  >
-                  <div
-                    class="relative"
-                    @click.outside="closeDropdown('model_fast')"
-                  >
-                    <select
-                      id="model-fast-select"
-                      x-model="modelDraft.model_fast"
-                      class="hidden"
-                      tabindex="-1"
-                      aria-hidden="true"
-                    >
-                      <template
-                        x-for="m in modelSelectOptions"
-                        :key="`fast-${m}`"
-                      >
-                        <option :value="m" x-text="m"></option>
-                      </template>
-                    </select>
-                    <button
-                      type="button"
-                      @click="toggleDropdown('model_fast')"
-                      :aria-expanded="isDropdownOpen('model_fast')"
-                      class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
-                      :class="isDropdownOpen('model_fast') ? 'is-open' : ''"
-                    >
-                      <span
-                        class="truncate"
-                        x-text="modelDraft.model_fast || 'Chọn...'"
-                      ></span>
-                      <svg
-                        class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                        :class="isDropdownOpen('model_fast') ? 'rotate-180 text-[#eceef2]' : ''"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width="2"
-                          d="M19 9l-7 7-7-7"
-                        />
-                      </svg>
-                    </button>
-                    <div
-                      x-show="isDropdownOpen('model_fast')"
-                      x-cloak
-                      x-transition.opacity.duration.100ms
-                      class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
-                    >
-                      <template
-                        x-for="m in modelSelectOptions"
-                        :key="`dd-fast-${m}`"
-                      >
-                        <button
-                          type="button"
-                          @click="modelDraft.model_fast = m; closeDropdown('model_fast')"
-                          class="ed-dropdown-item font-mono text-[12.5px]"
-                          :class="modelDraft.model_fast === m ? 'is-selected' : ''"
-                        >
-                          <span class="truncate" x-text="m"></span>
-                          <span
-                            x-show="modelDraft.model_fast === m"
-                            class="ed-dropdown-check"
-                            >✓</span
-                          >
-                        </button>
-                      </template>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- GROUP 2: 9Router (Hermes Prose Engine) & Prose Writer Model -->
-            <div
-              class="rounded bg-[#15171c] border border-[#2b2f38] p-3 space-y-2.5"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 min-w-0">
-                  <span
-                    class="inline-block w-2 h-2 rounded-full shrink-0"
-                    :class="nineRouterStatus.connected ? 'status-dot-ok' : (nineRouterStatus.checked ? 'status-dot-err' : 'status-dot-idle')"
-                    :title="nineRouterStatus.connected ? '9Router Connected' : (nineRouterStatus.error || 'Chưa kiểm tra kết nối 9Router')"
-                  ></span>
-                  <span class="text-[13px] font-semibold text-[#eceef2] truncate">
-                    2. 9Router (Hermes Prose Engine)
-                  </span>
-                </div>
-                <label
-                  class="inline-flex items-center gap-1.5 cursor-pointer shrink-0 select-none"
-                >
-                  <input
-                    id="popover-use-9router-toggle"
-                    type="checkbox"
-                    x-model="modelDraft.use_9router_for_prose"
-                    class="w-4 h-4 rounded border-[#30343d] bg-[#202227]"
-                  />
-                  <span
-                    class="px-2 py-0.5 rounded text-[12.5px] font-mono border"
-                    :class="modelDraft.use_9router_for_prose
-                      ? 'status-badge-ok'
-                      : 'status-badge-neutral'"
-                    x-text="modelDraft.use_9router_for_prose ? '9Router ON' : 'Gemini Only'"
-                  ></span>
-                </label>
-              </div>
-              <p class="text-[13px] text-[#9ca3af] leading-snug">
-                Prose Writer Model: chuyển Writer, DialecticalAgent, Critic
-                &amp; Humanizer sang Hermes qua 9Router. Tự động dự phòng sang
-                Gemini nếu 9Router gặp lỗi.
-              </p>
-
-              <!-- 9Router Fields -->
-              <div class="space-y-2">
-                <div class="grid grid-cols-1 gap-2">
-                  <div>
-                    <label
-                      for="popover-nine-router-url"
-                      class="text-[12.5px] text-[#9ca3af] block mb-1"
-                      >9Router Base URL</label
-                    >
-                    <input
-                      id="popover-nine-router-url"
-                      type="text"
-                      x-model="modelDraft.nine_router_base_url"
-                      placeholder="http://localhost:20128/v1"
-                      class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
-                    />
-                  </div>
-                  <div class="flex items-end gap-2">
-                    <div class="flex-1 min-w-0">
-                      <label
-                        for="popover-nine-router-key"
-                        class="text-[12.5px] text-[#9ca3af] block mb-1"
-                        >9Router API Key</label
-                      >
-                      <input
-                        id="popover-nine-router-key"
-                        type="password"
-                        x-model="modelDraft.nine_router_api_key"
-                        placeholder="9router"
-                        class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
-                      />
-                    </div>
-                    <button
-                      id="popover-fetch-9router-btn"
-                      type="button"
-                      @click="fetch9RouterModels('popover')"
-                      :disabled="isLoading9RouterModels"
-                      class="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-[13px] font-medium shrink-0 disabled:opacity-50"
-                      title="Tải danh sách model từ 9Router (/models)"
-                    >
-                      <span
-                        class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-                        :class="nineRouterStatus.connected ? 'status-dot-ok' : (nineRouterStatus.checked ? 'status-dot-err' : 'status-dot-idle')"
-                      ></span>
-                      <span
-                        x-text="isLoading9RouterModels ? 'Fetching...' : 'Fetch Models'"
-                      ></span>
-                    </button>
-                  </div>
-                </div>
-
-                <!-- 9Router Connection Status Feedback -->
-                <div
-                  x-show="nineRouterStatus.checked"
-                  class="rounded px-2.5 py-1.5 text-[13px] font-mono flex items-center justify-between gap-2"
-                  :class="nineRouterStatus.connected ? 'status-badge-ok' : 'status-badge-warn'"
-                >
-                  <span
-                    class="truncate"
-                    x-text="nineRouterStatus.connected
-                      ? `Connected · ${nineRouterModels.length} model(s)`
-                      : (nineRouterStatus.error || 'Không kết nối được 9Router (sẽ fallback Gemini)')"
-                  ></span>
-                </div>
-
-                <!-- Quick Hermes Presets -->
-                <div class="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-3-llama-3.1-70b'; modelDraft.use_9router_for_prose = true"
-                    class="btn-secondary px-2 py-1 rounded text-[12.5px] font-mono"
-                  >
-                    Hermes-3 70B
-                  </button>
-                  <button
-                    type="button"
-                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-3-llama-3.1-8b'; modelDraft.use_9router_for_prose = true"
-                    class="btn-secondary px-2 py-1 rounded text-[12.5px] font-mono"
-                  >
-                    Hermes-3 8B
-                  </button>
-                  <button
-                    type="button"
-                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-4-70b'; modelDraft.use_9router_for_prose = true"
-                    class="btn-secondary px-2 py-1 rounded text-[12.5px] font-mono"
-                  >
-                    Hermes-4 70B
-                  </button>
-                </div>
-
-                <!-- Hermes Model ID: Select from fetched list OR free-text input -->
-                <div class="space-y-1.5">
-                  <label
-                    for="popover-hermes-model-input"
-                    class="text-[12.5px] text-[#9ca3af] block"
-                    >Hermes Model ID (chọn hoặc nhập tự do)</label
-                  >
-                  <div
-                    x-show="nineRouterModels.length > 0"
-                    class="relative"
-                    @click.outside="closeDropdown('popover_9router')"
-                  >
-                    <select
-                      aria-label="Chọn model từ 9Router"
-                      @change="if ($event.target.value) modelDraft.hermes_prose_model = $event.target.value"
-                      :value="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : ''"
-                      class="hidden"
-                      tabindex="-1"
-                      aria-hidden="true"
-                    >
-                      <option value="">-- Chọn model từ 9Router --</option>
-                      <template
-                        x-for="m in nineRouterModels"
-                        :key="`popover-nr-${m}`"
-                      >
-                        <option :value="m" x-text="m"></option>
-                      </template>
-                    </select>
-                    <button
-                      type="button"
-                      @click="toggleDropdown('popover_9router')"
-                      :aria-expanded="isDropdownOpen('popover_9router')"
-                      class="ed-dropdown-trigger px-2.5 py-1.5 text-[13px] font-mono"
-                      :class="isDropdownOpen('popover_9router') ? 'is-open' : ''"
-                    >
-                      <span
-                        class="truncate"
-                        :class="nineRouterModels.includes(modelDraft.hermes_prose_model) ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
-                        x-text="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : 'Chọn model từ 9Router (Hermes ưu tiên đầu)...'"
-                      ></span>
-                      <svg
-                        class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                        :class="isDropdownOpen('popover_9router') ? 'rotate-180 text-[#eceef2]' : ''"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width="2"
-                          d="M19 9l-7 7-7-7"
-                        />
-                      </svg>
-                    </button>
-                    <div
-                      x-show="isDropdownOpen('popover_9router')"
-                      x-cloak
-                      x-transition.opacity.duration.100ms
-                      class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto z-50"
-                    >
-                      <template
-                        x-for="m in nineRouterModels"
-                        :key="`dd-popover-nr-${m}`"
-                      >
-                        <button
-                          type="button"
-                          @click="modelDraft.hermes_prose_model = m; closeDropdown('popover_9router')"
-                          class="ed-dropdown-item font-mono text-[13px]"
-                          :class="modelDraft.hermes_prose_model === m ? 'is-selected' : ''"
-                        >
-                          <span class="truncate" x-text="m"></span>
-                          <span
-                            x-show="modelDraft.hermes_prose_model === m"
-                            class="ed-dropdown-check"
-                            >✓</span
-                          >
-                        </button>
-                      </template>
-                    </div>
-                  </div>
-                  <input
-                    id="popover-hermes-model-input"
-                    type="text"
-                    x-model="modelDraft.hermes_prose_model"
-                    placeholder="nousresearch/hermes-3-llama-3.1-70b"
-                    class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
-                  />
-                </div>
-              </div>
-
-              <!-- Optional Legacy External Prose Writer (OpenRouter / Groq) -->
-              <div class="pt-1.5 border-t border-[#242830]">
-                <button
-                  type="button"
-                  @click="showLegacyProseFields = !showLegacyProseFields"
-                  class="text-[13px] text-[#9ca3af] hover:text-[#eceef2] flex items-center gap-1.5 transition-colors"
-                >
-                  <span x-text="showLegacyProseFields ? '▾' : '▸'"></span>
-                  <span>Tùy chọn khác: External Prose Writer (OpenRouter / Groq)</span>
-                </button>
-                <div
-                  x-show="showLegacyProseFields"
-                  x-cloak
-                  class="mt-2 space-y-2"
-                >
-                  <div>
-                    <label
-                      for="model-prose-writer-input"
-                      class="text-[12.5px] text-[#9ca3af] block mb-1"
-                      >Model ID (Claude / GPT / DeepSeek / Qwen / Llama)</label
-                    >
-                    <input
-                      id="model-prose-writer-input"
-                      type="text"
-                      x-model="modelDraft.model_prose_writer"
-                      placeholder="anthropic/claude-3.7-sonnet hoặc để trống"
-                      class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      for="prose-writer-base-url-input"
-                      class="text-[12.5px] text-[#9ca3af] block mb-1"
-                      >OpenAI-Compatible Base URL</label
-                    >
-                    <input
-                      id="prose-writer-base-url-input"
-                      type="text"
-                      x-model="modelDraft.prose_writer_base_url"
-                      placeholder="https://openrouter.ai/api/v1"
-                      class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      for="prose-writer-api-key-input"
-                      class="text-[12.5px] text-[#9ca3af] block mb-1"
-                    >
-                      Prose Writer API Key
-                      <span
-                        x-show="modelConfig.prose_writer_api_key_configured"
-                        class="status-text-ok ml-1"
-                        >(Đã lưu)</span
-                      >
-                    </label>
-                    <input
-                      id="prose-writer-api-key-input"
-                      type="password"
-                      x-model="modelDraft.prose_writer_api_key"
-                      :placeholder="modelConfig.prose_writer_api_key_configured ? '•••••••• (nhập key mới để cập nhật)' : 'sk-or-v1-... / sk-... / gsk_...'"
-                      class="ed-input w-full rounded text-[13px] font-mono px-2.5 py-1.5"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Ordered Fallback Models Chain -->
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-[13px] font-medium text-[#d1d5db]">
-                  Fallback Models (Priority Order)
-                </span>
-                <span
-                  class="text-[12.5px] font-mono tabular-nums text-[#6b7280]"
-                  x-text="`${modelDraft.model_fallbacks.length} configured`"
-                ></span>
-              </div>
-
-              <div
-                x-show="modelDraft.model_fallbacks.length === 0"
-                class="rounded border border-dashed border-[#3c4250] px-3 py-2 text-[13px] text-[#6b7280] text-center"
-              >
-                No fallback models configured.
-              </div>
-
-              <div
-                x-show="modelDraft.model_fallbacks.length > 0"
-                class="space-y-1.5 max-h-36 overflow-y-auto pr-0.5"
-              >
-                <template
-                  x-for="(fb, idx) in modelDraft.model_fallbacks"
-                  :key="`fb-${fb}-${idx}`"
-                >
-                  <div
-                    class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#21242b] border border-[#2b2f38]"
-                  >
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <span
-                        class="text-[12.5px] font-mono tabular-nums text-[#6b7280] w-5 shrink-0"
-                        x-text="`${idx + 1}.`"
-                      ></span>
-                      <span
-                        class="text-[13px] font-mono text-[#eceef2] truncate"
-                        :title="fb"
-                        x-text="fb"
-                      ></span>
-                    </div>
-                    <div class="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        @click="moveFallbackModel(idx, -1)"
-                        :disabled="idx === 0"
-                        title="Move up"
-                        class="p-1 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#282c34] disabled:opacity-30 disabled:cursor-not-allowed"
-                      >
-                        <svg
-                          class="w-3.5 h-3.5"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M5 15l7-7 7 7"
-                          />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        @click="moveFallbackModel(idx, 1)"
-                        :disabled="idx === modelDraft.model_fallbacks.length - 1"
-                        title="Move down"
-                        class="p-1 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#282c34] disabled:opacity-30 disabled:cursor-not-allowed"
-                      >
-                        <svg
-                          class="w-3.5 h-3.5"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M19 9l-7 7-7-7"
-                          />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        @click="removeFallbackModel(idx)"
-                        title="Remove fallback"
-                        class="p-1 rounded text-[#9ca3af] hover:text-[#fca5a5] hover:bg-[rgba(248,113,113,0.12)]"
-                      >
-                        <svg
-                          class="w-3.5 h-3.5"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M6 18L18 6M6 6l12 12"
-                          />
-                        </svg>
-                      </button>
-                    </div>
-                  </div>
-                </template>
-              </div>
-
-              <!-- Add Fallback Selector -->
-              <div class="flex items-center gap-2 pt-0.5">
-                <div
-                  class="relative flex-1 min-w-0"
-                  @click.outside="closeDropdown('add_fallback')"
-                >
-                  <select
-                    aria-label="Add fallback model"
-                    x-model="fallbackToAdd"
-                    class="hidden"
-                    tabindex="-1"
-                    aria-hidden="true"
-                  >
-                    <option value="">+ Add fallback model...</option>
-                    <template
-                      x-for="m in availableFallbackAdditions"
-                      :key="`add-fb-${m}`"
-                    >
-                      <option :value="m" x-text="m"></option>
-                    </template>
-                  </select>
-                  <button
-                    type="button"
-                    @click="toggleDropdown('add_fallback')"
-                    :disabled="availableFallbackAdditions.length === 0"
-                    :aria-expanded="isDropdownOpen('add_fallback')"
-                    class="ed-dropdown-trigger px-2.5 py-1.5 text-[13px] font-mono"
-                    :class="isDropdownOpen('add_fallback') ? 'is-open' : ''"
-                  >
-                    <span
-                      class="truncate"
-                      :class="fallbackToAdd ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
-                      x-text="fallbackToAdd || '+ Add fallback model...'"
-                    ></span>
-                    <svg
-                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                      :class="isDropdownOpen('add_fallback') ? 'rotate-180 text-[#eceef2]' : ''"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="2"
-                        d="M19 9l-7 7-7-7"
-                      />
-                    </svg>
-                  </button>
-                  <div
-                    x-show="isDropdownOpen('add_fallback')"
-                    x-cloak
-                    x-transition.opacity.duration.100ms
-                    class="ed-dropdown-menu absolute left-0 right-0 bottom-full mb-1 max-h-48 overflow-y-auto z-50"
-                  >
-                    <template
-                      x-for="m in availableFallbackAdditions"
-                      :key="`dd-add-fb-${m}`"
-                    >
-                      <button
-                        type="button"
-                        @click="fallbackToAdd = m; closeDropdown('add_fallback')"
-                        class="ed-dropdown-item font-mono text-[13px]"
-                        :class="fallbackToAdd === m ? 'is-selected' : ''"
-                      >
-                        <span class="truncate" x-text="m"></span>
-                        <span
-                          x-show="fallbackToAdd === m"
-                          class="ed-dropdown-check"
-                          >✓</span
-                        >
-                      </button>
-                    </template>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  @click="addFallbackModel()"
-                  :disabled="!fallbackToAdd"
-                  class="btn-secondary px-3 py-1.5 rounded text-[13px] font-medium disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                >
-                  Add
-                </button>
-              </div>
-              <p class="text-[12.5px] text-[#6b7280] leading-snug">
-                404/unsupported skips instantly; 503/429 slides down chain after
-                retries.
-              </p>
-            </div>
-
-            <!-- Popover Footer Actions -->
-            <div
-              class="flex items-center justify-between gap-2 pt-2.5 border-t border-[#242830]"
-            >
-              <button
-                type="button"
-                @click="resetModelDraft()"
-                :disabled="!hasUnsavedModelChanges || isSavingModels"
-                class="px-3 py-1.5 rounded text-[13px] font-medium text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#21242b] transition disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                Reset
-              </button>
-              <div class="flex items-center gap-2">
-                <button
-                  type="button"
-                  @click="showModelPopover = false"
-                  class="btn-secondary px-3 py-1.5 rounded text-[13px] font-medium"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  @click="saveModelSettings()"
-                  :disabled="isSavingModels"
-                  class="btn-primary px-3.5 py-1.5 rounded text-[13px] disabled:opacity-50"
-                >
-                  <span
-                    x-text="isSavingModels ? 'Saving...' : 'Apply & Save'"
-                  ></span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. API Keys Setup Button (Left, next to Model Selector) -->
+        <!-- Unified Models & API Keys Button -->
         <button
-          id="header-api-key-btn"
+          id="header-model-selector-btn"
           type="button"
-          @click="openApiKeyModal()"
-          class="h-8 inline-flex items-center gap-1.5 px-2.5 rounded border text-[13px] font-medium whitespace-nowrap transition-colors"
-          :class="apiKeyStatus.configured
-            ? 'bg-[#21242b] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:text-[#eceef2] hover:bg-[#282c34]'
-            : 'status-badge-warn hover:brightness-110'"
+          @click="openModelSettingsModal()"
+          class="h-8 inline-flex items-center gap-1.5 px-2.5 rounded border text-[13px] whitespace-nowrap transition-colors"
+          :class="!apiKeyStatus.configured
+            ? 'status-badge-warn hover:brightness-110'
+            : (showApiKeyModal
+                ? 'bg-[#282c34] border-[#4b5563] text-[#eceef2]'
+                : 'bg-[#21242b] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:text-[#eceef2] hover:bg-[#282c34]')"
           :title="apiKeyStatus.configured
-            ? `API Keys configured (${apiKeyStatus.source}) · Nhấn để cập nhật`
-            : 'Chưa cấu hình API Key · Nhấn để thiết lập'"
+            ? (modelConfig.use_9router_for_prose && modelConfig.prose_writer_active_provider === '9router'
+                ? `Prose (9Router): ${modelConfig.hermes_prose_model} | Data/Code (Gemini): ${modelConfig.model_data_code} · Click to configure models & API keys`
+                : `Data/Code (Gemini): ${modelConfig.model_data_code} | Prose: ${modelConfig.model_prose_writer || modelConfig.model_smart} · Click to configure models & API keys`)
+            : 'API keys not configured · Click to set up models & keys'"
         >
           <span
             class="inline-block w-2 h-2 rounded-full shrink-0"
-            :class="apiKeyStatus.configured ? 'status-dot-ok' : 'status-dot-warn'"
+            :class="{
+              'status-dot-warn': !apiKeyStatus.configured,
+              'status-dot-ok': apiKeyStatus.configured && (nineRouterStatus.connected || !modelConfig.use_9router_for_prose),
+              'status-dot-accent': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState === 'connected',
+              'status-dot-err': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState === 'error',
+              'status-dot-idle': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState !== 'connected' && sseState !== 'error',
+            }"
           ></span>
-          <span>API Keys</span>
           <span
-            class="font-mono tabular-nums text-[12.5px] text-[#9ca3af] pl-1.5 border-l border-[#2b2f38]"
-            :class="!apiKeyStatus.configured ? 'status-text-warn border-[rgba(251,191,36,0.25)]' : ''"
+            class="font-mono text-[13px] max-w-[165px] truncate"
+            x-text="primaryHeaderModelName"
+            >{% if use_9router_for_prose and prose_writer_active_provider == '9router' %}Hermes · Gemini{% else %}{{ model_data_code | default(model_smart) }}{% endif %}</span
+          >
+          <span
+            class="font-mono tabular-nums text-[12px] pl-1.5 border-l"
+            :class="apiKeyStatus.configured ? 'text-[#9ca3af] border-[#2b2f38]' : 'status-text-warn border-[rgba(251,191,36,0.25)]'"
             x-text="apiKeyBadgeText"
           ></span>
+          <svg
+            class="w-3.5 h-3.5 text-[#6b7280] shrink-0"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M19 9l-7 7-7-7"
+            />
+          </svg>
         </button>
       </div>
 
@@ -1357,7 +510,7 @@
                 x-show="projects.length === 0"
                 class="px-3 py-2.5 text-[13px] text-[#9ca3af]"
               >
-                Chưa có project nào — nhấn <strong class="text-[#f4f4f5]">+ New</strong> để tạo mới.
+                No projects yet — click <strong class="text-[#f4f4f5]">+ New</strong> to create one.
               </div>
               <template x-for="proj in projects" :key="`dd-proj-${proj.id}`">
                 <button
@@ -1398,11 +551,11 @@
             </div>
           </div>
 
-          <!-- Structured Initial Prompt Card (`YÊU CẦU ĐỀ BÀI`) -->
+          <!-- Structured Initial Prompt Card -->
           <template x-if="activeProject">
             <div id="project-initial-prompt-card" class="prompt-context-card space-y-2">
               <div class="flex items-center justify-between gap-2">
-                <span class="prompt-context-label">YÊU CẦU ĐỀ BÀI</span>
+                <span class="prompt-context-label">RESEARCH PROMPT</span>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <span
                     class="prompt-context-badge"
@@ -1416,8 +569,8 @@
                     id="edit-project-prompt-btn"
                     type="button"
                     @click="isEditingPrompt ? cancelEditingPrompt() : startEditingPrompt()"
-                    :title="isEditingPrompt ? 'Đóng chỉnh sửa' : 'Sửa yêu cầu đề bài'"
-                    aria-label="Sửa yêu cầu đề bài"
+                    :title="isEditingPrompt ? 'Close editor' : 'Edit prompt'"
+                    aria-label="Edit prompt"
                     class="inline-flex items-center justify-center w-6 h-6 rounded text-[#8b92a2] hover:text-[#f4f4f5] hover:bg-[#2a2f3b] transition-colors"
                   >
                     <svg
@@ -1449,7 +602,7 @@
                   type="button"
                   @click="isPromptExpanded = !isPromptExpanded"
                   class="text-[12px] font-medium text-[#8b92a2] hover:text-[#eceef2] transition-colors"
-                  x-text="isPromptExpanded ? 'Thu gọn' : 'Xem thêm'"
+                  x-text="isPromptExpanded ? 'Show less' : 'Show more'"
                 ></button>
               </div>
 
@@ -1459,7 +612,7 @@
                   id="edit-project-prompt-textarea"
                   x-model="promptEditBuffer"
                   rows="4"
-                  placeholder="Nhập yêu cầu đề bài / câu hỏi nghiên cứu..."
+                  placeholder="Enter research topic or prompt requirements..."
                   class="ed-input w-full rounded px-2.5 py-2 text-[13.5px] leading-relaxed resize-y"
                 ></textarea>
                 <div class="flex items-center justify-end gap-1.5">
@@ -1469,7 +622,7 @@
                     :disabled="isSavingPrompt"
                     class="btn-secondary px-2.5 py-1 rounded text-[12.5px] font-medium disabled:opacity-50"
                   >
-                    Hủy
+                    Cancel
                   </button>
                   <button
                     id="save-project-prompt-btn"
@@ -1478,7 +631,7 @@
                     :disabled="isSavingPrompt"
                     class="btn-primary px-3 py-1 rounded text-[12.5px] disabled:opacity-50"
                   >
-                    <span x-text="isSavingPrompt ? 'Đang lưu...' : 'Lưu'"></span>
+                    <span x-text="isSavingPrompt ? 'Saving...' : 'Save'"></span>
                   </button>
                 </div>
               </div>
@@ -1511,7 +664,7 @@
             @drop.prevent="handleFileDrop($event)"
             class="source-upload-bar flex items-center justify-center gap-2 rounded-md cursor-pointer px-3 text-center"
             :class="isDraggingFiles ? 'dropzone-active' : 'dropzone-idle'"
-            title="Hỗ trợ Báo cáo tài chính / Báo cáo vĩ mô (PDF), bảng dữ liệu định lượng (CSV/XLSX), giáo trình &amp; slide (PDF/PPTX)"
+            title="Supports PDF, CSV, XLSX, PPTX, MD, and TXT"
           >
             <input
               type="file"
@@ -1536,7 +689,7 @@
             </svg>
             <span
               class="text-[13px] font-medium text-[#eceef2] truncate"
-              x-text="isUploadingFiles ? 'Đang tải tài liệu...' : 'Thêm nguồn (PDF, CSV, XLSX)'"
+              x-text="isUploadingFiles ? 'Uploading...' : 'Add sources (PDF, CSV, XLSX)'"
             ></span>
           </label>
 
@@ -1567,7 +720,7 @@
               class="w-full pt-1 text-left text-[13px] font-medium text-[#9ca3af] hover:text-[#eceef2] transition-colors flex items-center justify-between"
             >
               <span
-                x-text="`Xem tất cả ${activeProject?.files?.length || 0} nguồn →`"
+                x-text="`View all ${activeProject?.files?.length || 0} sources →`"
               ></span>
             </button>
           </div>
@@ -1609,7 +762,7 @@
             <div
               class="px-3.5 py-2 grid grid-cols-[112px_1fr] items-center gap-2"
             >
-              <dt class="text-[#6b7280]">Chuẩn trích dẫn</dt>
+              <dt class="text-[#6b7280]">Citation</dt>
               <dd
                 class="font-mono text-[#eceef2] text-right truncate"
                 x-text="profile.citation_style"
@@ -1618,7 +771,7 @@
             <div
               class="px-3.5 py-2 grid grid-cols-[112px_1fr] items-center gap-2"
             >
-              <dt class="text-[#6b7280]">Văn phong</dt>
+              <dt class="text-[#6b7280]">Style</dt>
               <dd
                 class="text-[#d1d5db] text-right truncate"
                 :title="profileStyleSummary"
@@ -1648,7 +801,7 @@
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize left sidebar"
-        title="Kéo để thay đổi chiều rộng · Double-click để đặt lại mặc định"
+        title="Drag to resize · Double-click to reset"
         class="hidden lg:block split-resizer"
         :class="resizingPane === 'left' ? 'is-dragging' : ''"
       ></div>
@@ -1770,12 +923,11 @@
                 </svg>
               </div>
               <h2 class="text-[16px] font-semibold text-[#eceef2]">
-                Khởi tạo Báo cáo Nghiên cứu Tài chính – Kinh tế
+                Start a Finance &amp; Economics Research Project
               </h2>
               <p class="text-[14px] text-[#9ca3af] max-w-md mt-2 leading-relaxed">
-                Tải lên báo cáo tài chính, bộ dữ liệu CSV/XLSX hoặc tài liệu học
-                thuật, cấu hình Professor Profile và chạy quy trình 6 bước chuẩn
-                mực.
+                Upload source files, configure your profile, and run the 6-stage
+                pipeline.
               </p>
               <button
                 type="button"
@@ -1802,11 +954,11 @@
             >
               <div class="space-y-1">
                 <p class="text-[14px] font-semibold status-text-warn">
-                  Stage 4 Outline Gate — Cần phê duyệt dàn ý
+                  Stage 4 Outline Gate — Approval Required
                 </p>
                 <p class="text-[13px] text-[#9ca3af]">
-                  Kiểm tra luận điểm, trích dẫn xác thực và biểu đồ phân bổ
-                  trước khi chạy Stage 5 Drafting.
+                  Review arguments, citations, and figures before Stage 5
+                  Drafting.
                 </p>
               </div>
               <button
@@ -1837,8 +989,7 @@
                 <div
                   class="ed-card rounded-md p-6 text-center text-[14px] text-[#6b7280]"
                 >
-                  Các phần bản thảo sẽ xuất hiện tại đây sau khi Stage 4 tạo dàn
-                  ý và Stage 5 bắt đầu soạn thảo.
+                  Draft sections will appear here after Stage 4 and Stage 5.
                 </div>
               </template>
 
@@ -2022,7 +1173,7 @@
                             ></span>
                             <label
                               class="btn-secondary inline-flex items-center px-2 py-0.5 rounded text-[12.5px] font-medium cursor-pointer shrink-0"
-                              title="Thay thế ảnh bằng file tự chỉnh sửa (0 LLM calls)"
+                              title="Replace image locally (0 LLM calls)"
                             >
                               <span
                                 x-text="isReplacingFigure ? '...' : 'Replace'"
@@ -2044,13 +1195,13 @@
                     <div class="space-y-2.5">
                       <div class="flex items-center justify-between gap-2">
                         <span class="text-[13px] font-medium text-[#9ca3af]">
-                          Nội dung chương (Markdown)
+                          Section Draft (Markdown)
                         </span>
                         <div class="flex items-center gap-2">
                           <button
                             type="button"
                             @click="openSplitEditor(sec.section_id)"
-                            title="Mở không gian biên tập toàn màn hình 2 cột (Markdown + Live PDF)"
+                            title="Open fullscreen split editor (Markdown + Live PDF)"
                             class="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[13px] font-medium"
                           >
                             <svg
@@ -2096,8 +1247,8 @@
                   No Stage 4 Outline Generated Yet
                 </p>
                 <p class="text-[14px] text-[#9ca3af] max-w-md mx-auto leading-relaxed">
-                  Chạy pipeline để trích xuất tài liệu nguồn, nghiên cứu BibTeX
-                  xác thực và tạo dàn ý, hoặc tạo dàn ý thủ công bên dưới.
+                  Run the pipeline to generate a grounded outline, or start one
+                  manually below.
                 </p>
                 <div class="flex items-center justify-center gap-2.5 pt-2">
                   <button
@@ -2474,13 +1625,13 @@
                   <span
                     x-show="tabularSummaries.length > 0"
                     class="px-2 py-0.5 rounded text-[12.5px] font-mono tabular-nums bg-[#21242b] border border-[#2b2f38] text-[#9ca3af]"
-                    :title="`${tabularSummaries.length} bảng số liệu Excel/CSV đã trích xuất`"
-                    x-text="`${tabularSummaries.length} bảng dữ liệu`"
+                    :title="`${tabularSummaries.length} extracted CSV/XLSX table(s)`"
+                    x-text="`${tabularSummaries.length} tables`"
                   ></span>
                   <label
                     class="btn-secondary px-3 py-1 rounded text-[13px] font-medium cursor-pointer"
                   >
-                    <span>+ Thêm file</span>
+                    <span>+ Add Files</span>
                     <input
                       type="file"
                       multiple
@@ -2496,8 +1647,8 @@
                 <div
                   class="ed-card rounded-md p-5 text-center text-[14px] text-[#6b7280]"
                 >
-                  Chưa có tài liệu nguồn. Tải lên PDF, CSV, XLSX hoặc PPTX để hệ
-                  thống lập chỉ mục và trích dẫn học thuật.
+                  No source files yet. Upload PDF, CSV, XLSX, or PPTX to index
+                  and cite.
                 </div>
               </template>
 
@@ -2534,19 +1685,19 @@
                       <button
                         type="button"
                         @click="openSourceMetaModal(file.filename)"
-                        :title="sourceMetadata[file.filename]?.cite_key ? `Sửa trích dẫn [@${sourceMetadata[file.filename].cite_key}]` : 'Sửa thông tin trích dẫn học thuật'"
+                        :title="sourceMetadata[file.filename]?.cite_key ? `Edit citation [@${sourceMetadata[file.filename].cite_key}]` : 'Edit bibliographic metadata'"
                         class="btn-secondary px-2.5 py-1 rounded text-[13px] font-medium"
                       >
-                        Sửa trích dẫn
+                        Edit Citation
                       </button>
                       <button
                         type="button"
                         @click="deleteFile(file.filename)"
-                        title="Xóa tài liệu"
+                        title="Delete file"
                         aria-label="Delete file"
                         class="px-2.5 py-1 rounded text-[13px] bg-[#15171c] border border-[#2b2f38] hover:border-[rgba(248,113,113,0.25)] text-[#9ca3af] hover:text-[#fca5a5] transition-colors"
                       >
-                        Xóa
+                        Delete
                       </button>
                     </div>
                   </div>
@@ -2576,9 +1727,9 @@
                 <div
                   class="ed-card rounded-md p-5 text-center text-[14px] text-[#6b7280]"
                 >
-                  Chưa có trích dẫn BibTeX. Stage 3 Research sẽ tự động xác thực
-                  Crossref, Semantic Scholar và arXiv vào
-                  <code class="text-[#d1d5db]">references.bib</code>.
+                  No BibTeX entries yet. Stage 3 Research populates
+                  <code class="text-[#d1d5db]">references.bib</code>
+                  automatically.
                 </div>
               </template>
 
@@ -2672,9 +1823,8 @@
                 <div
                   class="ed-card rounded-md p-5 text-center text-[14px] text-[#6b7280]"
                 >
-                  Biểu đồ định lượng và hình ảnh trích xuất trong
-                  <code class="text-[#d1d5db]">assets/</code> sẽ hiển thị tại
-                  đây.
+                  Quantitative charts and extracted figures in
+                  <code class="text-[#d1d5db]">assets/</code> will appear here.
                 </div>
               </template>
 
@@ -2729,14 +1879,14 @@
                             >
                               <span
                                 class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[12.5px] bg-[#21242b] text-[#eceef2] border border-[#3c4250]"
-                                :title="`Đang ghim vào ${sec.id}: ${sec.title}`"
+                                :title="`Pinned to ${sec.id}: ${sec.title}`"
                               >
                                 <span class="font-mono" x-text="sec.id"></span>
                                 <button
                                   type="button"
                                   @click="assignFigureToSection(sec.id, asset.relative_path, 'remove')"
                                   class="text-[#9ca3af] hover:text-[#fca5a5] leading-none"
-                                  title="Gỡ khỏi mục này"
+                                  title="Unpin from section"
                                 >
                                   &times;
                                 </button>
@@ -2753,7 +1903,7 @@
                               tabindex="-1"
                               aria-hidden="true"
                             >
-                              <option value="">Ghim vào mục...</option>
+                              <option value="">Pin to section...</option>
                               <template
                                 x-for="sec in (outline?.sections || [])"
                                 :key="`opt-${asset.relative_path}-${sec.id}`"
@@ -2773,7 +1923,7 @@
                               :class="isDropdownOpen(`pin_fig:${asset.relative_path}`) ? 'is-open' : ''"
                             >
                               <span class="truncate text-[#9ca3af]"
-                                >Ghim vào mục...</span
+                                >Pin to section...</span
                               >
                               <svg
                                 class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
@@ -2832,7 +1982,7 @@
                         <div class="flex items-center gap-2 ml-2 shrink-0">
                           <label
                             class="btn-secondary inline-flex items-center px-2 py-0.5 rounded text-[12.5px] font-medium cursor-pointer"
-                            title="Thay thế ảnh bằng ảnh đã chỉnh sửa từ máy tính (0 LLM calls)"
+                            title="Replace image from disk (0 LLM calls)"
                           >
                             <span
                               x-text="isReplacingFigure ? 'Replacing...' : 'Replace'"
@@ -2968,7 +2118,7 @@
                     x-show="!(projectMemory.session_memory?.length || projectMemory.long_term_memory?.length)"
                     class="text-[13px] text-[#6b7280]"
                   >
-                    Chưa có bản ghi Memory.
+                    No memory records yet.
                   </div>
                   <template
                     x-for="rec in [...(projectMemory.session_memory || []), ...(projectMemory.long_term_memory || [])].slice(0, 4)"
@@ -3018,8 +2168,8 @@
               <div
                 class="ed-card rounded-md p-6 text-center text-[14px] text-[#6b7280]"
               >
-                Chưa có báo cáo kiểm duyệt. Stage 5 sẽ tự động kiểm tra mọi
-                chương theo bộ kiểm tra định lượng và rubric.
+                No audit reports yet. Stage 5 validates every section against
+                deterministic checks and your rubric.
               </div>
             </template>
 
@@ -3209,7 +2359,7 @@
                   'text-[#d1d5db]': !latestLog || latestLog?.level === 'info',
                 }"
                 :title="latestLog ? (showRawLogs ? latestLog.message : latestLog.summary) : 'Activity Log'"
-                x-text="latestLog ? `${latestLog.shortTime} · ${showRawLogs ? formatLogText(latestLog.message) : latestLog.summary}` : 'Activity Log · Sẵn sàng nhận sự kiện'"
+                x-text="latestLog ? `${latestLog.shortTime} · ${showRawLogs ? formatLogText(latestLog.message) : latestLog.summary}` : 'Activity Log · Ready'"
               ></span>
             </div>
 
@@ -3219,7 +2369,7 @@
                 x-show="logsExpanded"
                 type="button"
                 @click.stop="showRawLogs = !showRawLogs"
-                :title="showRawLogs ? 'Ẩn chi tiết kỹ thuật' : 'Hiển thị log kỹ thuật thô'"
+                :title="showRawLogs ? 'Hide raw logs' : 'Show raw technical logs'"
                 class="px-2 py-0.5 rounded border text-[12px] font-mono transition-colors whitespace-nowrap"
                 :class="showRawLogs
                   ? 'bg-[#282c34] border-[#6b8afd]/60 text-[#eceef2]'
@@ -3277,9 +2427,9 @@
           >
             <template x-if="visibleLogs.length === 0">
               <div class="text-[13px] text-[#6b7280] py-3 text-center">
-                Chưa có hoạt động nào. Nhấn
-                <span class="text-[#eceef2] font-medium">Run</span> để bắt đầu
-                theo dõi tiến trình trực tiếp.
+                No activity yet. Click
+                <span class="text-[#eceef2] font-medium">Run</span> to stream
+                live progress.
               </div>
             </template>
 
@@ -3399,7 +2549,7 @@
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize PDF preview"
-        title="Kéo để thay đổi chiều rộng · Double-click để đặt lại mặc định"
+        title="Drag to resize · Double-click to reset"
         class="hidden lg:block split-resizer"
         :class="resizingPane === 'center' ? 'is-dragging' : ''"
       ></div>
@@ -3422,7 +2572,7 @@
             x-cloak
             :hidden="!hasProjectContent"
             @click="openSplitEditor()"
-            title="Mở không gian biên tập toàn màn hình 2 cột (Edit Document)"
+            title="Open fullscreen split editor"
             class="btn-primary h-8 px-2.5 rounded text-[13px] items-center gap-1.5 shrink-0"
             :class="hasProjectContent ? 'inline-flex' : 'hidden'"
           >
@@ -3446,7 +2596,7 @@
             type="button"
             @click="refreshPreview()"
             :disabled="!activeProject || !exports.pdf || isPdfCompiling"
-            :title="isPdfCompiling ? 'Đang biên dịch PDF...' : 'Tải lại PDF'"
+            :title="isPdfCompiling ? 'Compiling PDF...' : 'Reload PDF'"
             class="btn-secondary h-8 px-2.5 rounded text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0 disabled:pointer-events-none"
             :class="isPdfCompiling ? 'opacity-85' : 'disabled:opacity-40'"
           >
@@ -3471,7 +2621,7 @@
             :href="exports.pdf ? pdfIframeSrc : '#'"
             target="_blank"
             rel="noopener noreferrer"
-            title="Mở PDF trong tab mới"
+            title="Open PDF in new tab"
             :class="exports.pdf ? 'btn-secondary' : 'bg-[#21242b] border border-[#2b2f38] text-[#4b5563] pointer-events-none'"
             class="h-8 px-2.5 rounded text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0"
           >
@@ -3498,7 +2648,7 @@
           x-cloak
           class="mx-3.5 mt-3 p-3 rounded bg-[rgba(251,191,36,0.08)] border border-[rgba(251,191,36,0.25)] text-[13px] status-text-warn"
         >
-          <p class="font-semibold">Chưa phát hiện Typst CLI trên máy</p>
+          <p class="font-semibold">Typst CLI not detected</p>
           <p
             class="text-[#9ca3af] mt-0.5"
             x-text="typstInstallInstructions"
@@ -3543,11 +2693,11 @@
               </svg>
             </div>
             <p class="text-[14px] font-medium text-[#d1d5db]">
-              Chưa có bản biên dịch PDF
+              No compiled PDF yet
             </p>
             <p class="text-[13px] text-[#6b7280] max-w-xs leading-relaxed">
-              Chạy pipeline tới bước xuất bản để biên dịch và xem trước tài liệu
-              PDF trực tiếp tại đây.
+              Run the pipeline through Export to compile and preview the PDF
+              here.
             </p>
           </div>
         </div>
@@ -3771,8 +2921,7 @@
               Professor Profile &amp; Grading Rubric
             </h2>
             <p class="text-[13px] text-[#9ca3af]">
-              Cấu hình chuẩn trích dẫn, văn phong học thuật, preset và tiêu chí
-              chấm điểm.
+              Citation style, tone, presets, and grading rubric.
             </p>
           </div>
           <button
@@ -3791,7 +2940,7 @@
           <div class="space-y-2.5">
             <div class="flex items-center justify-between">
               <label class="block text-[14px] font-medium text-[#d1d5db]"
-                >Chọn nhanh Preset theo khối ngành</label
+                >Domain Presets</label
               >
               <span class="text-[12.5px] font-mono text-[#6b7280]"
                 >1-Click Setup</span
@@ -3834,8 +2983,8 @@
                 tabindex="-1"
                 aria-hidden="true"
               >
-                <option value="">Chọn preset mẫu hoặc preset đã lưu...</option>
-                <optgroup label="Preset mẫu theo khối ngành">
+                <option value="">Select a built-in or saved preset...</option>
+                <optgroup label="Built-in Presets">
                   <template
                     x-for="preset in builtinPresets"
                     :key="`opt-${preset.id}`"
@@ -3847,7 +2996,7 @@
                   </template>
                 </optgroup>
                 <optgroup
-                  label="Preset cá nhân đã lưu"
+                  label="Saved Presets"
                   x-show="presets.length > 0"
                 >
                   <template x-for="preset in presets" :key="preset.id">
@@ -3898,7 +3047,7 @@
                   x-show="builtinPresets.length > 0"
                   class="ed-dropdown-group-label"
                 >
-                  Preset mẫu theo khối ngành
+                  Built-in Presets
                 </div>
                 <template
                   x-for="preset in builtinPresets"
@@ -3932,7 +3081,7 @@
                   <div>
                     <div class="ed-dropdown-divider"></div>
                     <div class="ed-dropdown-group-label">
-                      Preset cá nhân đã lưu
+                      Saved Presets
                     </div>
                     <template
                       x-for="preset in presets"
@@ -3988,7 +3137,7 @@
           <div class="space-y-2">
             <div class="flex items-center justify-between">
               <div class="text-[14px] font-medium text-[#d1d5db]">
-                Chế độ văn phong Tài chính – Kinh tế
+                Domain Mode
               </div>
               <span
                 class="text-[12.5px] font-mono text-[#6b7280]"
@@ -4006,15 +3155,13 @@
                 ></button>
               </template>
             </div>
-            <p class="text-[13px] text-[#9ca3af] leading-snug">
+            <p class="text-[12.5px] text-[#9ca3af] leading-snug">
               <span x-show="profile.domain_mode === 'economics_business'">
-                Áp dụng <code class="text-[#d1d5db]">economics_skill.md</code>:
-                phân tích BCTC, tỷ số tài chính, chuỗi thời gian vĩ mô, kinh tế
-                lượng OLS/VAR, tranh luận Bull–Bear &amp; case study.
+                Uses <code class="text-[#d1d5db]">economics_skill.md</code> —
+                financial analysis, econometrics, and Bull–Bear critique.
               </span>
               <span x-show="profile.domain_mode === 'general_academic'" x-cloak>
-                Văn phong nghiên cứu học thuật tổng quát, bố cục sắc nét, trích
-                dẫn chuẩn mực và chống văn phong AI rập khuôn.
+                General academic prose with strict citation and anti-AI rules.
               </span>
             </p>
           </div>
@@ -4169,13 +3316,9 @@
                   x-text="showAuthoringSkillPreview ? 'Hide rules' : `View ${activeSkillFileLabel}`"
                 ></button>
               </div>
-              <p class="text-[13px] text-[#9ca3af] leading-snug">
-                Tự động nạp bộ quy tắc theo
-                <strong class="text-[#d1d5db]">Domain Mode</strong> (<code
-                  >economics_skill.md</code
-                >
-                cho Kinh tế/Quản trị hoặc <code>authoring_skill.md</code> cho
-                Toán/Kỹ thuật) vào Outliner, Writer &amp; Critic.
+              <p class="text-[12.5px] text-[#9ca3af] leading-snug">
+                Injects the active domain ruleset into Outliner, Writer, and
+                Critic.
               </p>
               <div
                 x-show="showAuthoringSkillPreview"
@@ -4227,23 +3370,22 @@
               <label
                 for="profile-voice-sample"
                 class="text-[14px] font-medium text-[#d1d5db]"
-                >Mẫu giọng văn của bạn (Tùy chọn)</label
+                >Voice Sample (Optional)</label
               >
               <span
                 class="text-[13px] font-mono tabular-nums text-[#6b7280]"
-                x-text="`${(profile.voice_sample || '').trim() ? (profile.voice_sample || '').trim().split(/\s+/).length : 0} từ`"
+                x-text="`${(profile.voice_sample || '').trim() ? (profile.voice_sample || '').trim().split(/\s+/).length : 0} words`"
               ></span>
             </div>
             <textarea
               id="profile-voice-sample"
               x-model="profile.voice_sample"
               rows="4"
-              placeholder="Mẫu giọng văn của bạn - dán 2-3 đoạn văn bạn từng viết để hệ thống phân tích nhịp câu"
+              placeholder="Paste 2–3 paragraphs of your own writing to match sentence rhythm and academic tone..."
               class="ed-input w-full rounded text-[14px] px-3 py-2 resize-y leading-relaxed"
             ></textarea>
-            <p class="text-[13px] text-[#9ca3af] leading-relaxed">
-              Phân tích nhịp câu và cách diễn đạt trong đoạn mẫu này khi soạn
-              thảo và chuẩn hóa văn phong học thuật.
+            <p class="text-[12.5px] text-[#9ca3af] leading-snug">
+              Guides sentence cadence and phrasing during drafting.
             </p>
           </div>
 
@@ -4434,7 +3576,7 @@
               New Academic Essay Project
             </h2>
             <p class="text-[13px] text-[#9ca3af] mt-0.5">
-              Creates a persistent local workspace under
+              Stored locally under
               <code class="text-[#d1d5db]">workspaces/&lt;slug&gt;/</code>
             </p>
           </div>
@@ -4456,7 +3598,7 @@
               type="text"
               required
               x-model="newProjectForm.title"
-              placeholder="e.g., Phân tích cấu trúc vốn và định giá doanh nghiệp niêm yết"
+              placeholder="e.g., Capital Structure & Valuation Analysis of Listed Firms"
               class="ed-input mt-1.5 w-full rounded px-3 py-2 text-[14px]"
             />
           </label>
@@ -4504,7 +3646,7 @@
                   tabindex="-1"
                   aria-hidden="true"
                 >
-                  <option value="vi">Tiếng Việt (vi)</option>
+                  <option value="vi">Vietnamese (vi)</option>
                   <option value="en">English (en)</option>
                 </select>
                 <button
@@ -4662,36 +3804,28 @@
             </p>
           </div>
 
-          <ol class="list-decimal pl-5 space-y-2 text-[#9ca3af]">
+          <ol class="list-decimal pl-5 space-y-1.5 text-[13.5px] text-[#9ca3af]">
             <li>
-              Open Google Cloud Console &rarr;
-              <strong class="text-[#eceef2]"
-                >APIs &amp; Services &rarr; Library</strong
-              >
-              and enable
-              <strong class="text-[#eceef2]">Google Drive API</strong>.
+              Enable <strong class="text-[#eceef2]">Google Drive API</strong> in
+              Google Cloud Console.
             </li>
             <li>
-              Go to
-              <strong class="text-[#eceef2]"
-                >Credentials &rarr; Create Credentials &rarr; OAuth client
-                ID</strong
-              >
-              (Web or Desktop application).
+              Create an <strong class="text-[#eceef2]">OAuth client ID</strong>
+              (Web or Desktop app).
             </li>
             <li>
-              Add the Authorized redirect URI:
+              Add redirect URI:
               <code
-                class="block mt-1.5 px-3 py-2 rounded bg-[#15171c] border border-[#2b2f38] font-mono text-[13px] text-[#eceef2] select-all"
+                class="block mt-1 px-2.5 py-1.5 rounded bg-[#15171c] border border-[#2b2f38] font-mono text-[12.5px] text-[#eceef2] select-all"
                 x-text="googleAuth.redirect_uri || 'http://localhost:8000/api/auth/google/callback'"
               ></code>
             </li>
             <li>
-              Download the JSON file and save it as
+              Save the JSON to
               <code class="font-mono text-[#eceef2]"
                 >.secrets/google_credentials.json</code
               >
-              inside your project folder, then click
+              and click
               <strong class="text-[#eceef2]">Re-check &amp; Connect</strong>.
             </li>
           </ol>
@@ -4717,7 +3851,7 @@
     </div>
 
     <!-- =================================================================== -->
-    <!-- ONBOARDING / API KEY SETUP MODAL                                    -->
+    <!-- UNIFIED MODELS & API KEYS MODAL                                     -->
     <!-- =================================================================== -->
     <div
       id="api-key-setup-modal"
@@ -4726,138 +3860,525 @@
       class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
       <div
-        @click.away="if (apiKeyStatus.configured) showApiKeyModal = false"
-        class="w-full max-w-lg max-h-[90vh] flex flex-col rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-hidden"
+        id="header-model-popover"
+        @click.away="if (apiKeyStatus.configured) { showApiKeyModal = false; closeDropdown(); }"
+        class="w-full max-w-xl max-h-[88vh] flex flex-col rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-hidden"
       >
+        <!-- Modal Header -->
         <div
-          class="px-5 py-4 border-b border-[#2b2f38] flex items-center justify-between gap-3 shrink-0"
+          class="px-5 py-3.5 border-b border-[#2b2f38] flex items-center justify-between gap-3 shrink-0"
         >
-          <div>
-            <h2
-              class="text-[16px] font-semibold text-[#eceef2] flex items-center gap-2"
-            >
-              <span>Cấu hình API Keys</span>
-              <span
-                class="px-2 py-0.5 rounded text-[12.5px] font-mono"
-                :class="apiKeyStatus.configured ? 'status-badge-ok' : 'status-badge-warn'"
-                x-text="apiKeyStatus.configured ? `Đã kích hoạt (${apiKeyStatus.source})` : 'Chưa cấu hình'"
-              ></span>
+          <div class="flex items-center gap-2 min-w-0">
+            <h2 class="text-[15px] font-semibold text-[#eceef2] truncate">
+              Models &amp; API Keys
             </h2>
-            <p class="text-[13px] text-[#9ca3af] mt-0.5">
-              Lưu trực tiếp vào cơ sở dữ liệu cục bộ SQLite — không cần sửa file
-              <code class="text-[#d1d5db]">.env</code> hay khởi động lại ứng
-              dụng.
-            </p>
+            <span
+              class="px-2 py-0.5 rounded text-[12px] font-mono shrink-0"
+              :class="apiKeyStatus.configured ? 'status-badge-ok' : 'status-badge-warn'"
+              x-text="apiKeyStatus.configured ? `Active (${apiKeyStatus.source})` : 'Setup Required'"
+            ></span>
           </div>
-          <button
-            type="button"
-            @click="showApiKeyModal = false"
-            aria-label="Đóng cửa sổ cấu hình API Key"
-            class="text-[#6b7280] hover:text-[#eceef2] text-xl leading-none"
-          >
-            &times;
-          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              @click="loadAvailableModels(true)"
+              :disabled="isLoadingModels"
+              title="Refresh Gemini model list"
+              class="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[12.5px] font-medium disabled:opacity-50"
+            >
+              <svg
+                class="w-3.5 h-3.5"
+                :class="isLoadingModels ? 'animate-spin' : ''"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+              <span x-text="isLoadingModels ? 'Refreshing...' : 'Refresh'"></span>
+            </button>
+            <button
+              type="button"
+              @click="showApiKeyModal = false; closeDropdown()"
+              aria-label="Close Models and API Keys dialog"
+              class="text-[#6b7280] hover:text-[#eceef2] text-xl leading-none px-1"
+            >
+              &times;
+            </button>
+          </div>
         </div>
 
         <form
-          @submit.prevent="saveApiKeySettings()"
-          class="p-5 space-y-4 overflow-y-auto flex-1 min-h-0"
+          @submit.prevent="saveUnifiedModelAndKeySettings()"
+          class="p-5 space-y-3.5 overflow-y-auto flex-1 min-h-0"
         >
-          <!-- Onboarding Tip -->
+          <!-- API Warning Notice -->
           <div
-            class="p-3.5 rounded bg-[#15171c] border border-[#2b2f38] text-[13.5px] text-[#9ca3af] space-y-1.5"
-          >
-            <p class="font-medium text-[#eceef2]">
-              Hướng dẫn lấy Gemini API Key miễn phí (30 giây):
-            </p>
-            <ol class="list-decimal pl-4 space-y-1 text-[13px]">
-              <li>
-                Mở
-                <a
-                  href="https://aistudio.google.com/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-[#eceef2] underline underline-offset-2 hover:text-[#d1d5db]"
-                  >Google AI Studio (aistudio.google.com/apikey)</a
+            x-show="modelsError"
+            class="rounded status-badge-warn px-3 py-2 text-[12.5px] leading-snug"
+            x-text="modelsError"
+          ></div>
+
+          <!-- SECTION 1: Gemini (Data/Code, Planning & API Key) -->
+          <div class="rounded bg-[#15171c] border border-[#2b2f38] p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-[13.5px] font-semibold text-[#eceef2] truncate">
+                  Data/Code Model (Gemini)
+                </span>
+                <span
+                  x-show="availableModels.length > 0"
+                  class="px-1.5 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[11.5px] font-mono tabular-nums text-[#9ca3af]"
+                  x-text="`${availableModels.length}`"
+                ></span>
+              </div>
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-[12px] text-[#9ca3af] hover:text-[#eceef2] underline underline-offset-2 shrink-0"
+                >Get API Key &#8599;</a
+              >
+            </div>
+
+            <!-- Gemini API Key(s) -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label
+                  for="input-gemini-api-keys"
+                  class="text-[12.5px] text-[#9ca3af]"
+                  >Gemini API Key(s)</label
                 >
-                và đăng nhập tài khoản Google.
-              </li>
-              <li>
-                Nhấn <strong class="text-[#eceef2]">Create API Key</strong>, sao
-                chép chuỗi bắt đầu bằng
-                <code class="text-[#eceef2]">AIza...</code> và dán vào ô bên
-                dưới.
-              </li>
-            </ol>
+                <div
+                  x-show="apiKeyStatus.gemini_configured"
+                  class="flex flex-wrap items-center gap-1"
+                >
+                  <template
+                    x-for="(mk, idx) in apiKeyStatus.gemini_keys_masked"
+                    :key="`mk-${idx}`"
+                  >
+                    <code
+                      class="px-1.5 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] font-mono text-[11.5px] status-text-ok"
+                      x-text="mk"
+                    ></code>
+                  </template>
+                </div>
+              </div>
+              <input
+                id="input-gemini-api-keys"
+                type="password"
+                x-model="apiKeyForm.gemini_api_keys"
+                :placeholder="apiKeyStatus.gemini_configured ? 'Paste new key(s) to update (comma-separated)...' : 'Paste Gemini API key (AIza...)'"
+                class="ed-input w-full rounded px-2.5 py-1.5 text-[13px] font-mono"
+              />
+            </div>
+
+            <!-- Gemini Model Routing Selectors -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <!-- Data/Code -->
+              <div>
+                <label
+                  for="model-data-code-select"
+                  class="text-[12px] text-[#9ca3af] block mb-1"
+                  >Data &amp; Quant</label
+                >
+                <div
+                  class="relative"
+                  @click.outside="closeDropdown('model_data_code')"
+                >
+                  <select
+                    id="model-data-code-select"
+                    x-model="modelDraft.model_data_code"
+                    class="hidden"
+                    tabindex="-1"
+                    aria-hidden="true"
+                  >
+                    <template x-for="m in modelSelectOptions" :key="`datacode-${m}`">
+                      <option :value="m" x-text="m"></option>
+                    </template>
+                  </select>
+                  <button
+                    type="button"
+                    @click="toggleDropdown('model_data_code')"
+                    :aria-expanded="isDropdownOpen('model_data_code')"
+                    class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                    :class="isDropdownOpen('model_data_code') ? 'is-open' : ''"
+                  >
+                    <span
+                      class="truncate"
+                      x-text="modelDraft.model_data_code || 'Select...'"
+                    ></span>
+                    <svg
+                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                      :class="isDropdownOpen('model_data_code') ? 'rotate-180 text-[#eceef2]' : ''"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M19 9l-7 7-7-7"
+                      />
+                    </svg>
+                  </button>
+                  <div
+                    x-show="isDropdownOpen('model_data_code')"
+                    x-cloak
+                    x-transition.opacity.duration.100ms
+                    class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                  >
+                    <template x-for="m in modelSelectOptions" :key="`dd-datacode-${m}`">
+                      <button
+                        type="button"
+                        @click="modelDraft.model_data_code = m; closeDropdown('model_data_code')"
+                        class="ed-dropdown-item font-mono text-[12.5px]"
+                        :class="modelDraft.model_data_code === m ? 'is-selected' : ''"
+                      >
+                        <span class="truncate" x-text="m"></span>
+                        <span
+                          x-show="modelDraft.model_data_code === m"
+                          class="ed-dropdown-check"
+                          >✓</span
+                        >
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Smart (Fallback) -->
+              <div>
+                <label
+                  for="model-smart-select"
+                  class="text-[12px] text-[#9ca3af] block mb-1"
+                  >Smart (Fallback)</label
+                >
+                <div
+                  class="relative"
+                  @click.outside="closeDropdown('model_smart')"
+                >
+                  <select
+                    id="model-smart-select"
+                    x-model="modelDraft.model_smart"
+                    class="hidden"
+                    tabindex="-1"
+                    aria-hidden="true"
+                  >
+                    <template x-for="m in modelSelectOptions" :key="`smart-${m}`">
+                      <option :value="m" x-text="m"></option>
+                    </template>
+                  </select>
+                  <button
+                    type="button"
+                    @click="toggleDropdown('model_smart')"
+                    :aria-expanded="isDropdownOpen('model_smart')"
+                    class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                    :class="isDropdownOpen('model_smart') ? 'is-open' : ''"
+                  >
+                    <span
+                      class="truncate"
+                      x-text="modelDraft.model_smart || 'Select...'"
+                    ></span>
+                    <svg
+                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                      :class="isDropdownOpen('model_smart') ? 'rotate-180 text-[#eceef2]' : ''"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M19 9l-7 7-7-7"
+                      />
+                    </svg>
+                  </button>
+                  <div
+                    x-show="isDropdownOpen('model_smart')"
+                    x-cloak
+                    x-transition.opacity.duration.100ms
+                    class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                  >
+                    <template x-for="m in modelSelectOptions" :key="`dd-smart-${m}`">
+                      <button
+                        type="button"
+                        @click="modelDraft.model_smart = m; closeDropdown('model_smart')"
+                        class="ed-dropdown-item font-mono text-[12.5px]"
+                        :class="modelDraft.model_smart === m ? 'is-selected' : ''"
+                      >
+                        <span class="truncate" x-text="m"></span>
+                        <span
+                          x-show="modelDraft.model_smart === m"
+                          class="ed-dropdown-check"
+                          >✓</span
+                        >
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Fast -->
+              <div>
+                <label
+                  for="model-fast-select"
+                  class="text-[12px] text-[#9ca3af] block mb-1"
+                  >Fast</label
+                >
+                <div
+                  class="relative"
+                  @click.outside="closeDropdown('model_fast')"
+                >
+                  <select
+                    id="model-fast-select"
+                    x-model="modelDraft.model_fast"
+                    class="hidden"
+                    tabindex="-1"
+                    aria-hidden="true"
+                  >
+                    <template x-for="m in modelSelectOptions" :key="`fast-${m}`">
+                      <option :value="m" x-text="m"></option>
+                    </template>
+                  </select>
+                  <button
+                    type="button"
+                    @click="toggleDropdown('model_fast')"
+                    :aria-expanded="isDropdownOpen('model_fast')"
+                    class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                    :class="isDropdownOpen('model_fast') ? 'is-open' : ''"
+                  >
+                    <span
+                      class="truncate"
+                      x-text="modelDraft.model_fast || 'Select...'"
+                    ></span>
+                    <svg
+                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                      :class="isDropdownOpen('model_fast') ? 'rotate-180 text-[#eceef2]' : ''"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M19 9l-7 7-7-7"
+                      />
+                    </svg>
+                  </button>
+                  <div
+                    x-show="isDropdownOpen('model_fast')"
+                    x-cloak
+                    x-transition.opacity.duration.100ms
+                    class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                  >
+                    <template x-for="m in modelSelectOptions" :key="`dd-fast-${m}`">
+                      <button
+                        type="button"
+                        @click="modelDraft.model_fast = m; closeDropdown('model_fast')"
+                        class="ed-dropdown-item font-mono text-[12.5px]"
+                        :class="modelDraft.model_fast === m ? 'is-selected' : ''"
+                      >
+                        <span class="truncate" x-text="m"></span>
+                        <span
+                          x-show="modelDraft.model_fast === m"
+                          class="ed-dropdown-check"
+                          >✓</span
+                        >
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Collapsible Fallback Models Chain -->
+            <div class="pt-1 border-t border-[#242830]">
+              <button
+                type="button"
+                @click="showFallbackModels = !showFallbackModels"
+                class="w-full flex items-center justify-between text-[12.5px] text-[#9ca3af] hover:text-[#eceef2] transition-colors"
+              >
+                <span class="flex items-center gap-1.5">
+                  <span x-text="showFallbackModels ? '▾' : '▸'"></span>
+                  <span>Fallback Models</span>
+                </span>
+                <span
+                  class="font-mono tabular-nums text-[12px] text-[#6b7280]"
+                  x-text="`${modelDraft.model_fallbacks.length} configured`"
+                ></span>
+              </button>
+
+              <div x-show="showFallbackModels" x-cloak class="mt-2 space-y-2">
+                <div
+                  x-show="modelDraft.model_fallbacks.length === 0"
+                  class="rounded border border-dashed border-[#3c4250] px-3 py-1.5 text-[12.5px] text-[#6b7280] text-center"
+                >
+                  No fallback models configured.
+                </div>
+
+                <div
+                  x-show="modelDraft.model_fallbacks.length > 0"
+                  class="space-y-1 max-h-32 overflow-y-auto pr-0.5"
+                >
+                  <template
+                    x-for="(fb, idx) in modelDraft.model_fallbacks"
+                    :key="`fb-${fb}-${idx}`"
+                  >
+                    <div
+                      class="flex items-center justify-between gap-2 px-2.5 py-1 rounded bg-[#21242b] border border-[#2b2f38]"
+                    >
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <span
+                          class="text-[12px] font-mono tabular-nums text-[#6b7280] w-4 shrink-0"
+                          x-text="`${idx + 1}.`"
+                        ></span>
+                        <span
+                          class="text-[12.5px] font-mono text-[#eceef2] truncate"
+                          :title="fb"
+                          x-text="fb"
+                        ></span>
+                      </div>
+                      <div class="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          @click="moveFallbackModel(idx, -1)"
+                          :disabled="idx === 0"
+                          title="Move up"
+                          class="p-1 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#282c34] disabled:opacity-30"
+                        >
+                          &uarr;
+                        </button>
+                        <button
+                          type="button"
+                          @click="moveFallbackModel(idx, 1)"
+                          :disabled="idx === modelDraft.model_fallbacks.length - 1"
+                          title="Move down"
+                          class="p-1 rounded text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#282c34] disabled:opacity-30"
+                        >
+                          &darr;
+                        </button>
+                        <button
+                          type="button"
+                          @click="removeFallbackModel(idx)"
+                          title="Remove"
+                          class="p-1 rounded text-[#9ca3af] hover:text-[#fca5a5]"
+                        >
+                          &times;
+                        </button>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <div
+                    class="relative flex-1 min-w-0"
+                    @click.outside="closeDropdown('add_fallback')"
+                  >
+                    <select
+                      aria-label="Add fallback model"
+                      x-model="fallbackToAdd"
+                      class="hidden"
+                      tabindex="-1"
+                      aria-hidden="true"
+                    >
+                      <option value="">+ Add fallback model...</option>
+                      <template
+                        x-for="m in availableFallbackAdditions"
+                        :key="`add-fb-${m}`"
+                      >
+                        <option :value="m" x-text="m"></option>
+                      </template>
+                    </select>
+                    <button
+                      type="button"
+                      @click="toggleDropdown('add_fallback')"
+                      :disabled="availableFallbackAdditions.length === 0"
+                      :aria-expanded="isDropdownOpen('add_fallback')"
+                      class="ed-dropdown-trigger px-2.5 py-1 text-[12.5px] font-mono"
+                      :class="isDropdownOpen('add_fallback') ? 'is-open' : ''"
+                    >
+                      <span
+                        class="truncate"
+                        :class="fallbackToAdd ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
+                        x-text="fallbackToAdd || '+ Add fallback model...'"
+                      ></span>
+                      <svg
+                        class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                        :class="isDropdownOpen('add_fallback') ? 'rotate-180 text-[#eceef2]' : ''"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </button>
+                    <div
+                      x-show="isDropdownOpen('add_fallback')"
+                      x-cloak
+                      x-transition.opacity.duration.100ms
+                      class="ed-dropdown-menu absolute left-0 right-0 bottom-full mb-1 max-h-44 overflow-y-auto z-50"
+                    >
+                      <template
+                        x-for="m in availableFallbackAdditions"
+                        :key="`dd-add-fb-${m}`"
+                      >
+                        <button
+                          type="button"
+                          @click="fallbackToAdd = m; closeDropdown('add_fallback')"
+                          class="ed-dropdown-item font-mono text-[12.5px]"
+                          :class="fallbackToAdd === m ? 'is-selected' : ''"
+                        >
+                          <span class="truncate" x-text="m"></span>
+                          <span
+                            x-show="fallbackToAdd === m"
+                            class="ed-dropdown-check"
+                            >✓</span
+                          >
+                        </button>
+                      </template>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    @click="addFallbackModel()"
+                    :disabled="!fallbackToAdd"
+                    class="btn-secondary px-3 py-1 rounded text-[12.5px] font-medium disabled:opacity-40 shrink-0"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <!-- Current Configured Keys Preview -->
-          <div
-            x-show="apiKeyStatus.gemini_configured || apiKeyStatus.openai_compat_configured"
-            class="p-3 rounded bg-[#15171c] border border-[#2b2f38] text-[13px] text-[#d1d5db] space-y-1.5"
-          >
-            <div
-              x-show="apiKeyStatus.gemini_configured"
-              class="flex flex-wrap items-center gap-1.5"
-            >
-              <span class="font-semibold status-text-ok"
-                >Gemini đang dùng:</span
-              >
-              <template
-                x-for="(mk, idx) in apiKeyStatus.gemini_keys_masked"
-                :key="`mk-${idx}`"
-              >
-                <code
-                  class="px-2 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] font-mono text-[12.5px] text-[#eceef2]"
-                  x-text="mk"
-                ></code>
-              </template>
-            </div>
-            <div
-              x-show="apiKeyStatus.openai_compat_configured"
-              class="text-[#9ca3af]"
-            >
-              <span class="font-semibold status-text-ok"
-                >OpenAI-Compatible:</span
-              >
-              <span
-                class="font-mono text-[#d1d5db]"
-                x-text="`${apiKeyStatus.openai_compat_model || 'default'} @ ${apiKeyStatus.openai_compat_base_url}`"
-              ></span>
-            </div>
-          </div>
-
-          <!-- Gemini API Keys Input -->
-          <label class="block space-y-1.5">
-            <span class="text-[14px] font-medium text-[#d1d5db]">
-              Gemini API Key(s)
-            </span>
-            <textarea
-              id="input-gemini-api-keys"
-              rows="2"
-              x-model="apiKeyForm.gemini_api_keys"
-              placeholder="Dán 1 hoặc nhiều Gemini API Key (ngăn cách bằng dấu phẩy hoặc xuống dòng)..."
-              class="ed-input w-full rounded px-3 py-2 text-[13.5px] font-mono"
-            ></textarea>
-            <span class="block text-[13px] text-[#9ca3af]">
-              Dùng cho bóc bảng PDF, Planner/Outliner, chạy code Quant Python và
-              dự phòng tự động (hỗ trợ nhiều key xoay vòng khi gặp 429).
-            </span>
-          </label>
-
-          <!-- 9Router (Hermes Prose Engine) Configuration -->
+          <!-- SECTION 2: 9Router (Hermes Prose Engine) -->
           <div
             id="modal-9router-section"
-            class="rounded bg-[#15171c] border border-[#2b2f38] p-3.5 space-y-3"
+            class="rounded bg-[#15171c] border border-[#2b2f38] p-3.5 space-y-2.5"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span
                   class="inline-block w-2 h-2 rounded-full shrink-0"
                   :class="nineRouterStatus.connected ? 'status-dot-ok' : (nineRouterStatus.checked ? 'status-dot-err' : 'status-dot-idle')"
-                  :title="nineRouterStatus.connected ? '9Router Connected' : (nineRouterStatus.error || 'Chưa kiểm tra 9Router')"
+                  :title="nineRouterStatus.connected ? '9Router Connected' : (nineRouterStatus.error || '9Router not checked')"
                 ></span>
-                <span class="text-[14px] font-semibold text-[#eceef2] truncate">
+                <span class="text-[13.5px] font-semibold text-[#eceef2] truncate">
                   9Router (Hermes Prose Engine)
                 </span>
               </div>
@@ -4865,114 +4386,146 @@
                 class="inline-flex items-center gap-1.5 cursor-pointer shrink-0 select-none"
               >
                 <input
-                  id="modal-use-9router-toggle"
+                  id="popover-use-9router-toggle"
                   type="checkbox"
-                  x-model="apiKeyForm.use_9router_for_prose"
+                  x-model="modelDraft.use_9router_for_prose"
                   class="w-4 h-4 rounded border-[#30343d] bg-[#202227]"
                 />
                 <span
-                  class="px-2 py-0.5 rounded text-[12.5px] font-mono border"
-                  :class="apiKeyForm.use_9router_for_prose ? 'status-badge-ok' : 'status-badge-neutral'"
-                  x-text="apiKeyForm.use_9router_for_prose ? 'Bật 9Router' : 'Tắt (Dùng Gemini)'"
+                  class="px-2 py-0.5 rounded text-[12px] font-mono border"
+                  :class="modelDraft.use_9router_for_prose ? 'status-badge-ok' : 'status-badge-neutral'"
+                  x-text="modelDraft.use_9router_for_prose ? '9Router ON' : 'Gemini Only'"
                 ></span>
               </label>
             </div>
-
-            <p class="text-[13px] text-[#9ca3af] leading-snug">
-              Định tuyến tác vụ viết văn (Writer), phản biện Bull/Bear
-              (DialecticalAgent), Critic &amp; Humanizer qua cổng 9Router với
-              dòng model Hermes.
+            <p class="text-[12.5px] text-[#9ca3af] leading-snug">
+              Prose Writer Model · auto-falls back to Gemini on error.
             </p>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label class="block space-y-1">
-                <span class="text-[13px] text-[#9ca3af]">9Router Base URL</span>
-                <input
-                  id="modal-nine-router-url"
-                  type="text"
-                  x-model="apiKeyForm.nine_router_base_url"
-                  placeholder="http://localhost:20128/v1"
-                  class="ed-input w-full rounded px-3 py-1.5 text-[13.5px] font-mono"
-                />
-              </label>
-              <label class="block space-y-1">
-                <span class="text-[13px] text-[#9ca3af]">9Router API Key</span>
-                <input
-                  id="modal-nine-router-key"
-                  type="password"
-                  x-model="apiKeyForm.nine_router_api_key"
-                  placeholder="9router"
-                  class="ed-input w-full rounded px-3 py-1.5 text-[13.5px] font-mono"
-                />
-              </label>
-            </div>
-
-            <div class="space-y-2">
-              <div class="flex items-center justify-between gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
                 <label
-                  for="modal-hermes-model-input"
-                  class="text-[13px] text-[#9ca3af]"
-                  >Hermes Model ID</label
+                  for="popover-nine-router-url"
+                  class="text-[12px] text-[#9ca3af] block mb-1"
+                  >9Router Base URL</label
                 >
+                <input
+                  id="popover-nine-router-url"
+                  type="text"
+                  x-model="modelDraft.nine_router_base_url"
+                  placeholder="http://localhost:20128/v1"
+                  class="ed-input w-full rounded px-2.5 py-1.5 text-[13px] font-mono"
+                />
+              </div>
+              <div class="flex items-end gap-1.5">
+                <div class="flex-1 min-w-0">
+                  <label
+                    for="popover-nine-router-key"
+                    class="text-[12px] text-[#9ca3af] block mb-1"
+                    >9Router API Key</label
+                  >
+                  <input
+                    id="popover-nine-router-key"
+                    type="password"
+                    x-model="modelDraft.nine_router_api_key"
+                    placeholder="9router"
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-[13px] font-mono"
+                  />
+                </div>
                 <button
-                  id="modal-fetch-9router-btn"
+                  id="popover-fetch-9router-btn"
                   type="button"
-                  @click="fetch9RouterModels('modal')"
+                  @click="fetch9RouterModels('popover')"
                   :disabled="isLoading9RouterModels"
-                  class="btn-secondary inline-flex items-center gap-1.5 px-3 py-1 rounded text-[13px] font-medium disabled:opacity-50"
+                  class="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[12.5px] font-medium shrink-0 disabled:opacity-50"
+                  title="Fetch available models from 9Router"
                 >
                   <span
                     class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
                     :class="nineRouterStatus.connected ? 'status-dot-ok' : (nineRouterStatus.checked ? 'status-dot-err' : 'status-dot-idle')"
                   ></span>
                   <span
-                    x-text="isLoading9RouterModels ? 'Đang tải...' : 'Fetch Models'"
+                    x-text="isLoading9RouterModels ? 'Fetching...' : 'Fetch Models'"
                   ></span>
                 </button>
               </div>
+            </div>
 
-              <div
-                x-show="nineRouterStatus.checked"
-                class="rounded px-3 py-1.5 text-[13px] font-mono"
-                :class="nineRouterStatus.connected ? 'status-badge-ok' : 'status-badge-warn'"
-                x-text="nineRouterStatus.connected
-                  ? `Kết nối 9Router thành công · ${nineRouterModels.length} model(s)`
-                  : (nineRouterStatus.error || 'Không kết nối được 9Router')"
-              ></div>
+            <div
+              x-show="nineRouterStatus.checked"
+              class="rounded px-2.5 py-1.5 text-[12.5px] font-mono"
+              :class="nineRouterStatus.connected ? 'status-badge-ok' : 'status-badge-warn'"
+              x-text="nineRouterStatus.connected
+                ? `Connected · ${nineRouterModels.length} model(s)`
+                : (nineRouterStatus.error || '9Router unreachable (will fall back to Gemini)')"
+            ></div>
+
+            <!-- Hermes Model ID + Quick Presets -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label
+                  for="popover-hermes-model-input"
+                  class="text-[12px] text-[#9ca3af]"
+                  >Hermes Model ID</label
+                >
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-3-llama-3.1-70b'; modelDraft.use_9router_for_prose = true"
+                    class="btn-secondary px-2 py-0.5 rounded text-[11.5px] font-mono"
+                  >
+                    Hermes-3 70B
+                  </button>
+                  <button
+                    type="button"
+                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-3-llama-3.1-8b'; modelDraft.use_9router_for_prose = true"
+                    class="btn-secondary px-2 py-0.5 rounded text-[11.5px] font-mono"
+                  >
+                    Hermes-3 8B
+                  </button>
+                  <button
+                    type="button"
+                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-4-70b'; modelDraft.use_9router_for_prose = true"
+                    class="btn-secondary px-2 py-0.5 rounded text-[11.5px] font-mono"
+                  >
+                    Hermes-4 70B
+                  </button>
+                </div>
+              </div>
 
               <div
                 x-show="nineRouterModels.length > 0"
                 class="relative"
-                @click.outside="closeDropdown('modal_9router')"
+                @click.outside="closeDropdown('popover_9router')"
               >
                 <select
-                  aria-label="Chọn Hermes Model từ 9Router"
-                  @change="if ($event.target.value) apiKeyForm.hermes_prose_model = $event.target.value"
-                  :value="nineRouterModels.includes(apiKeyForm.hermes_prose_model) ? apiKeyForm.hermes_prose_model : ''"
+                  aria-label="Select model from 9Router"
+                  @change="if ($event.target.value) modelDraft.hermes_prose_model = $event.target.value"
+                  :value="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : ''"
                   class="hidden"
                   tabindex="-1"
                   aria-hidden="true"
                 >
-                  <option value="">-- Chọn model từ 9Router (Hermes ở đầu) --</option>
-                  <template x-for="m in nineRouterModels" :key="`modal-nr-${m}`">
+                  <option value="">-- Select model from 9Router --</option>
+                  <template x-for="m in nineRouterModels" :key="`popover-nr-${m}`">
                     <option :value="m" x-text="m"></option>
                   </template>
                 </select>
                 <button
                   type="button"
-                  @click="toggleDropdown('modal_9router')"
-                  :aria-expanded="isDropdownOpen('modal_9router')"
-                  class="ed-dropdown-trigger px-3 py-1.5 text-[13.5px] font-mono"
-                  :class="isDropdownOpen('modal_9router') ? 'is-open' : ''"
+                  @click="toggleDropdown('popover_9router')"
+                  :aria-expanded="isDropdownOpen('popover_9router')"
+                  class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                  :class="isDropdownOpen('popover_9router') ? 'is-open' : ''"
                 >
                   <span
                     class="truncate"
-                    :class="nineRouterModels.includes(apiKeyForm.hermes_prose_model) ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
-                    x-text="nineRouterModels.includes(apiKeyForm.hermes_prose_model) ? apiKeyForm.hermes_prose_model : 'Chọn model từ 9Router (Hermes ở đầu)...'"
+                    :class="nineRouterModels.includes(modelDraft.hermes_prose_model) ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
+                    x-text="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : 'Select from 9Router models...'"
                   ></span>
                   <svg
                     class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                    :class="isDropdownOpen('modal_9router') ? 'rotate-180 text-[#eceef2]' : ''"
+                    :class="isDropdownOpen('popover_9router') ? 'rotate-180 text-[#eceef2]' : ''"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
@@ -4986,24 +4539,21 @@
                   </svg>
                 </button>
                 <div
-                  x-show="isDropdownOpen('modal_9router')"
+                  x-show="isDropdownOpen('popover_9router')"
                   x-cloak
                   x-transition.opacity.duration.100ms
-                  class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto z-50"
+                  class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
                 >
-                  <template
-                    x-for="m in nineRouterModels"
-                    :key="`dd-modal-nr-${m}`"
-                  >
+                  <template x-for="m in nineRouterModels" :key="`dd-popover-nr-${m}`">
                     <button
                       type="button"
-                      @click="apiKeyForm.hermes_prose_model = m; closeDropdown('modal_9router')"
-                      class="ed-dropdown-item font-mono text-[13px]"
-                      :class="apiKeyForm.hermes_prose_model === m ? 'is-selected' : ''"
+                      @click="modelDraft.hermes_prose_model = m; closeDropdown('popover_9router')"
+                      class="ed-dropdown-item font-mono text-[12.5px]"
+                      :class="modelDraft.hermes_prose_model === m ? 'is-selected' : ''"
                     >
                       <span class="truncate" x-text="m"></span>
                       <span
-                        x-show="apiKeyForm.hermes_prose_model === m"
+                        x-show="modelDraft.hermes_prose_model === m"
                         class="ed-dropdown-check"
                         >✓</span
                       >
@@ -5013,84 +4563,138 @@
               </div>
 
               <input
-                id="modal-hermes-model-input"
+                id="popover-hermes-model-input"
                 type="text"
-                x-model="apiKeyForm.hermes_prose_model"
+                x-model="modelDraft.hermes_prose_model"
                 placeholder="nousresearch/hermes-3-llama-3.1-70b"
-                class="ed-input w-full rounded px-3 py-1.5 text-[13.5px] font-mono"
+                class="ed-input w-full rounded px-2.5 py-1.5 text-[13px] font-mono"
               />
             </div>
           </div>
 
-          <!-- Optional OpenAI-Compatible Fallback Toggle -->
-          <div class="border-t border-[#242830] pt-2.5">
+          <!-- SECTION 3 (Collapsed): Advanced External / OpenAI-Compatible API -->
+          <div class="pt-0.5">
             <button
               type="button"
               @click="showOpenAiCompatFields = !showOpenAiCompatFields"
-              class="text-[13px] font-medium text-[#9ca3af] hover:text-[#eceef2] flex items-center gap-1.5 transition-colors"
+              class="text-[12.5px] font-medium text-[#9ca3af] hover:text-[#eceef2] flex items-center gap-1.5 transition-colors"
             >
               <span x-text="showOpenAiCompatFields ? '▾' : '▸'"></span>
-              <span
-                >Tùy chọn nâng cao: OpenAI-Compatible API Fallback (Groq,
-                OpenRouter, Ollama...)</span
-              >
+              <span>Advanced: External OpenAI-Compatible API (OpenRouter, Groq, Ollama)</span>
             </button>
 
             <div
               x-show="showOpenAiCompatFields"
               x-cloak
-              class="mt-3 space-y-3 p-3.5 rounded bg-[#15171c] border border-[#2b2f38]"
+              class="mt-2.5 space-y-2.5 p-3.5 rounded bg-[#15171c] border border-[#2b2f38]"
             >
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label class="block space-y-1">
+                  <span class="text-[12px] text-[#9ca3af]">Prose Writer Model ID</span>
+                  <input
+                    id="model-prose-writer-input"
+                    type="text"
+                    x-model="modelDraft.model_prose_writer"
+                    placeholder="anthropic/claude-3.7-sonnet"
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px] font-mono"
+                  />
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[12px] text-[#9ca3af]">Prose Writer Base URL</span>
+                  <input
+                    id="prose-writer-base-url-input"
+                    type="text"
+                    x-model="modelDraft.prose_writer_base_url"
+                    placeholder="https://openrouter.ai/api/v1"
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px] font-mono"
+                  />
+                </label>
+              </div>
               <label class="block space-y-1">
-                <span class="text-[13px] text-[#9ca3af]">Base URL</span>
+                <span class="text-[12px] text-[#9ca3af]">
+                  Prose Writer API Key
+                  <span
+                    x-show="modelConfig.prose_writer_api_key_configured"
+                    class="status-text-ok ml-1"
+                    >(Saved)</span
+                  >
+                </span>
                 <input
-                  type="url"
-                  x-model="apiKeyForm.openai_compat_base_url"
-                  placeholder="https://api.groq.com/openai/v1"
-                  class="ed-input w-full rounded px-3 py-1.5 text-[13.5px] font-mono"
+                  id="prose-writer-api-key-input"
+                  type="password"
+                  x-model="modelDraft.prose_writer_api_key"
+                  :placeholder="modelConfig.prose_writer_api_key_configured ? '•••••••• (enter new key to update)' : 'sk-or-v1-... / sk-... / gsk_...'"
+                  class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px] font-mono"
                 />
               </label>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label class="block space-y-1">
-                  <span class="text-[13px] text-[#9ca3af]">API Key</span>
+
+              <div class="pt-2 border-t border-[#242830] space-y-2">
+                <span class="text-[12px] font-medium text-[#9ca3af] block">
+                  Fallback OpenAI-Compatible Provider
+                  <span
+                    x-show="apiKeyStatus.openai_compat_configured"
+                    class="status-text-ok ml-1"
+                    >(Saved)</span
+                  >
+                </span>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="url"
+                    x-model="apiKeyForm.openai_compat_base_url"
+                    placeholder="Base URL"
+                    aria-label="Fallback Base URL"
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px] font-mono"
+                  />
                   <input
                     type="password"
                     x-model="apiKeyForm.openai_compat_api_key"
-                    placeholder="sk-... / gsk_..."
-                    class="ed-input w-full rounded px-3 py-1.5 text-[13.5px] font-mono"
+                    placeholder="API Key"
+                    aria-label="Fallback API Key"
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px] font-mono"
                   />
-                </label>
-                <label class="block space-y-1">
-                  <span class="text-[13px] text-[#9ca3af]">Model Name</span>
                   <input
                     type="text"
                     x-model="apiKeyForm.openai_compat_model"
-                    placeholder="llama-3.3-70b-versatile"
-                    class="ed-input w-full rounded px-3 py-1.5 text-[13.5px] font-mono"
+                    placeholder="Model Name"
+                    aria-label="Fallback Model Name"
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px] font-mono"
                   />
-                </label>
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="flex items-center justify-end gap-2.5 pt-1">
+          <!-- Modal Footer -->
+          <div
+            class="flex items-center justify-between gap-2 pt-3 border-t border-[#242830]"
+          >
             <button
               type="button"
-              @click="showApiKeyModal = false"
-              class="btn-secondary px-4 py-2 rounded text-[14px] font-medium"
+              @click="resetModelDraft()"
+              :disabled="(!hasUnsavedModelChanges && !apiKeyForm.gemini_api_keys) || isSavingModels || isSavingApiKeys"
+              class="px-3 py-1.5 rounded text-[13px] font-medium text-[#9ca3af] hover:text-[#eceef2] hover:bg-[#21242b] transition disabled:opacity-40"
             >
-              Để sau
+              Reset
             </button>
-            <button
-              id="save-api-keys-btn"
-              type="submit"
-              :disabled="isSavingApiKeys"
-              class="btn-primary px-4 py-2 rounded text-[14px] disabled:opacity-50"
-            >
-              <span
-                x-text="isSavingApiKeys ? 'Đang lưu...' : 'Lưu & Kích hoạt ngay'"
-              ></span>
-            </button>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                @click="showApiKeyModal = false; closeDropdown()"
+                class="btn-secondary px-3.5 py-1.5 rounded text-[13.5px] font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                id="save-api-keys-btn"
+                type="submit"
+                :disabled="isSavingModels || isSavingApiKeys"
+                class="btn-primary px-4 py-1.5 rounded text-[13.5px] disabled:opacity-50"
+              >
+                <span
+                  x-text="(isSavingModels || isSavingApiKeys) ? 'Saving...' : 'Save & Apply'"
+                ></span>
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -5114,7 +4718,7 @@
         >
           <div>
             <h3 class="text-[16px] font-semibold text-[#eceef2]">
-              Sửa thông tin trích dẫn học thuật
+              Edit Citation Metadata
             </h3>
             <p
               class="text-[13px] font-mono text-[#9ca3af] mt-0.5 truncate max-w-md"
@@ -5137,24 +4741,24 @@
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="sm:col-span-2">
               <label class="block text-[13px] font-medium text-[#d1d5db] mb-1">
-                Tác giả (Authors)
+                Authors
               </label>
               <input
                 type="text"
                 x-model="sourceMetaForm.authors"
-                placeholder="VD: N. Gregory Mankiw"
+                placeholder="e.g., N. Gregory Mankiw"
                 class="ed-input w-full rounded px-3 py-2 text-[14px]"
                 required
               />
             </div>
             <div>
               <label class="block text-[13px] font-medium text-[#d1d5db] mb-1">
-                Năm (Year)
+                Year
               </label>
               <input
                 type="text"
                 x-model="sourceMetaForm.year"
-                placeholder="VD: 2021"
+                placeholder="e.g., 2021"
                 class="ed-input w-full rounded px-3 py-2 text-[14px] font-mono tabular-nums"
               />
             </div>
@@ -5162,12 +4766,12 @@
 
           <div>
             <label class="block text-[13px] font-medium text-[#d1d5db] mb-1">
-              Tiêu đề tài liệu (Title)
+              Title
             </label>
             <input
               type="text"
               x-model="sourceMetaForm.title"
-              placeholder="VD: Principles of Economics"
+              placeholder="e.g., Principles of Economics"
               class="ed-input w-full rounded px-3 py-2 text-[14px]"
               required
             />
@@ -5175,12 +4779,12 @@
 
           <div>
             <label class="block text-[13px] font-medium text-[#d1d5db] mb-1">
-              Nhà xuất bản / Tạp chí (Publisher / Journal)
+              Publisher / Journal
             </label>
             <input
               type="text"
               x-model="sourceMetaForm.publisher_or_journal"
-              placeholder="VD: Cengage Learning hoặc NXB Đại học Kinh tế Quốc dân"
+              placeholder="e.g., Cengage Learning"
               class="ed-input w-full rounded px-3 py-2 text-[14px]"
             />
           </div>
@@ -5188,27 +4792,27 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="block text-[13px] font-medium text-[#d1d5db] mb-1">
-                Loại tài liệu
+                Source Type
               </label>
               <div
                 class="relative"
                 @click.outside="closeDropdown('source_type')"
               >
                 <select
-                  aria-label="Loại tài liệu"
+                  aria-label="Source Type"
                   x-model="sourceMetaForm.source_type"
                   class="hidden"
                   tabindex="-1"
                   aria-hidden="true"
                 >
-                  <option value="book">Sách / Giáo trình (@book)</option>
-                  <option value="article">Bài báo khoa học (@article)</option>
+                  <option value="book">Book / Textbook (@book)</option>
+                  <option value="article">Journal Article (@article)</option>
                   <option value="report">
-                    Báo cáo tài chính / Báo cáo vĩ mô (@techreport)
+                    Financial / Macro Report (@techreport)
                   </option>
-                  <option value="slides">Slide bài giảng (@misc)</option>
-                  <option value="dataset">Bộ dữ liệu / Bảng tính (@misc)</option>
-                  <option value="misc">Khác (@misc)</option>
+                  <option value="slides">Lecture Slides (@misc)</option>
+                  <option value="dataset">Dataset / Spreadsheet (@misc)</option>
+                  <option value="misc">Other (@misc)</option>
                 </select>
                 <button
                   type="button"
@@ -5276,18 +4880,15 @@
               <input
                 type="text"
                 x-model="sourceMetaForm.cite_key"
-                placeholder="Tự động tạo (VD: Mankiw2021)"
+                placeholder="Auto-generated (e.g., Mankiw2021)"
                 class="ed-input w-full rounded px-3 py-2 font-mono text-[14px]"
               />
             </div>
           </div>
 
-          <p class="text-[13px] text-[#9ca3af] leading-relaxed">
-            Hệ thống sẽ đồng bộ mục này vào
-            <code class="text-[#d1d5db]">references.bib</code> và tự động định
-            dạng trích dẫn trong bài dưới dạng
-            <code class="text-[#d1d5db]">[@CiteKey, tr. 18]</code> thay vì tên
-            file thô.
+          <p class="text-[12.5px] text-[#9ca3af] leading-snug">
+            Syncs to <code class="text-[#d1d5db]">references.bib</code> as
+            <code class="text-[#d1d5db]">[@CiteKey]</code>.
           </p>
 
           <div
@@ -5298,7 +4899,7 @@
               @click="showSourceMetaModal = false"
               class="btn-secondary px-4 py-2 rounded text-[14px] font-medium"
             >
-              Hủy
+              Cancel
             </button>
             <button
               type="submit"
@@ -5306,7 +4907,7 @@
               class="btn-primary px-4 py-2 rounded text-[14px] disabled:opacity-50"
             >
               <span
-                x-text="isSavingSourceMeta ? 'Đang lưu...' : 'Lưu & Đồng bộ BibTeX'"
+                x-text="isSavingSourceMeta ? 'Saving...' : 'Save & Sync BibTeX'"
               ></span>
             </button>
           </div>
@@ -5335,7 +4936,7 @@
             @click="closeSplitEditor()"
             class="btn-secondary h-8 px-2.5 rounded text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
           >
-            <span>&larr; Thoát Edit</span>
+            <span>&larr; Exit Editor</span>
           </button>
 
           <span
@@ -5402,13 +5003,13 @@
                       <span
                         x-show="isSplitSectionDirty(sec.section_id)"
                         class="status-text-warn font-mono text-[12px] shrink-0"
-                        title="Có thay đổi chưa lưu"
+                        title="Unsaved changes"
                         >*</span
                       >
                     </div>
                     <div
                       class="text-[11.5px] font-mono tabular-nums text-[#9ca3af]"
-                      x-text="`${(sec.actual_words || 0).toLocaleString('vi-VN')}${sec.target_words ? ' / ' + sec.target_words.toLocaleString('vi-VN') : ''} từ · ${sec.section_id}`"
+                      x-text="`${(sec.actual_words || 0).toLocaleString('en-US')}${sec.target_words ? ' / ' + sec.target_words.toLocaleString('en-US') : ''} words · ${sec.section_id}`"
                     ></div>
                   </div>
                   <span
@@ -5453,7 +5054,7 @@
               }"
             ></span>
             <span
-              x-text="splitEditor.isSaving ? 'Đang lưu...' : (splitEditor.isDirty ? 'Chưa lưu *' : 'Đã lưu')"
+              x-text="splitEditor.isSaving ? 'Saving...' : (splitEditor.isDirty ? 'Unsaved *' : 'Saved')"
             ></span>
           </span>
 
@@ -5468,10 +5069,10 @@
               @click="if (splitEditor.verifierIssues.length > 0) splitEditor.showVerifierIssues = !splitEditor.showVerifierIssues"
               class="h-7 px-2 rounded text-[12px] font-mono inline-flex items-center gap-1"
               :class="splitEditor.verifierPassed ? 'status-badge-ok' : 'status-badge-warn'"
-              :title="splitEditor.verifierPassed ? 'Verifier D1–D6 đạt chuẩn' : 'Nhấn xem chi tiết lưu ý từ Verifier'"
+              :title="splitEditor.verifierPassed ? 'Verifier D1–D6 passed' : 'Click to view Verifier issues'"
             >
               <span
-                x-text="splitEditor.verifierPassed ? 'Verifier OK' : `${splitEditor.verifierIssues.length} lưu ý`"
+                x-text="splitEditor.verifierPassed ? 'Verifier OK' : `${splitEditor.verifierIssues.length} issue(s)`"
               ></span>
             </button>
             <div
@@ -5480,7 +5081,7 @@
               class="ed-popover-panel absolute left-1/2 -translate-x-1/2 top-full mt-1.5 w-[380px] max-w-[90vw] p-3 z-50 space-y-2"
             >
               <div class="text-[12.5px] font-semibold status-text-warn">
-                Kiểm chứng Verifier (D1–D6)
+                Verifier Checks (D1–D6)
               </div>
               <ul class="list-disc pl-4 text-[12.5px] text-[#d1d5db] space-y-1 max-h-56 overflow-y-auto">
                 <template
@@ -5501,7 +5102,7 @@
             type="button"
             @click="saveSplitEditorSection()"
             :disabled="splitEditor.isSaving || !splitEditor.activeSectionId"
-            title="Lưu chương hiện tại và biên dịch lại PDF (Ctrl+S)"
+            title="Save section and recompile PDF (Ctrl+S)"
             class="btn-primary h-8 px-3 rounded text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
           >
             <span
@@ -5509,7 +5110,7 @@
               class="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#141518] border-t-transparent animate-spin"
             ></span>
             <span
-              x-text="splitEditor.isSaving ? 'Đang biên dịch PDF...' : 'Save & Compile PDF'"
+              x-text="splitEditor.isSaving ? 'Compiling PDF...' : 'Save & Compile PDF'"
             ></span>
           </button>
         </div>
@@ -5538,8 +5139,8 @@
                 @mousedown.prevent
                 @click="undoSplitEditor()"
                 :disabled="!canSplitEditorUndo"
-                title="Hoàn tác (Ctrl+Z)"
-                aria-label="Hoàn tác (Undo)"
+                title="Undo (Ctrl+Z)"
+                aria-label="Undo"
                 class="split-editor-tool-btn split-editor-icon-btn"
               >
                 <span aria-hidden="true">↶</span>
@@ -5550,8 +5151,8 @@
                 @mousedown.prevent
                 @click="redoSplitEditor()"
                 :disabled="!canSplitEditorRedo"
-                title="Làm lại (Ctrl+Y / Ctrl+Shift+Z)"
-                aria-label="Làm lại (Redo)"
+                title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
+                aria-label="Redo"
                 class="split-editor-tool-btn split-editor-icon-btn"
               >
                 <span aria-hidden="true">↷</span>
@@ -5563,7 +5164,7 @@
               aria-hidden="true"
             ></span>
 
-            <!-- + Trích dẫn ([@]) Popover -->
+            <!-- + Cite ([@]) Popover -->
             <div
               class="relative"
               @click.outside="splitEditor.showCitationPopover = false"
@@ -5574,9 +5175,9 @@
                 @click="toggleSplitCitationPopover()"
                 class="split-editor-tool-btn"
                 :class="splitEditor.showCitationPopover ? 'is-active' : ''"
-                title="Tìm tài liệu trong references.bib và chèn [@CiteKey, tr. X] tại vị trí con trỏ"
+                title="Search references.bib and insert [@CiteKey] at cursor"
               >
-                <span>+ Trích dẫn ([@])</span>
+                <span>+ Cite ([@])</span>
               </button>
 
               <div
@@ -5591,14 +5192,14 @@
                     id="split-editor-cite-search"
                     type="search"
                     x-model="splitEditor.citationQuery"
-                    placeholder="Lọc theo tác giả, năm, tiêu đề hoặc CiteKey..."
+                    placeholder="Filter by author, year, title, or cite key..."
                     class="ed-input flex-1 min-w-0 rounded px-2.5 py-1.5 text-[13px]"
                   />
                   <input
                     id="split-editor-cite-page"
                     type="text"
                     x-model="splitEditor.citationPage"
-                    placeholder="Trang (VD: 18)"
+                    placeholder="Page (e.g., 18)"
                     class="ed-input w-28 rounded px-2.5 py-1.5 text-[13px] font-mono"
                   />
                 </div>
@@ -5606,7 +5207,7 @@
                 <div class="max-h-64 overflow-y-auto divide-y divide-[#242830]">
                   <template x-if="filteredSplitEditorCitations.length === 0">
                     <div class="py-4 text-center text-[13px] text-[#6b7280]">
-                      Không tìm thấy tài liệu khớp trong references.bib.
+                      No matching entries in references.bib.
                     </div>
                   </template>
                   <template
@@ -5643,7 +5244,7 @@
               </div>
             </div>
 
-            <!-- + Chèn ảnh Popover -->
+            <!-- + Image Popover -->
             <div
               class="relative"
               @click.outside="splitEditor.showImagePopover = false"
@@ -5654,9 +5255,9 @@
                 @click="toggleSplitImagePopover()"
                 class="split-editor-tool-btn"
                 :class="splitEditor.showImagePopover ? 'is-active' : ''"
-                title="Chọn ảnh có sẵn trong dự án hoặc tải ảnh mới từ máy (assets/custom/)"
+                title="Insert a project figure or upload a custom image"
               >
-                <span>+ Chèn ảnh</span>
+                <span>+ Image</span>
               </button>
 
               <div
@@ -5669,21 +5270,21 @@
                 <!-- Upload New Custom Image to assets/custom/ -->
                 <div class="space-y-2">
                   <div class="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#9ca3af]">
-                    Tải ảnh mới từ máy (assets/custom/)
+                    Upload Image (assets/custom/)
                   </div>
                   <div class="flex items-center gap-2">
                     <input
                       id="split-editor-image-caption"
                       type="text"
                       x-model="splitEditor.uploadFigureCaption"
-                      placeholder="Chú thích ảnh (tùy chọn)..."
+                      placeholder="Caption (optional)..."
                       class="ed-input flex-1 min-w-0 rounded px-2.5 py-1.5 text-[12.5px]"
                     />
                     <label
                       class="btn-primary px-3 py-1.5 rounded text-[12.5px] cursor-pointer shrink-0 whitespace-nowrap"
                     >
                       <span
-                        x-text="splitEditor.isUploadingFigure ? 'Đang tải...' : 'Chọn ảnh'"
+                        x-text="splitEditor.isUploadingFigure ? 'Uploading...' : 'Upload'"
                       ></span>
                       <input
                         type="file"
@@ -5699,13 +5300,13 @@
                 <!-- Existing Project Figures (Insert or Replace) -->
                 <div class="pt-2 border-t border-[#242830] space-y-2">
                   <div class="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#9ca3af]">
-                    Ảnh có sẵn trong dự án (<span x-text="splitEditor.figures.length"></span>)
+                    Project Figures (<span x-text="splitEditor.figures.length"></span>)
                   </div>
                   <div
                     x-show="splitEditor.figures.length === 0"
                     class="py-3 text-center text-[12.5px] text-[#6b7280]"
                   >
-                    Chưa có ảnh nào trong dự án. Hãy tải ảnh mới từ máy ở trên.
+                    No project figures yet. Upload one above.
                   </div>
                   <div
                     x-show="splitEditor.figures.length > 0"
@@ -5739,15 +5340,15 @@
                             type="button"
                             @click="insertFigureMarkdownAtCursor(fig.relative_path, fig.description || fig.filename)"
                             class="btn-secondary px-2 py-1 rounded text-[12px]"
-                            title="Chèn vào vị trí con trỏ"
+                            title="Insert at cursor"
                           >
-                            Chèn
+                            Insert
                           </button>
                           <label
                             class="btn-secondary px-2 py-1 rounded text-[12px] cursor-pointer"
-                            title="Thay thế ảnh này bằng ảnh mới từ máy"
+                            title="Replace with a local file"
                           >
-                            <span>Thay</span>
+                            <span>Replace</span>
                             <input
                               type="file"
                               accept=".png,.jpg,.jpeg,.svg"
@@ -5764,7 +5365,7 @@
               </div>
             </div>
 
-            <!-- + Chèn bảng Popover (Visual 2x2 .. 6x5 Grid Picker) -->
+            <!-- + Table Popover (Visual 2x2 .. 6x5 Grid Picker) -->
             <div
               class="relative"
               @click.outside="splitEditor.showTablePopover = false"
@@ -5775,9 +5376,9 @@
                 @click="toggleSplitTablePopover()"
                 class="split-editor-tool-btn"
                 :class="splitEditor.showTablePopover ? 'is-active' : ''"
-                title="Chọn nhanh kích thước bảng (2×2 đến 6×5) và chèn bảng Markdown căn thẳng cột"
+                title="Pick dimensions (2×2 to 6×5) and insert an aligned Markdown table"
               >
-                <span>+ Chèn bảng</span>
+                <span>+ Table</span>
               </button>
 
               <div
@@ -5789,7 +5390,7 @@
               >
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#9ca3af]">
-                    Chọn kích thước bảng
+                    Table Size
                   </span>
                   <span
                     id="split-editor-table-size-badge"
@@ -5816,7 +5417,7 @@
                           }"
                           :data-rows="Math.max(2, r)"
                           :data-cols="Math.max(2, c)"
-                          :aria-label="`Chọn bảng ${Math.max(2, r)} dòng × ${Math.max(2, c)} cột`"
+                          :aria-label="`Select ${Math.max(2, r)} × ${Math.max(2, c)} table`"
                           @mouseenter="hoverTablePickerCell(r, c)"
                           @focus="hoverTablePickerCell(r, c)"
                           @click="selectTablePickerCell(r, c)"
@@ -5829,7 +5430,7 @@
 
                 <div class="text-[11.5px] text-[#9ca3af] flex items-center justify-between">
                   <span
-                    x-text="`${activeTablePickerDims.rows} dòng × ${activeTablePickerDims.cols} cột (1 tiêu đề + ${activeTablePickerDims.rows - 1} dữ liệu)`"
+                    x-text="`${activeTablePickerDims.rows} rows × ${activeTablePickerDims.cols} cols (1 header + ${activeTablePickerDims.rows - 1} data)`"
                   ></span>
                 </div>
 
@@ -5840,7 +5441,7 @@
                     type="text"
                     x-model="splitEditor.tableBuilder.caption"
                     @keydown.enter.prevent="insertSelectedMarkdownTable()"
-                    placeholder="Tiêu đề bảng (tùy chọn)..."
+                    placeholder="Table title (optional)..."
                     class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px]"
                   />
                   <button
@@ -5850,41 +5451,41 @@
                     class="w-full btn-primary h-8 px-3 rounded text-[12.5px] inline-flex items-center justify-center gap-1.5"
                   >
                     <span
-                      x-text="`Chèn bảng (${splitEditor.tableBuilder.rows}×${splitEditor.tableBuilder.cols})`"
+                      x-text="`Insert Table (${splitEditor.tableBuilder.rows}×${splitEditor.tableBuilder.cols})`"
                     ></span>
                   </button>
                 </div>
               </div>
             </div>
 
-            <!-- Chuẩn hóa câu chữ (1-click deterministic cleanup) -->
+            <!-- Normalize Text (1-click deterministic cleanup) -->
             <button
               id="split-editor-normalize-btn"
               type="button"
               @click="normalizeSplitEditorText()"
               :disabled="splitEditor.isNormalizing"
               class="split-editor-tool-btn"
-              title="Sentence case tiêu đề (giữ Đường Phillips, PPF), tách chuỗi dấu ; lạm dụng, chuyển — thành - "
+              title="Apply Sentence case headings, split overused semicolons, and replace long dashes"
             >
               <span
-                x-text="splitEditor.isNormalizing ? 'Đang chuẩn hóa...' : 'Chuẩn hóa câu chữ'"
+                x-text="splitEditor.isNormalizing ? 'Normalizing...' : 'Normalize Text'"
               ></span>
             </button>
 
-            <!-- AI Sửa đoạn chọn -->
+            <!-- AI Refine Selection -->
             <button
               id="split-editor-ai-refine-btn"
               type="button"
               @click="openRefineMenuFromToolbar()"
               class="split-editor-tool-btn"
               :class="splitEditor.selection.text ? 'is-active' : ''"
-              title="Bôi đen đoạn văn bản trong khung Edit rồi chọn thao tác tinh chỉnh bằng Hermes"
+              title="Highlight text in the editor to refine with Hermes"
             >
-              <span>AI Sửa đoạn chọn</span>
+              <span>AI Refine</span>
               <span
                 x-show="splitEditor.selection.text"
                 class="px-1.5 py-0.2 rounded bg-[#6b8afd]/20 text-[#93c5fd] font-mono text-[11px]"
-                x-text="`${splitEditor.selection.wordCount} từ`"
+                x-text="`${splitEditor.selection.wordCount} words`"
               ></span>
             </button>
           </div>
@@ -5901,11 +5502,11 @@
               @keyup="handleEditorSelectionChange()"
               @select="handleEditorSelectionChange()"
               spellcheck="false"
-              placeholder="Soạn thảo nội dung Markdown của chương tại đây..."
+              placeholder="Write section Markdown here..."
               class="split-editor-textarea"
             ></textarea>
 
-            <!-- FLOATING SELECTION MENU: AI Sửa đoạn chọn -->
+            <!-- FLOATING SELECTION MENU: AI Refine Selection -->
             <div
               id="split-editor-selection-menu"
               x-show="splitEditor.showSelectionMenu && splitEditor.selection.text && !splitEditor.refineResult"
@@ -5917,11 +5518,11 @@
                 <div class="flex items-center gap-2 min-w-0">
                   <span class="w-2 h-2 rounded-full status-dot-accent shrink-0"></span>
                   <span class="text-[12.5px] font-semibold text-[#eceef2] truncate">
-                    AI Sửa đoạn chọn (Hermes)
+                    AI Refine Selection (Hermes)
                   </span>
                   <span
                     class="text-[11.5px] font-mono text-[#9ca3af] shrink-0"
-                    x-text="`(${splitEditor.selection.wordCount} từ)`"
+                    x-text="`(${splitEditor.selection.wordCount} words)`"
                   ></span>
                 </div>
                 <button
@@ -5937,27 +5538,27 @@
               <div class="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  @click="runRefineSelection('Giảm giọng AI: áp dụng chuẩn anti-ai-humanizer, loại bỏ sáo ngữ và đa dạng hóa nhịp câu tự nhiên, bảo toàn tuyệt đối số liệu và trích dẫn.')"
+                  @click="runRefineSelection('Humanize prose: apply anti-ai-humanizer rules, eliminate clichés, vary sentence cadence naturally, and strictly preserve all numbers and citations.')"
                   :disabled="splitEditor.isRefining"
                   class="btn-secondary px-2.5 py-1 rounded text-[12.5px] font-medium disabled:opacity-50"
                 >
-                  Giảm giọng AI
+                  Humanize
                 </button>
                 <button
                   type="button"
-                  @click="runRefineSelection('Viết súc tích: cô đọng lập luận, tăng mật độ thông tin học thuật, bỏ diễn đạt thừa nhưng giữ nguyên mọi số liệu và mã trích dẫn.')"
+                  @click="runRefineSelection('Make concise: tighten arguments and increase analytical density while strictly preserving all numbers and citation keys.')"
                   :disabled="splitEditor.isRefining"
                   class="btn-secondary px-2.5 py-1 rounded text-[12.5px] font-medium disabled:opacity-50"
                 >
-                  Viết súc tích
+                  Make Concise
                 </button>
                 <button
                   type="button"
-                  @click="runRefineSelection('Đào sâu lập luận kinh tế: làm rõ cơ chế truyền dẫn nhân quả, hàm ý định lượng và góc nhìn phản biện học thuật mà không bịa thêm số liệu mới.')"
+                  @click="runRefineSelection('Deepen economic reasoning: clarify causal transmission mechanisms, quantitative implications, and critical trade-offs without fabricating numbers.')"
                   :disabled="splitEditor.isRefining"
                   class="btn-secondary px-2.5 py-1 rounded text-[12.5px] font-medium disabled:opacity-50"
                 >
-                  Đào sâu lập luận kinh tế
+                  Deepen Economics
                 </button>
               </div>
 
@@ -5970,7 +5571,7 @@
                   type="text"
                   x-model="splitEditor.customRefineInstruction"
                   :disabled="splitEditor.isRefining"
-                  placeholder="Hoặc nhập yêu cầu chỉnh sửa riêng..."
+                  placeholder="Or enter a custom instruction..."
                   class="ed-input flex-1 min-w-0 rounded px-2.5 py-1.5 text-[12.5px]"
                 />
                 <button
@@ -5979,7 +5580,7 @@
                   class="btn-primary px-3 py-1.5 rounded text-[12.5px] shrink-0 disabled:opacity-50"
                 >
                   <span
-                    x-text="splitEditor.isRefining ? 'Đang xử lý...' : 'Tinh chỉnh'"
+                    x-text="splitEditor.isRefining ? 'Refining...' : 'Refine'"
                   ></span>
                 </button>
               </form>
@@ -5996,12 +5597,12 @@
               <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#242830]">
                 <div class="flex items-center gap-2 min-w-0">
                   <span class="text-[13.5px] font-semibold text-[#eceef2]">
-                    So sánh bản tinh chỉnh (Hermes)
+                    Refinement Preview (Hermes)
                   </span>
                   <span
                     x-show="(splitEditor.refineResult?.preserved_citations?.length || 0) > 0"
                     class="status-badge-ok px-2 py-0.5 rounded text-[11.5px] font-mono"
-                    x-text="`Bảo toàn ${splitEditor.refineResult?.preserved_citations?.length || 0} trích dẫn`"
+                    x-text="`${splitEditor.refineResult?.preserved_citations?.length || 0} citation(s) preserved`"
                   ></span>
                 </div>
                 <button
@@ -6016,7 +5617,7 @@
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-h-0 overflow-y-auto">
                 <div class="rounded bg-[#15171c] border border-[#2b2f38] p-3 space-y-1.5">
                   <div class="text-[11.5px] font-mono uppercase tracking-wider text-[#9ca3af]">
-                    Bản gốc
+                    Original
                   </div>
                   <div
                     class="text-[13px] text-[#9ca3af] whitespace-pre-wrap leading-relaxed font-mono"
@@ -6025,7 +5626,7 @@
                 </div>
                 <div class="rounded bg-[#15171c] border border-[#6b8afd]/45 p-3 space-y-1.5">
                   <div class="text-[11.5px] font-mono uppercase tracking-wider text-[#86efac]">
-                    Bản đề xuất mới
+                    Proposed
                   </div>
                   <div
                     class="text-[13px] text-[#eceef2] whitespace-pre-wrap leading-relaxed font-mono"
@@ -6040,14 +5641,14 @@
                   @click="cancelRefinedSelection()"
                   class="btn-secondary px-3.5 py-1.5 rounded text-[13px] font-medium"
                 >
-                  Hủy
+                  Cancel
                 </button>
                 <button
                   type="button"
                   @click="applyRefinedSelection()"
                   class="btn-primary px-4 py-1.5 rounded text-[13px]"
                 >
-                  Áp dụng
+                  Apply
                 </button>
               </div>
             </div>
@@ -6061,8 +5662,8 @@
           @dblclick="resetSplitEditorWidth()"
           role="separator"
           aria-orientation="vertical"
-          aria-label="Kéo để thay đổi chiều rộng cửa sổ Edit và PDF Preview"
-          title="Kéo trái/phải để mở rộng khung Edit (tới 75%) · Double-click để về 58%"
+          aria-label="Resize editor and PDF preview"
+          title="Drag to resize editor (up to 75%) · Double-click to reset"
           class="hidden lg:block split-resizer"
           :class="splitEditor.resizing ? 'is-dragging' : ''"
         ></div>
@@ -6107,10 +5708,10 @@
               </svg>
             </div>
             <p class="text-[14px] font-medium text-[#d1d5db]">
-              Chưa có bản PDF biên dịch
+              No compiled PDF yet
             </p>
             <p class="text-[13px] text-[#6b7280] max-w-xs leading-relaxed">
-              Nhấn <strong class="text-[#eceef2]">Save &amp; Compile PDF</strong> để biên dịch và xem trước PDF trực tiếp tại đây.
+              Click <strong class="text-[#eceef2]">Save &amp; Compile PDF</strong> to compile and preview here.
             </p>
           </div>
         </aside>

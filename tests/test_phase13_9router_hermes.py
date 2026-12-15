@@ -532,6 +532,8 @@ def test_get_9router_models_endpoint_and_settings_persistence_and_ui(
         assert "Fetch Models" in home.text
         assert "Hermes Model ID" in home.text
         assert "Hermes · Gemini" in home.text
+        assert "Models &amp; API Keys" in home.text
+        assert "header-api-key-btn" not in home.text
         assert "bg-gradient-" not in home.text
 
     # 5) Fresh restart hydrates 9Router settings from SQLite app_settings

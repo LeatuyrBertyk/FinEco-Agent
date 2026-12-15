@@ -110,39 +110,39 @@ function scholarApp() {
       {
         value: "APA 7th",
         label: "APA 7th",
-        meta: "Author–Date · Tài chính, Kinh tế & Quản trị",
+        meta: "Author-Date · Finance, Economics & Management",
       },
       {
         value: "IEEE",
         label: "IEEE",
-        meta: "Numeric [1] · Kỹ thuật & Định lượng",
+        meta: "Numeric [1] · Engineering & Quantitative",
       },
       {
         value: "Chicago",
         label: "Chicago",
-        meta: "Author–Date · Nghiên cứu học thuật",
+        meta: "Author-Date · Academic Research",
       },
       {
         value: "Harvard",
         label: "Harvard",
-        meta: "Author–Date · Kinh doanh & Chính sách",
+        meta: "Author-Date · Business & Policy",
       },
     ],
     languageOptions: [
-      { value: "vi", label: "Tiếng Việt (vi)", badge: "VI" },
+      { value: "vi", label: "Vietnamese (vi)", badge: "VI" },
       { value: "en", label: "English (en)", badge: "EN" },
     ],
     sourceTypeOptions: [
-      { value: "book", label: "Sách / Giáo trình", badge: "@book" },
-      { value: "article", label: "Bài báo khoa học", badge: "@article" },
+      { value: "book", label: "Book / Textbook", badge: "@book" },
+      { value: "article", label: "Journal Article", badge: "@article" },
       {
         value: "report",
-        label: "Báo cáo tài chính / Báo cáo vĩ mô",
+        label: "Financial / Macro Report",
         badge: "@techreport",
       },
-      { value: "slides", label: "Slide bài giảng", badge: "@misc" },
-      { value: "dataset", label: "Bộ dữ liệu / Bảng tính", badge: "@misc" },
-      { value: "misc", label: "Khác", badge: "@misc" },
+      { value: "slides", label: "Lecture Slides", badge: "@misc" },
+      { value: "dataset", label: "Dataset / Spreadsheet", badge: "@misc" },
+      { value: "misc", label: "Other", badge: "@misc" },
     ],
     toneOptions: [
       { value: "formal_academic", label: "Formal Academic" },
@@ -150,8 +150,8 @@ function scholarApp() {
       { value: "practical_applied", label: "Practical Applied" },
     ],
     domainModeOptions: [
-      { value: "economics_business", label: "Tài chính – Kinh tế & Quản trị" },
-      { value: "general_academic", label: "Nghiên cứu học thuật tổng quát" },
+      { value: "economics_business", label: "Finance, Economics & Management" },
+      { value: "general_academic", label: "General Academic Research" },
     ],
 
     // Projects & active workspace state
@@ -265,11 +265,12 @@ function scholarApp() {
       showVerifierIssues: false,
     },
 
-    // API Key Setup & Onboarding Modal state
+    // Unified Models & API Key Modal state
     showApiKeyModal: false,
     isSavingApiKeys: false,
     showOpenAiCompatFields: false,
     showLegacyProseFields: false,
+    showFallbackModels: false,
     apiKeyStatus: {
       configured: true,
       gemini_configured: false,
@@ -439,7 +440,7 @@ function scholarApp() {
     pdfCacheBust: Date.now(),
     isRefreshingPdf: false,
 
-    // Left Sidebar Initial Prompt (`YÊU CẦU ĐỀ BÀI`) card state
+    // Left Sidebar Initial Prompt card state
     isPromptExpanded: false,
     isEditingPrompt: false,
     promptEditBuffer: "",
@@ -634,6 +635,7 @@ function scholarApp() {
             data.prose_writer_active_provider;
         }
         if (autoPrompt && !this.apiKeyStatus.configured) {
+          this.syncModelDraftFromConfig();
           this.showApiKeyModal = true;
         }
       } catch (err) {
@@ -641,8 +643,9 @@ function scholarApp() {
       }
     },
 
-    async openApiKeyModal() {
+    async openModelSettingsModal() {
       await this.loadApiKeyStatus(false);
+      this.syncModelDraftFromConfig();
       this.apiKeyForm.gemini_api_keys = "";
       this.apiKeyForm.openai_compat_api_key = "";
       this.apiKeyForm.openai_compat_base_url =
@@ -650,25 +653,24 @@ function scholarApp() {
       this.apiKeyForm.openai_compat_model =
         this.apiKeyStatus.openai_compat_model || "";
       this.apiKeyForm.nine_router_base_url =
-        this.apiKeyStatus.nine_router_base_url ||
-        this.modelConfig.nine_router_base_url ||
-        "http://localhost:20128/v1";
-      this.apiKeyForm.nine_router_api_key =
-        this.apiKeyStatus.nine_router_api_key ||
-        this.modelConfig.nine_router_api_key ||
-        "9router";
-      this.apiKeyForm.hermes_prose_model =
-        this.apiKeyStatus.hermes_prose_model ||
-        this.modelConfig.hermes_prose_model ||
-        "nousresearch/hermes-3-llama-3.1-70b";
+        this.modelDraft.nine_router_base_url;
+      this.apiKeyForm.nine_router_api_key = this.modelDraft.nine_router_api_key;
+      this.apiKeyForm.hermes_prose_model = this.modelDraft.hermes_prose_model;
       this.apiKeyForm.use_9router_for_prose =
-        this.apiKeyStatus.use_9router_for_prose !== undefined
-          ? Boolean(this.apiKeyStatus.use_9router_for_prose)
-          : Boolean(this.modelConfig.use_9router_for_prose);
+        this.modelDraft.use_9router_for_prose;
       this.showOpenAiCompatFields = Boolean(
-        this.apiKeyStatus.openai_compat_configured,
+        this.apiKeyStatus.openai_compat_configured ||
+          this.modelConfig.prose_writer_active_provider === "openai_compat",
       );
+      this.showFallbackModels = false;
       this.showApiKeyModal = true;
+      if (this.availableModels.length === 0 && !this.isLoadingModels) {
+        this.loadAvailableModels(false);
+      }
+    },
+
+    async openApiKeyModal() {
+      await this.openModelSettingsModal();
     },
 
     async fetch9RouterModels(source = "popover") {
@@ -706,13 +708,13 @@ function scholarApp() {
         };
         if (data.connected) {
           this.showToast(
-            `Đã tải ${this.nineRouterModels.length} model từ 9Router.`,
+            `Loaded ${this.nineRouterModels.length} model(s) from 9Router.`,
             "success",
             3000,
           );
         } else {
           this.showToast(
-            data.error || "Không thể kết nối 9Router.",
+            data.error || "Unable to connect to 9Router.",
             "warning",
             4200,
           );
@@ -723,11 +725,11 @@ function scholarApp() {
         this.nineRouterStatus = {
           checked: true,
           connected: false,
-          error: err.message || "Không thể kết nối 9Router.",
+          error: err.message || "Unable to connect to 9Router.",
           base_url: baseUrl,
         };
         this.showToast(
-          this.nineRouterStatus.error || "Không thể kết nối 9Router.",
+          this.nineRouterStatus.error || "Unable to connect to 9Router.",
           "error",
           4200,
         );
@@ -736,71 +738,169 @@ function scholarApp() {
       }
     },
 
-    async saveApiKeySettings() {
-      if (this.isSavingApiKeys) return;
+    async saveUnifiedModelAndKeySettings() {
+      if (this.isSavingApiKeys || this.isSavingModels) return;
+
       const geminiRaw = String(this.apiKeyForm.gemini_api_keys || "").trim();
       const oaUrl = String(this.apiKeyForm.openai_compat_base_url || "").trim();
       const oaKey = String(this.apiKeyForm.openai_compat_api_key || "").trim();
       const oaModel = String(this.apiKeyForm.openai_compat_model || "").trim();
-      const nrUrl = String(this.apiKeyForm.nine_router_base_url || "").trim();
-      const nrKey = String(this.apiKeyForm.nine_router_api_key || "").trim();
-      const hermesModel = String(this.apiKeyForm.hermes_prose_model || "").trim();
 
-      const payload = {
-        use_9router_for_prose: Boolean(this.apiKeyForm.use_9router_for_prose),
+      const modelPayload = {
+        model_fast: String(this.modelDraft.model_fast || "").trim(),
+        model_smart: String(this.modelDraft.model_smart || "").trim(),
+        model_data_code: String(
+          this.modelDraft.model_data_code || this.modelDraft.model_fast || "",
+        ).trim(),
+        model_prose_writer: String(
+          this.modelDraft.model_prose_writer || "",
+        ).trim(),
+        prose_writer_base_url: String(
+          this.modelDraft.prose_writer_base_url || "",
+        ).trim(),
+        nine_router_base_url: String(
+          this.modelDraft.nine_router_base_url || "",
+        ).trim(),
+        nine_router_api_key: String(
+          this.modelDraft.nine_router_api_key || "",
+        ).trim(),
+        hermes_prose_model: String(
+          this.modelDraft.hermes_prose_model || "",
+        ).trim(),
+        use_9router_for_prose: Boolean(this.modelDraft.use_9router_for_prose),
+        model_fallbacks: (this.modelDraft.model_fallbacks || [])
+          .map((m) => String(m || "").trim())
+          .filter(Boolean),
       };
-      if (geminiRaw) payload.gemini_api_keys = geminiRaw;
-      if (oaUrl) payload.openai_compat_base_url = oaUrl;
-      if (oaKey) payload.openai_compat_api_key = oaKey;
-      if (oaModel) payload.openai_compat_model = oaModel;
-      if (nrUrl) payload.nine_router_base_url = nrUrl;
-      if (nrKey) payload.nine_router_api_key = nrKey;
-      if (hermesModel) payload.hermes_prose_model = hermesModel;
+      const proseKey = String(this.modelDraft.prose_writer_api_key || "").trim();
+      if (proseKey) {
+        modelPayload.prose_writer_api_key = proseKey;
+      }
+      if (
+        !modelPayload.model_fast ||
+        !modelPayload.model_smart ||
+        !modelPayload.model_data_code
+      ) {
+        this.showToast(
+          "Data/Code, Smart, and Fast models cannot be empty.",
+          "warning",
+        );
+        return;
+      }
 
       this.isSavingApiKeys = true;
+      this.isSavingModels = true;
       try {
-        const res = await fetch("/api/settings/api-keys", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể lưu cấu hình API Key.");
+        // 1. Save API keys / fallback OpenAI-compatible credentials when provided or updated
+        const hasKeyUpdates = Boolean(
+          geminiRaw ||
+            oaKey ||
+            oaUrl !== (this.apiKeyStatus.openai_compat_base_url || "") ||
+            oaModel !== (this.apiKeyStatus.openai_compat_model || ""),
+        );
+        if (hasKeyUpdates) {
+          const keyPayload = {
+            use_9router_for_prose: modelPayload.use_9router_for_prose,
+          };
+          if (geminiRaw) keyPayload.gemini_api_keys = geminiRaw;
+          if (oaUrl) keyPayload.openai_compat_base_url = oaUrl;
+          if (oaKey) keyPayload.openai_compat_api_key = oaKey;
+          if (oaModel) keyPayload.openai_compat_model = oaModel;
+          if (modelPayload.nine_router_base_url) {
+            keyPayload.nine_router_base_url = modelPayload.nine_router_base_url;
+          }
+          if (modelPayload.nine_router_api_key) {
+            keyPayload.nine_router_api_key = modelPayload.nine_router_api_key;
+          }
+          if (modelPayload.hermes_prose_model) {
+            keyPayload.hermes_prose_model = modelPayload.hermes_prose_model;
+          }
+
+          const keyRes = await fetch("/api/settings/api-keys", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(keyPayload),
+          });
+          if (!keyRes.ok) {
+            const err = await keyRes.json().catch(() => ({}));
+            throw new Error(err.detail || "Failed to save API keys.");
+          }
+          const savedKeys = await keyRes.json();
+          this.apiKeyStatus = Object.assign({}, this.apiKeyStatus, savedKeys);
         }
-        const saved = await res.json();
-        this.apiKeyStatus = Object.assign({}, this.apiKeyStatus, saved);
-        this.modelConfig = Object.assign({}, this.modelConfig, {
-          nine_router_base_url:
-            saved.nine_router_base_url || this.modelConfig.nine_router_base_url,
-          nine_router_api_key:
-            saved.nine_router_api_key || this.modelConfig.nine_router_api_key,
-          hermes_prose_model:
-            saved.hermes_prose_model || this.modelConfig.hermes_prose_model,
-          use_9router_for_prose:
-            saved.use_9router_for_prose !== undefined
-              ? Boolean(saved.use_9router_for_prose)
-              : this.modelConfig.use_9router_for_prose,
-          prose_writer_active_provider:
-            saved.prose_writer_active_provider ||
-            this.modelConfig.prose_writer_active_provider,
+
+        // 2. Save model routing & 9Router settings
+        const modRes = await fetch("/api/settings/models", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(modelPayload),
         });
+        if (!modRes.ok) {
+          const err = await modRes.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to save model settings.");
+        }
+        const updated = await modRes.json();
+        this.modelConfig = {
+          model_fast: updated.model_fast,
+          model_smart: updated.model_smart,
+          model_fallbacks: Array.isArray(updated.model_fallbacks)
+            ? [...updated.model_fallbacks]
+            : [],
+          model_data_code: updated.model_data_code || updated.model_fast,
+          model_prose_writer: updated.model_prose_writer || updated.model_smart,
+          prose_writer_base_url: updated.prose_writer_base_url || "",
+          prose_writer_api_key_configured: Boolean(
+            updated.prose_writer_api_key_configured,
+          ),
+          prose_writer_active_provider:
+            updated.prose_writer_active_provider || "gemini",
+          nine_router_base_url:
+            updated.nine_router_base_url ||
+            this.modelConfig.nine_router_base_url,
+          nine_router_api_key:
+            updated.nine_router_api_key || this.modelConfig.nine_router_api_key,
+          hermes_prose_model:
+            updated.hermes_prose_model || this.modelConfig.hermes_prose_model,
+          use_9router_for_prose:
+            updated.use_9router_for_prose !== undefined
+              ? Boolean(updated.use_9router_for_prose)
+              : this.modelConfig.use_9router_for_prose,
+        };
+        this.apiKeyStatus = Object.assign({}, this.apiKeyStatus, {
+          nine_router_base_url: this.modelConfig.nine_router_base_url,
+          nine_router_api_key: this.modelConfig.nine_router_api_key,
+          hermes_prose_model: this.modelConfig.hermes_prose_model,
+          use_9router_for_prose: this.modelConfig.use_9router_for_prose,
+        });
+
         this.syncModelDraftFromConfig();
         this.apiKeyForm.gemini_api_keys = "";
         this.apiKeyForm.openai_compat_api_key = "";
         this.showApiKeyModal = false;
-        this.showToast(
-          "Đã lưu cấu hình Gemini & 9Router (Hermes) vào SQLite và áp dụng ngay!",
-          "success",
-          4000,
-        );
-        this.loadAvailableModels(true);
+        this.showModelPopover = false;
+
+        const routeSummary = this.modelConfig.use_9router_for_prose
+          ? `Hermes (${this.modelConfig.hermes_prose_model}) · Gemini (${this.modelConfig.model_data_code})`
+          : `Gemini (${this.modelConfig.model_data_code})`;
+        this.showToast(`Settings saved: ${routeSummary}.`, "success", 3800);
+        if (geminiRaw) {
+          this.loadAvailableModels(true);
+        }
       } catch (err) {
         console.error(err);
-        this.showToast(err.message || "Không thể lưu API Key.", "error", 4800);
+        this.showToast(
+          err.message || "Failed to save models and API keys.",
+          "error",
+          4800,
+        );
       } finally {
         this.isSavingApiKeys = false;
+        this.isSavingModels = false;
       }
+    },
+
+    async saveApiKeySettings() {
+      await this.saveUnifiedModelAndKeySettings();
     },
 
     async selectProject(projectId) {
@@ -1166,13 +1266,13 @@ function scholarApp() {
         this.pdfCacheBust = Date.now();
         if (this.exports.pdf) {
           this.showToast(
-            "Đã biên dịch PDF hoàn tất. Sẵn sàng xem trước và xuất Word (.docx), Google Docs.",
+            "PDF compiled. Ready to preview or export to Word (.docx) and Google Docs.",
             "success",
             4500,
           );
         } else {
           this.showToast(
-            "Hoàn tất bài viết! Bạn có thể xuất Word (.docx) hoặc Google Docs ngay.",
+            "Essay assembled. Ready to export to Word (.docx) or Google Docs.",
             "success",
             4800,
           );
@@ -1268,10 +1368,10 @@ function scholarApp() {
 
     formatSectionLabel(sectionId) {
       const raw = String(sectionId || "").trim();
-      if (!raw) return "chương";
+      if (!raw) return "section";
       const match = raw.match(/(\d+)/);
       if (match) {
-        return `mục ${parseInt(match[1], 10)}`;
+        return `section ${parseInt(match[1], 10)}`;
       }
       const sec = (this.drafts || []).find((d) => d.section_id === raw);
       if (sec?.title) return sec.title;
@@ -1301,16 +1401,16 @@ function scholarApp() {
       if (eventType === "stage_started") {
         const stage = String(payload?.stage || "").toUpperCase();
         const stageLabels = {
-          INPUT: "Đã khởi tạo không gian làm việc",
-          INGESTING: "Đang phân tích và lập chỉ mục tài liệu nguồn",
-          PLANNING: "Đang lập kế hoạch nghiên cứu và phân tích định lượng",
-          RESEARCH: "Đang tìm kiếm và xác thực tài liệu tham khảo",
-          AWAITING_OUTLINE_APPROVAL: "Đã hoàn tất dàn ý, đang chờ phê duyệt",
-          DRAFTING: "Đang biên soạn nội dung các mục",
-          EXPORTING: "Đang tổng hợp và biên dịch tài liệu",
-          EXPORTED: "Hoàn tất biên soạn và xuất bản tài liệu",
+          INPUT: "Workspace initialized",
+          INGESTING: "Indexing and analyzing source files",
+          PLANNING: "Planning research and running quantitative analysis",
+          RESEARCH: "Searching and verifying academic references",
+          AWAITING_OUTLINE_APPROVAL: "Outline ready, awaiting approval",
+          DRAFTING: "Drafting essay sections",
+          EXPORTING: "Assembling and compiling document",
+          EXPORTED: "Document compiled and exported",
         };
-        return stageLabels[stage] || "Đang chuyển sang bước xử lý tiếp theo";
+        return stageLabels[stage] || "Moving to next pipeline stage";
       }
       if (eventType === "section_updated") {
         const secLabel = this.formatSectionLabel(payload?.section_id);
@@ -1318,19 +1418,19 @@ function scholarApp() {
         const score = payload?.rubric_score;
         if (st === "approved") {
           return score !== undefined && score !== null
-            ? `Đã hoàn thiện ${secLabel} (${score}/100 điểm)`
-            : `Đã hoàn thiện ${secLabel}`;
+            ? `Approved ${secLabel} (${score}/100)`
+            : `Approved ${secLabel}`;
         }
         if (st === "drafting") {
-          return `Đang soạn thảo ${secLabel}`;
+          return `Drafting ${secLabel}`;
         }
         if (st === "revising") {
-          return `Đang hiệu chỉnh ${secLabel} (lần ${payload?.iteration || 1})`;
+          return `Revising ${secLabel} (iteration ${payload?.iteration || 1})`;
         }
         if (st === "failed") {
-          return `Chưa đạt ngưỡng kiểm duyệt cho ${secLabel}`;
+          return `Audit threshold not met for ${secLabel}`;
         }
-        return `Đã cập nhật ${secLabel}`;
+        return `Updated ${secLabel}`;
       }
       if (eventType === "critic_result") {
         const secLabel = this.formatSectionLabel(payload?.section_id);
@@ -1338,32 +1438,32 @@ function scholarApp() {
         const passed = Boolean(payload?.deterministic_passed) && Number(score) >= 85;
         if (score !== undefined && score !== null) {
           return passed
-            ? `Đã kiểm duyệt ${secLabel} (${score}/100 điểm)`
-            : `Kiểm duyệt ${secLabel} đạt ${score}/100 điểm, cần chỉnh sửa`;
+            ? `Audited ${secLabel} (${score}/100)`
+            : `Audited ${secLabel}: ${score}/100, revision required`;
         }
-        return `Đã kiểm duyệt ${secLabel}`;
+        return `Audited ${secLabel}`;
       }
       if (eventType === "awaiting_approval") {
         const count = Number(payload?.section_count) || 0;
         return count > 0
-          ? `Đã tạo dàn ý (${count} mục), đang chờ phê duyệt`
-          : "Đã tạo dàn ý, đang chờ phê duyệt";
+          ? `Outline generated (${count} sections), awaiting approval`
+          : "Outline generated, awaiting approval";
       }
       if (eventType === "pdf_compiled") {
         return payload?.pdf_compiled
-          ? "Hoàn tất biên soạn và xuất file PDF"
-          : "Hoàn tất biên soạn và xuất file Markdown";
+          ? "Compiled and exported PDF"
+          : "Assembled and exported Markdown";
       }
       if (eventType === "error") {
-        const firstLine = String(rawMsg || "Đã xảy ra lỗi trong quá trình xử lý")
+        const firstLine = String(rawMsg || "Pipeline error occurred")
           .split(/\r?\n/)[0]
           .replace(/^(error|exception|pipelineerror)\s*:\s*/i, "")
           .trim();
         const clipped =
           firstLine.length > 110 ? `${firstLine.slice(0, 107)}...` : firstLine;
-        return clipped.toLowerCase().startsWith("lỗi")
+        return clipped.toLowerCase().startsWith("error")
           ? clipped
-          : `Lỗi: ${clipped}`;
+          : `Error: ${clipped}`;
       }
       const cleaned = this.formatLogText(
         String(rawMsg || "")
@@ -1654,11 +1754,11 @@ function scholarApp() {
 
     get domainModeShortLabel() {
       const map = {
-        economics_business: "Kinh tế & QT",
-        stem_math: "Toán & STEM",
-        general_academic: "Học thuật chung",
+        economics_business: "Economics & Finance",
+        stem_math: "STEM & Math",
+        general_academic: "General Academic",
       };
-      return map[this.profile?.domain_mode] || "Kinh tế & QT";
+      return map[this.profile?.domain_mode] || "Economics & Finance";
     },
 
     get activeSkillFileLabel() {
@@ -1821,7 +1921,7 @@ function scholarApp() {
       if (this.activeProjectId) {
         await this.saveProfile();
       }
-      this.showToast(`Đã áp dụng preset "${preset.profile_name}".`, "success");
+      this.showToast(`Applied preset "${preset.profile_name}".`, "success");
     },
 
     async applySelectedPreset() {
@@ -2195,11 +2295,11 @@ function scholarApp() {
         }
         const updatedOutline = await res.json();
         this.outline = updatedOutline;
-        const verb = action === "remove" ? "Đã gỡ ảnh khỏi" : "Đã ghim ảnh vào";
-        this.showToast(`${verb} mục ${sectionId}.`, "success");
+        const verb = action === "remove" ? "Unpinned figure from" : "Pinned figure to";
+        this.showToast(`${verb} ${sectionId}.`, "success");
       } catch (err) {
         this.showToast(
-          err.message || "Không thể cập nhật hình ảnh cho mục dàn ý.",
+          err.message || "Unable to update figure assignment.",
           "error",
         );
       }
@@ -2288,19 +2388,19 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể lưu thông tin trích dẫn.");
+          throw new Error(err.detail || "Unable to save citation metadata.");
         }
         const updated = await res.json();
         this.sourceMetadata[filename] = updated;
         this.showSourceMetaModal = false;
         await this.hydrateProjectState(this.activeProjectId);
         this.showToast(
-          `Đã cập nhật trích dẫn [@${updated.cite_key}] và đồng bộ references.bib.`,
+          `Updated citation [@${updated.cite_key}] and synced references.bib.`,
           "success",
           3600,
         );
       } catch (err) {
-        this.showToast(err.message || "Không thể lưu metadata tài liệu.", "error");
+        this.showToast(err.message || "Unable to save source metadata.", "error");
       } finally {
         this.isSavingSourceMeta = false;
       }
@@ -2329,19 +2429,19 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể thay thế hình ảnh.");
+          throw new Error(err.detail || "Unable to replace figure.");
         }
         const data = await res.json();
         this.assetCacheBust = Date.now();
         this.pdfCacheBust = Date.now();
         await this.hydrateProjectState(this.activeProjectId);
         this.showToast(
-          `Đã thay ảnh mới (${data.new_figure_path}) và cập nhật bản PDF (0 LLM calls).`,
+          `Replaced figure (${data.new_figure_path}) and updated PDF (0 LLM calls).`,
           "success",
           4000,
         );
       } catch (err) {
-        this.showToast(err.message || "Lỗi khi thay thế ảnh.", "error");
+        this.showToast(err.message || "Failed to replace figure.", "error");
       } finally {
         this.isReplacingFigure = false;
         if (inputEl) inputEl.value = "";
@@ -2388,7 +2488,7 @@ function scholarApp() {
       const idx = (this.splitEditor.sections || []).findIndex(
         (s) => s.section_id === this.splitEditor.activeSectionId,
       );
-      if (idx < 0) return "Chọn chương để biên tập...";
+      if (idx < 0) return "Select section to edit...";
       return this.formatSplitSectionOptionTitle(
         this.splitEditor.sections[idx],
         idx,
@@ -2426,11 +2526,11 @@ function scholarApp() {
 
     get splitEditorWordCounterText() {
       const st = this.splitEditorWordBudgetState;
-      const actualStr = st.actual.toLocaleString("vi-VN");
+      const actualStr = st.actual.toLocaleString("en-US");
       if (st.target > 0) {
-        return `${actualStr} / ${st.target.toLocaleString("vi-VN")} từ`;
+        return `${actualStr} / ${st.target.toLocaleString("en-US")} words`;
       }
-      return `${actualStr} từ`;
+      return `${actualStr} words`;
     },
 
     get splitEditorWordCounterClass() {
@@ -2443,9 +2543,9 @@ function scholarApp() {
 
     get splitEditorWordCounterTitle() {
       const st = this.splitEditorWordBudgetState;
-      if (!st.target) return `Số từ thực tế: ${st.actual}`;
+      if (!st.target) return `Word count: ${st.actual}`;
       const pct = Math.round(st.ratio * 100);
-      return `Đạt ${pct}% ngân sách từ (chuẩn 92%–112%: ${Math.floor(st.target * 0.92)}–${Math.floor(st.target * 1.12)} từ)`;
+      return `${pct}% of target budget (target 92%–112%: ${Math.floor(st.target * 0.92)}–${Math.floor(st.target * 1.12)} words)`;
     },
 
     get splitEditorPdfSrc() {
@@ -2484,7 +2584,7 @@ function scholarApp() {
 
     async openSplitEditor(sectionId = null) {
       if (!this.activeProjectId) {
-        this.showToast("Vui lòng chọn dự án trước khi biên tập.", "warning");
+        this.showToast("Select a project before editing.", "warning");
         return;
       }
 
@@ -2526,13 +2626,13 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể tải dữ liệu biên tập.");
+          throw new Error(err.detail || "Unable to load editor state.");
         }
         const data = await res.json();
         const sections = Array.isArray(data.sections) ? data.sections : [];
         if (sections.length === 0) {
           this.showToast(
-            "Chưa có chương bản thảo nào để biên tập.",
+            "No draft sections available to edit yet.",
             "warning",
           );
           return;
@@ -2594,7 +2694,7 @@ function scholarApp() {
       } catch (err) {
         console.error(err);
         this.showToast(
-          err.message || "Không thể mở không gian biên tập.",
+          err.message || "Unable to open split editor.",
           "error",
         );
       } finally {
@@ -2611,7 +2711,7 @@ function scholarApp() {
       );
       if (anyDirty) {
         const ok = window.confirm(
-          "Bạn còn nội dung chưa lưu trong trình biên tập. Bạn có chắc muốn thoát?",
+          "You have unsaved changes in the editor. Exit anyway?",
         );
         if (!ok) return;
       }
@@ -3358,7 +3458,7 @@ function scholarApp() {
       this.splitEditor.tableBuilder.caption = "";
       this.splitEditor.tableBuilder.hoverRows = 0;
       this.splitEditor.tableBuilder.hoverCols = 0;
-      this.showToast(`Đã chèn bảng Markdown (${rows}×${cols}).`, "info", 2200);
+      this.showToast(`Inserted Markdown table (${rows}×${cols}).`, "info", 2200);
     },
 
     insertMarkdownTableAtCursor(rows = 3, cols = 3, caption = "") {
@@ -3370,7 +3470,9 @@ function scholarApp() {
 
     insertFigureMarkdownAtCursor(relPath, caption = "") {
       if (!relPath) return;
-      const cleanCap = String(caption || "Biểu đồ minh họa").trim();
+      const fallbackCaption =
+        this.splitEditor.language === "en" ? "Figure" : "Biểu đồ minh họa";
+      const cleanCap = String(caption || fallbackCaption).trim();
       const snippet = this.wrapBlockSnippetWithBlankLines(
         `![${cleanCap}](${relPath})`,
       );
@@ -3401,7 +3503,7 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể tải ảnh lên.");
+          throw new Error(err.detail || "Unable to upload image.");
         }
         const data = await res.json();
         this.assetCacheBust = Date.now();
@@ -3417,12 +3519,12 @@ function scholarApp() {
         this.splitEditor.uploadFigureCaption = "";
         this.splitEditor.showImagePopover = false;
         this.showToast(
-          `Đã lưu ảnh vào ${data.relative_path} và chèn vào vị trí con trỏ.`,
+          `Saved image to ${data.relative_path} and inserted at cursor.`,
           "success",
           3400,
         );
       } catch (err) {
-        this.showToast(err.message || "Lỗi khi tải ảnh lên.", "error");
+        this.showToast(err.message || "Failed to upload image.", "error");
       } finally {
         this.splitEditor.isUploadingFigure = false;
         if (inputEl) inputEl.value = "";
@@ -3494,7 +3596,7 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể chuẩn hóa văn bản.");
+          throw new Error(err.detail || "Unable to normalize text.");
         }
         const data = await res.json();
         if (data.changed) {
@@ -3504,19 +3606,19 @@ function scholarApp() {
             preserveScroll: true,
           });
           this.showToast(
-            "Đã chuẩn hóa tiêu đề Sentence case, tách chuỗi dấu ';' và làm sạch gạch ngang dài.",
+            "Normalized headings, semicolon chains, and long dashes.",
             "success",
             3600,
           );
         } else {
           this.showToast(
-            "Văn bản đã sạch định dạng, không cần thay đổi thêm.",
+            "Text formatting is already clean.",
             "info",
             2600,
           );
         }
       } catch (err) {
-        this.showToast(err.message || "Lỗi khi chuẩn hóa câu chữ.", "error");
+        this.showToast(err.message || "Failed to normalize text.", "error");
       } finally {
         this.splitEditor.isNormalizing = false;
       }
@@ -3552,7 +3654,7 @@ function scholarApp() {
       this.handleEditorSelectionChange();
       if (!this.splitEditor.selection.text) {
         this.showToast(
-          "Hãy bôi đen một đoạn văn bản trong khung Edit trước khi gọi AI Sửa đoạn chọn.",
+          "Highlight a passage in the editor before using AI Refine.",
           "warning",
           3400,
         );
@@ -3583,7 +3685,7 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể tinh chỉnh đoạn văn chọn.");
+          throw new Error(err.detail || "Unable to refine selection.");
         }
         const data = await res.json();
         this.splitEditor.refineResult = {
@@ -3599,7 +3701,7 @@ function scholarApp() {
         this.splitEditor.customRefineInstruction = "";
       } catch (err) {
         this.showToast(
-          err.message || "Lỗi khi gọi AI tinh chỉnh đoạn chọn.",
+          err.message || "Failed to refine selected passage.",
           "error",
           4500,
         );
@@ -3632,7 +3734,7 @@ function scholarApp() {
       }
       this.splitEditor.refineResult = null;
       this.splitEditor.selection = { start: 0, end: 0, text: "", wordCount: 0 };
-      this.showToast("Đã áp dụng bản tinh chỉnh vào chương.", "success", 2800);
+      this.showToast("Applied refinement to section.", "success", 2800);
     },
 
     cancelRefinedSelection() {
@@ -3662,7 +3764,7 @@ function scholarApp() {
       if (!this.activeProjectId || !secId || this.splitEditor.isSaving) return;
       const content = String(this.splitEditor.content || "").trim();
       if (!content) {
-        this.showToast("Nội dung chương không được để trống.", "warning");
+        this.showToast("Section content cannot be empty.", "warning");
         return;
       }
 
@@ -3681,7 +3783,7 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể lưu & biên dịch PDF.");
+          throw new Error(err.detail || "Unable to save and compile PDF.");
         }
         const data = await res.json();
 
@@ -3719,15 +3821,15 @@ function scholarApp() {
 
         this.showToast(
           data.pdf_url
-            ? `Đã lưu ${secId} (${data.actual_words} từ) & biên dịch lại PDF / Word.`
-            : `Đã lưu ${secId} (${data.actual_words} từ) & cập nhật Markdown / Word.`,
+            ? `Saved ${secId} (${data.actual_words} words) and recompiled PDF / Word.`
+            : `Saved ${secId} (${data.actual_words} words) and updated Markdown / Word.`,
           data.verifier_passed ? "success" : "warning",
           3600,
         );
       } catch (err) {
         console.error(err);
         this.showToast(
-          err.message || "Lỗi khi lưu & biên dịch chương.",
+          err.message || "Failed to save and compile section.",
           "error",
           4800,
         );
@@ -3751,7 +3853,7 @@ function scholarApp() {
       if (!this.activeProjectId || !sectionId || this.isSavingDraft) return;
       const content = String(this.draftEditBuffer || "").trim();
       if (!content) {
-        this.showToast("Nội dung chương không được để trống.", "warning");
+        this.showToast("Section content cannot be empty.", "warning");
         return;
       }
       this.isSavingDraft = true;
@@ -3766,19 +3868,19 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể lưu chỉnh sửa chương.");
+          throw new Error(err.detail || "Unable to save section changes.");
         }
         this.editingDraftSectionId = "";
         this.draftEditBuffer = "";
         this.pdfCacheBust = Date.now();
         await this.hydrateProjectState(this.activeProjectId);
         this.showToast(
-          `Đã lưu chương ${sectionId} và biên dịch lại PDF / DOCX.`,
+          `Saved ${sectionId} and recompiled PDF / DOCX.`,
           "success",
           3600,
         );
       } catch (err) {
-        this.showToast(err.message || "Lỗi khi lưu chương.", "error");
+        this.showToast(err.message || "Failed to save section.", "error");
       } finally {
         this.isSavingDraft = false;
       }
@@ -3982,12 +4084,10 @@ function scholarApp() {
     },
 
     toggleModelPopover() {
-      this.showModelPopover = !this.showModelPopover;
-      if (this.showModelPopover) {
-        this.syncModelDraftFromConfig();
-        if (this.availableModels.length === 0 && !this.isLoadingModels) {
-          this.loadAvailableModels(false);
-        }
+      if (this.showApiKeyModal) {
+        this.showApiKeyModal = false;
+      } else {
+        this.openModelSettingsModal();
       }
     },
 
@@ -4093,6 +4193,8 @@ function scholarApp() {
 
     resetModelDraft() {
       this.syncModelDraftFromConfig();
+      this.apiKeyForm.gemini_api_keys = "";
+      this.apiKeyForm.openai_compat_api_key = "";
     },
 
     async saveModelSettings() {
@@ -4128,7 +4230,7 @@ function scholarApp() {
         payload.prose_writer_api_key = proseKey;
       }
       if (!payload.model_fast || !payload.model_smart || !payload.model_data_code) {
-        this.showToast("Data/Code, Smart và Fast models không được để trống.", "warning");
+        this.showToast("Data/Code, Smart, and Fast models cannot be empty.", "warning");
         return;
       }
 
@@ -4182,7 +4284,7 @@ function scholarApp() {
           ? `Hermes (${this.modelConfig.hermes_prose_model}) · Gemini (${this.modelConfig.model_data_code})`
           : `Gemini (${this.modelConfig.model_data_code})`;
         this.showToast(
-          `Đã lưu định tuyến: ${routeSummary}.`,
+          `Saved routing: ${routeSummary}.`,
           "success",
           3600,
         );
@@ -4552,34 +4654,34 @@ function scholarApp() {
         return {
           label: "Running",
           mode: "running",
-          title: `Đang chạy (${stage})`,
+          title: `Running (${stage})`,
         };
       }
       if (stage === "AWAITING_OUTLINE_APPROVAL") {
         return {
           label: "Resume",
           mode: "review",
-          title: "Duyệt dàn ý để tiếp tục quy trình",
+          title: "Approve the outline to continue",
         };
       }
       if (stage === "FAILED") {
         return {
           label: "Resume",
           mode: "resume",
-          title: "Tiếp tục chạy từ checkpoint gần nhất",
+          title: "Resume from the last checkpoint",
         };
       }
       if (stage === "EXPORTED") {
         return {
           label: "Rerun",
           mode: "rerun",
-          title: "Chạy lại toàn bộ quy trình",
+          title: "Rerun the full pipeline",
         };
       }
       return {
         label: "Run",
         mode: "run",
-        title: "Chạy quy trình biên soạn",
+        title: "Run the research pipeline",
       };
     },
 
@@ -4621,8 +4723,8 @@ function scholarApp() {
 
     get profileRubricSummary() {
       const count = (this.profile?.rubric_criteria || []).length;
-      if (count === 0) return "Chưa thiết lập";
-      return `Đã nạp (${this.totalRubricWeight}%)`;
+      if (count === 0) return "Not set";
+      return `Active (${this.totalRubricWeight}%)`;
     },
 
     formatFileMetaLine(file) {
@@ -4874,7 +4976,7 @@ function scholarApp() {
       if (!this.activeProjectId || this.isSavingPrompt) return;
       const trimmed = String(this.promptEditBuffer || "").trim();
       if (!trimmed) {
-        this.showToast("Yêu cầu đề bài không được để trống.", "warning");
+        this.showToast("Research prompt cannot be empty.", "warning");
         return;
       }
       this.isSavingPrompt = true;
@@ -4889,7 +4991,7 @@ function scholarApp() {
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || "Không thể cập nhật yêu cầu đề bài.");
+          throw new Error(err.detail || "Unable to update research prompt.");
         }
         const updated = await res.json();
         this.activeProject = updated;
@@ -4899,10 +5001,10 @@ function scholarApp() {
         }
         this.isEditingPrompt = false;
         this.promptEditBuffer = "";
-        this.showToast("Đã cập nhật yêu cầu đề bài.", "success", 3000);
+        this.showToast("Research prompt updated.", "success", 3000);
       } catch (err) {
         this.showToast(
-          err.message || "Lỗi khi cập nhật yêu cầu đề bài.",
+          err.message || "Failed to update research prompt.",
           "error",
         );
       } finally {
@@ -4912,12 +5014,12 @@ function scholarApp() {
 
     get selectedPresetLabel() {
       if (!this.selectedPresetId) {
-        return "Chọn preset mẫu hoặc preset đã lưu...";
+        return "Select a built-in or saved preset...";
       }
       const match =
         this.builtinPresets.find((p) => p.id === this.selectedPresetId) ||
         this.presets.find((p) => p.id === this.selectedPresetId);
-      return match?.profile_name || "Chọn preset mẫu hoặc preset đã lưu...";
+      return match?.profile_name || "Select a built-in or saved preset...";
     },
 
     async selectPresetById(presetId) {
@@ -4946,14 +5048,14 @@ function scholarApp() {
       const opt = this.languageOptions.find(
         (o) => o.value === this.newProjectForm.language,
       );
-      return opt ? opt.label : "Tiếng Việt (vi)";
+      return opt ? opt.label : "Vietnamese (vi)";
     },
 
     get selectedSourceTypeLabel() {
       const opt = this.sourceTypeOptions.find(
         (o) => o.value === this.sourceMetaForm.source_type,
       );
-      return opt ? `${opt.label} (${opt.badge})` : "Sách / Giáo trình (@book)";
+      return opt ? `${opt.label} (${opt.badge})` : "Book / Textbook (@book)";
     },
   };
 }

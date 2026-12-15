@@ -174,7 +174,7 @@ def test_project_initial_prompt_update_api_and_ui_custom_dropdowns(tmp_path: Pat
         assert "project-selector-dropdown" in index_html
         assert "project-selector-menu" in index_html
         assert "project-initial-prompt-card" in index_html
-        assert "YÊU CẦU ĐỀ BÀI" in index_html
+        assert "RESEARCH PROMPT" in index_html
         assert "edit-project-prompt-btn" in index_html
         assert "ed-dropdown-menu" in index_html
         assert "profile-preset-dropdown-btn" in index_html

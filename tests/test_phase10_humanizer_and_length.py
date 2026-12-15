@@ -144,11 +144,11 @@ def test_humanizer_skill_template_exists_with_all_26_patterns_and_groups() -> No
     skill_text = load_humanizer_skill()
     assert skill_text
     for marker in (
-        "Nhóm A",
-        "Nhóm B",
-        "Nhóm C",
-        "Nhóm D",
-        "Nhóm E",
+        "Group A",
+        "Group B",
+        "Group C",
+        "Group D",
+        "Group E",
         "Không chỉ dừng lại ở",
         "Điều này cho thấy tầm quan trọng",
         "Đây chính là yếu tố then chốt",

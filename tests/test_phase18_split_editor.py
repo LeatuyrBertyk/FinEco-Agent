@@ -403,20 +403,22 @@ def test_editor_normalize_text_upload_figure_and_split_editor_ui_markup(tmp_path
         assert "Tab: thụt lề" not in html_doc
         assert "Ctrl+S: Lưu &amp; PDF" not in html_doc
 
-        assert "+ Trích dẫn ([@])" in html_doc
+        assert "+ Cite ([@])" in html_doc
         assert "+ Hình / Bảng" not in html_doc
         assert "split-editor-image-btn" in html_doc
-        assert "+ Chèn ảnh" in html_doc
+        assert "+ Image" in html_doc
         assert "split-editor-table-btn" in html_doc
-        assert "+ Chèn bảng" in html_doc
+        assert "+ Table" in html_doc
         assert "split-editor-table-grid" in html_doc
         assert "split-editor-table-caption" in html_doc
         assert "split-editor-undo-btn" in html_doc
         assert "split-editor-redo-btn" in html_doc
         assert "↶" in html_doc
         assert "↷" in html_doc
-        assert "Chuẩn hóa câu chữ" in html_doc
-        assert "AI Sửa đoạn chọn" in html_doc
+        assert "Normalize Text" in html_doc
+        assert "AI Refine" in html_doc
+        assert "Exit Editor" in html_doc
+        assert "Thoát Edit" not in html_doc
         assert "linear-gradient" not in html_doc
         assert "radial-gradient" not in html_doc
         for tag in re.findall(r"<select\b[^>]*>", html_doc, flags=re.DOTALL):

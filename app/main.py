@@ -674,8 +674,8 @@ def _render_markdown_preview_html(
             '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">'
             '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />'
             "</svg></div>"
-            '<p class="text-sm font-medium text-slate-300">Chưa có bản xem trước bài luận</p>'
-            '<p class="text-xs text-slate-500 mt-1 max-w-xs">Chạy quy trình và duyệt dàn ý để xem trước bài viết chuẩn khổ giấy A4 (bảng biểu, biểu đồ, trích dẫn) ngay tại đây — không cần cài Typst hay LaTeX.</p>'
+            '<p class="text-sm font-medium text-slate-300">No essay preview yet</p>'
+            '<p class="text-xs text-slate-500 mt-1 max-w-xs">Run the pipeline and approve the outline to preview the formatted A4 document here.</p>'
             "</div>"
         )
 
@@ -1714,7 +1714,7 @@ def create_app(
                 "hermes_models": [],
                 "active_model": cfg.resolved_hermes_prose_model,
                 "use_9router_for_prose": bool(cfg.use_9router_for_prose),
-                "error": f"Không thể kết nối 9Router ({resolved_base_url}): {exc}",
+                "error": f"Unable to connect to 9Router ({resolved_base_url}): {exc}",
             }
 
     @application.put("/api/settings/models")

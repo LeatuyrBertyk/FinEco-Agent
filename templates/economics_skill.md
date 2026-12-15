@@ -10,16 +10,16 @@ Apply this skill whenever outlining, drafting, or auditing academic essays, case
 ## 1. Argumentation & Analytical Rigor
 
 1. **Sharp Managerial & Economic Thesis**:
-   - Lead each section with a clear analytical claim (luận điểm kinh tế - quản trị rõ ràng), then substantiate it with empirical data, peer-reviewed literature (`[@CiteKey]`), or concrete case-study evidence.
+   - Lead each section with a clear economic or managerial thesis claim, then substantiate it with empirical data, peer-reviewed literature (`[@CiteKey]`), or concrete case-study evidence.
    - Avoid vague generalities, promotional marketing language, or unverified assertions.
 2. **Quantitative Evidence & Exact Numbers**:
-   - Whenever Excel/CSV spreadsheets, financial reports, or macroeconomic tables are available, cite the **exact figures**, units (VND, USD, tỷ đồng, %, điểm phần trăm), time periods, and calculated changes (YoY growth, CAGR, tỷ trọng, chênh lệch biên).
-   - Distinguish clearly between percentage change (`%`) and percentage-point change (`điểm phần trăm` / `pp`).
+   - Whenever Excel/CSV spreadsheets, financial reports, or macroeconomic tables are available, cite the **exact figures**, units (VND, USD, billion VND, %, percentage points), time periods, and calculated changes (YoY growth, CAGR, shares, margin spreads).
+   - Distinguish clearly between percentage change (`%`) and percentage-point change (`pp` / `điểm phần trăm`).
 3. **Purposeful Analytical Frameworks (Do Not Force Mechanically)**:
    - Apply classical frameworks **only when genuinely relevant** to the research question:
      - **PESTEL / Porter's Five Forces / SWOT** for strategic management and industry structure analysis.
-     - **Time-series & Comparative Benchmarking** (chuỗi thời gian theo năm/quý, so sánh cùng kỳ YoY, so sánh đối thủ cùng ngành).
-     - **Financial Ratio & DuPont Analysis** (biên lợi nhuận gộp/ròng, ROA, ROE, hệ số thanh toán hiện hành, D/E, vòng quay hàng tồn kho, dòng tiền hoạt động CFO) for finance and accounting topics.
+     - **Time-series & Comparative Benchmarking** (annual/quarterly series, YoY comparisons, peer benchmarking).
+     - **Financial Ratio & DuPont Analysis** (gross/net margin, ROA, ROE, current ratio, D/E, inventory turnover, operating cash flow CFO) for finance and accounting topics.
      - **Cost-Benefit / Policy Impact Analysis** for macroeconomics and public policy essays.
 4. **No Forced Pure-Math Theorem Structure**:
    - **DO NOT** wrap economic insights, business hypotheses, or financial definitions in mathematical `::: {.theorem}`, `::: {.lemma}`, or `::: {.proof}` environments.
@@ -57,6 +57,6 @@ Apply this skill whenever outlining, drafting, or auditing academic essays, case
    - Write in cohesive, publication-grade paragraphs instead of overusing fragmented bullet lists. Avoid repeated bold lead-in lists (`- **Label:** ...`).
    - **No AI long dashes (em-dash / en-dash):** NEVER use em-dash (`—`), en-dash (`–`), or horizontal bar (`―`) in prose or headings. Use a spaced short hyphen (`A - B`) to separate clauses and a tight short hyphen (`-`) for numeric ranges (e.g., `2020-2025`, `10-15%`).
    - **Vietnamese Heading Capitalization (Sentence Case + Proper Nouns & Acronyms):** Always capitalize ONLY the first letter of the heading content (after `#` and numbering prefixes like `1.`, `1.1.`), proper nouns, and uppercase acronyms:
-     - **Đúng (Standard):** `Đường giới hạn sản xuất (PPF)`, `Đường cong Phillips`, `Kinh tế vĩ mô Việt Nam`, `Mô hình tăng trưởng Solow`, `Chính sách tiền tệ và lạm phát (CPI)`.
-     - **Sai (Cấm):** Tuyệt đối KHÔNG viết hoa từng chữ cái đầu từ kiểu tiếng Anh (`Đường Giới Hạn Sản Xuất`) và KHÔNG viết thường tên riêng/từ viết tắt (`đường phillips`, `(ppf)`, `việt nam`).
+     - **Correct:** `Đường giới hạn sản xuất (PPF)`, `Đường cong Phillips`, `Kinh tế vĩ mô Việt Nam`, `Mô hình tăng trưởng Solow`, `Chính sách tiền tệ và lạm phát (CPI)`.
+     - **Forbidden:** Never use English-style Title Case on Vietnamese headings (`Đường Giới Hạn Sản Xuất`) and never lowercase proper nouns or acronyms (`đường phillips`, `(ppf)`, `việt nam`).
    - Zero decorative emojis (`🚀`, `✅`, `📊`, etc.), zero filler horizontal rules (`---`) between sections, and zero AI cliché phrases.

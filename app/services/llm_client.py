@@ -1864,8 +1864,8 @@ class LLMClient:
                     fallback_gemini = self.settings.resolved_model_data_code
                     msg = (
                         f"[9Router Fallback] 9Router ({self.settings.resolved_nine_router_base_url}, "
-                        f"model '{routed_model}') gặp lỗi ({type(exc).__name__}: {exc}); "
-                        f"tự động chuyển lượt gọi sang Gemini ({fallback_gemini})."
+                        f"model '{routed_model}') failed ({type(exc).__name__}: {exc}); "
+                        f"falling back to Gemini ({fallback_gemini})."
                     )
                     logger.warning("%s", msg)
                     self._emit_retry_log(msg, level="warning")
@@ -2007,8 +2007,8 @@ class LLMClient:
                     fallback_gemini = self.settings.resolved_model_data_code
                     msg = (
                         f"[9Router Fallback] 9Router ({self.settings.resolved_nine_router_base_url}, "
-                        f"model '{routed_model}') gặp lỗi ({type(exc).__name__}: {exc}); "
-                        f"tự động chuyển lượt gọi sang Gemini ({fallback_gemini})."
+                        f"model '{routed_model}') failed ({type(exc).__name__}: {exc}); "
+                        f"falling back to Gemini ({fallback_gemini})."
                     )
                     logger.warning("%s", msg)
                     self._emit_retry_log(msg, level="warning")

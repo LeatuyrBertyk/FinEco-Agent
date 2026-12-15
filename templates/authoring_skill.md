@@ -13,8 +13,8 @@ When writing or editing academic Markdown documents, strictly enforce both **for
 - Use ATX-style headings (`#`, `##`, `###`) with a single space after `#`, preceded and followed by a blank line.
 - **English-only cross-reference slugs:** Always assign concise, lowercase English kebab-case IDs to headings using `{#sec-english-slug}` (e.g., `## Chương 1: Giới thiệu {#sec-introduction}`, NOT `{#chuong1-gioi-thieu}`). Reference them via `[Section Title](#sec-introduction)` or `@sec-introduction`. Never use raw HTML `<a id="...">` or `<a name="...">` tags.
 - **Vietnamese capitalization hygiene (Sentence Case + Proper Nouns & Acronyms):** Strictly follow standard Vietnamese orthography. Capitalize ONLY the first letter of the heading content after `#` and numbering prefixes (`1.`, `1.1.`, `2.3.`), proper nouns (including foreign scientists/economists and Vietnamese geographic names), and established acronyms:
-  - **Đúng (Standard):** `Đường giới hạn sản xuất (PPF)`, `Đường cong Phillips`, `Kinh tế vĩ mô Việt Nam`, `Phân tích phương pháp Bayes và chuỗi Markov`, `Ứng dụng API và SQL theo chuẩn IEEE`.
-  - **Sai (Cấm):** Tuyệt đối KHÔNG viết hoa từng chữ cái đầu từ kiểu tiếng Anh (`Đường Giới Hạn Sản Xuất`, `Tổng Quan Về Phương Pháp Luận`), KHÔNG viết hoa toàn bộ chữ cái (ALL CAPS), và KHÔNG viết thường tên riêng hoặc từ viết tắt (`đường phillips`, `(ppf)`, `việt nam`).
+  - **Correct:** `Đường giới hạn sản xuất (PPF)`, `Đường cong Phillips`, `Kinh tế vĩ mô Việt Nam`, `Phân tích phương pháp Bayes và chuỗi Markov`, `Ứng dụng API và SQL theo chuẩn IEEE`.
+  - **Forbidden:** Never use English-style Title Case on Vietnamese headings (`Đường Giới Hạn Sản Xuất`, `Tổng Quan Về Phương Pháp Luận`), never use ALL CAPS, and never lowercase proper nouns or acronyms (`đường phillips`, `(ppf)`, `việt nam`).
 
 ## 2. Diagrams & External Image Assets
 
@@ -43,5 +43,5 @@ When writing or editing academic Markdown documents, strictly enforce both **for
 
 - State definitions, assumptions, domain constraints, and boundary conditions explicitly before invoking them in an argument.
 - Keep each paragraph focused on a single logical step or claim.
-- Clearly delineate **Định nghĩa**, **Bổ đề**, **Định lý**, **Hệ quả**, and **Chứng minh** using bold lead-ins or Pandoc fenced divs (`::: {.theorem #thm-name}`).
-- State the proof strategy upfront if non-trivial (e.g., quy nạp theo $n$, phản chứng, đếm bằng hai cách), justify every non-obvious step by referencing the exact hypothesis or equation label, and end proofs cleanly without conversational sign-offs.
+- Clearly delineate **Definition / Định nghĩa**, **Lemma / Bổ đề**, **Theorem / Định lý**, **Corollary / Hệ quả**, and **Proof / Chứng minh** using bold lead-ins or Pandoc fenced divs (`::: {.theorem #thm-name}`).
+- State the proof strategy upfront if non-trivial (e.g., induction on $n$, contradiction, double counting), justify every non-obvious step by referencing the exact hypothesis or equation label, and end proofs cleanly without conversational sign-offs.

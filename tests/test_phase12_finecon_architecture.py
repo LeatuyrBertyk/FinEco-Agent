@@ -595,10 +595,10 @@ def test_finecon_presets_branding_multi_llm_api_and_deterministic_guards(
     presets = default_builtin_profile_presets()
     assert len(presets) == 4
     names = [p.profile_name for p in presets]
-    assert any("Tài chính Doanh nghiệp" in n for n in names)
-    assert any("Kinh tế Vĩ mô" in n for n in names)
-    assert any("Kinh tế lượng" in n for n in names)
-    assert any("Quản trị Chiến lược" in n for n in names)
+    assert any("Corporate Finance" in n for n in names)
+    assert any("Macroeconomics" in n for n in names)
+    assert any("Econometrics" in n for n in names)
+    assert any("Strategic Management" in n for n in names)
     assert all(p.profile.domain_mode == "economics_business" for p in presets)
 
     settings = _make_settings(tmp_path)
@@ -613,8 +613,8 @@ def test_finecon_presets_branding_multi_llm_api_and_deterministic_guards(
     assert "FinEcon Scholar" not in home.text
     assert "Data/Code Model (Gemini)" in home.text
     assert "Prose Writer Model" in home.text
-    assert "Báo cáo tài chính / Báo cáo vĩ mô" in home.text
-    assert "Thêm nguồn (PDF, CSV, XLSX)" in home.text
+    assert "Financial / Macro Report" in home.text
+    assert "Add sources (PDF, CSV, XLSX)" in home.text
     assert "header-primary-run-btn" in home.text
     assert "Activity Log" in home.text
     assert "activity-log-raw-toggle" in home.text

@@ -1581,6 +1581,8 @@ def create_app(
                 "model_details": discovered["model_details"],
                 "cached": discovered["cached"],
                 "cache_ttl_seconds": discovered["cache_ttl_seconds"],
+                "verified_usable": discovered.get("verified_usable", False),
+                "excluded_models": discovered.get("excluded_models", []),
                 **active_cfg,
                 "active": active_cfg,
                 "error": None,

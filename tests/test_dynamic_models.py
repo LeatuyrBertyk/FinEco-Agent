@@ -478,3 +478,131 @@ def test_api_models_list_cache_refresh_and_put_settings_updates_runtime_and_pers
             == "gemini-2.0-flash"
         )
         assert restarted_client.get("/health").status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_list_available_models_filters_nontext_and_probes_key_usability() -> None:
+    """Filter out TTS/image/audio/robotics/legacy models and probe per-key usability (excluding gemini-4-neon 403/404 and 429 limit:0)."""
+    listed = [
+        SimpleNamespace(
+            name="models/gemini-4-neon",
+            display_name="Gemini 4 Neon",
+            description="Restricted preview",
+            output_token_limit=65536,
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-2.5-pro",
+            display_name="Gemini 2.5 Pro",
+            description="Zero-quota on free key",
+            output_token_limit=65536,
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-2.5-flash",
+            display_name="Gemini 2.5 Flash",
+            description="Usable flash model",
+            output_token_limit=65536,
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-2.5-flash-lite",
+            display_name="Gemini 2.5 Flash-Lite",
+            description="Transiently busy but supported",
+            output_token_limit=65536,
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-2.5-flash-image",
+            display_name="Gemini 2.5 Flash Image",
+            description="Image generation only",
+            output_token_limit=8192,
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-2.5-flash-preview-tts",
+            display_name="Gemini 2.5 TTS",
+            description="Audio TTS only",
+            output_token_limit=8192,
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-2.5-flash-native-audio-preview",
+            display_name="Gemini Audio",
+            description="Native audio streaming",
+            output_token_limit=8192,
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-robotics-er-1.5-preview",
+            display_name="Gemini Robotics",
+            description="Robotics model",
+            output_token_limit=8192,
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-1.5-pro",
+            display_name="Gemini 1.5 Pro",
+            description="Retired legacy model",
+            output_token_limit=8192,
+            supported_actions=["generateContent"],
+        ),
+    ]
+
+    probed: list[str] = []
+
+    class _ProbingAsyncModels:
+        async def generate_content(
+            self, *, model: str, contents: Any, config: Any = None
+        ) -> Any:
+            probed.append(model)
+            if model == "gemini-4-neon":
+                raise genai_errors.APIError(
+                    403,
+                    {
+                        "error": {
+                            "code": 403,
+                            "message": "Caller does not have access to model gemini-4-neon.",
+                            "status": "PERMISSION_DENIED",
+                        }
+                    },
+                )
+            if model == "gemini-2.5-pro":
+                raise genai_errors.APIError(
+                    429,
+                    {
+                        "error": {
+                            "code": 429,
+                            "message": "Quota exceeded for metric free_tier_requests, limit: 0.",
+                            "status": "RESOURCE_EXHAUSTED",
+                        }
+                    },
+                )
+            if model == "gemini-2.5-flash-lite":
+                raise _make_503_error("Temporarily overloaded")
+            return _FakeResponse(text="1")
+
+    class _ProbingClient:
+        def __init__(self) -> None:
+            self.aio = SimpleNamespace(models=_ProbingAsyncModels())
+            self.models = SimpleNamespace(list=lambda: list(listed))
+
+    settings = Settings(GEMINI_API_KEY="unit-test-key")
+    llm = LLMClient(settings=settings, client=_ProbingClient())
+
+    res = await llm.list_available_models(force_refresh=True, verify_usable=True)
+
+    # Only truly supported & usable text models remain
+    assert res["models"] == ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    assert res["verified_usable"] is True
+    # Static non-text / legacy models were never even probed
+    assert "gemini-2.5-flash-image" not in probed
+    assert "gemini-2.5-flash-preview-tts" not in probed
+    assert "gemini-2.5-flash-native-audio-preview" not in probed
+    assert "gemini-robotics-er-1.5-preview" not in probed
+    assert "gemini-1.5-pro" not in probed
+    # Unsupported / zero-quota models were probed and excluded
+    assert "gemini-4-neon" in res["excluded_models"]
+    assert "gemini-2.5-pro" in res["excluded_models"]
+    assert "gemini-2.5-flash-image" in res["excluded_models"]
+

@@ -82,6 +82,48 @@ _MODEL_UNAVAILABLE_PHRASES: tuple[str, ...] = (
     "discontinued",
 )
 
+# Non-text / specialized / retired Gemini models that cannot run FinEco Agent's text+JSON pipeline
+_NON_TEXT_GEMINI_TOKENS: tuple[str, ...] = (
+    "image",
+    "tts",
+    "audio",
+    "live",
+    "robotics",
+    "computer-use",
+    "embedding",
+    "aqa",
+    "tuning",
+    "learnlm",
+    "veo",
+    "imagen",
+    "lyria",
+    "chirp",
+    "deep-research",
+    "customtools",
+    "vision",
+    "bisociative",
+)
+
+_LEGACY_RETIRED_GEMINI_PREFIXES: tuple[str, ...] = (
+    "gemini-1.0",
+    "gemini-1.5",
+)
+
+_ZERO_QUOTA_PHRASES: tuple[str, ...] = (
+    "limit: 0",
+    "limit=0",
+    "quota_limit_value: 0",
+    "quota_limit_value=0",
+    "not available on the free tier",
+    "requires billing",
+    "enable billing",
+    "not enabled for your",
+    "does not have access to",
+)
+
+_MODEL_PROBE_TIMEOUT_SECONDS = 8.0
+_MODEL_PROBE_MAX_CONCURRENCY = 5
+
 # Separate retry policies:
 # 1) Transient network / API overload (503 UNAVAILABLE, 429 RESOURCE_EXHAUSTED, timeout)
 DEFAULT_TRANSIENT_MAX_ATTEMPTS = 6
@@ -720,6 +762,60 @@ def _is_model_unavailable_exception(exc: Exception) -> bool:
     return False
 
 
+def _is_model_unusable_for_key_exception(exc: Exception) -> bool:
+    """Return True when a model is unsupported, access-denied (403), or zero-quota (429 limit: 0) for the active API key."""
+    if _is_model_unavailable_exception(exc):
+        return True
+    if isinstance(exc, LLMConfigurationError):
+        return False
+    if isinstance(exc, genai_errors.APIError):
+        code = getattr(exc, "code", None)
+        status_text = str(getattr(exc, "status", "") or "").upper()
+        msg_lower = str(exc).lower()
+
+        if (
+            "api key not valid" in msg_lower
+            or "api_key_invalid" in msg_lower
+            or "invalid api key" in msg_lower
+        ):
+            return False
+
+        if (code is not None and int(code) == 403) or status_text == "PERMISSION_DENIED":
+            return True
+
+        if (
+            (code is not None and int(code) == 429)
+            or status_text == "RESOURCE_EXHAUSTED"
+        ):
+            if any(phrase in msg_lower for phrase in _ZERO_QUOTA_PHRASES):
+                return True
+    return False
+
+
+def _is_text_generation_gemini_model(
+    model_name: str,
+    *,
+    output_token_limit: Any = None,
+) -> bool:
+    """Return True only for text/multimodal Gemini models suitable for academic drafting and JSON planning."""
+    lower = normalize_model_name(model_name).lower()
+    if not lower or not lower.startswith("gemini"):
+        return False
+    if lower in ("gemini-pro", "gemini-ultra"):
+        return False
+    if any(lower.startswith(prefix) for prefix in _LEGACY_RETIRED_GEMINI_PREFIXES):
+        return False
+    if any(tok in lower for tok in _NON_TEXT_GEMINI_TOKENS):
+        return False
+    if output_token_limit is not None:
+        try:
+            if int(output_token_limit) <= 0:
+                return False
+        except (TypeError, ValueError):
+            pass
+    return True
+
+
 def _is_transient_exception(exc: Exception) -> bool:
     """Return True for transient network, timeout, rate-limit, or server overload errors."""
     if isinstance(exc, LLMConfigurationError) or _is_model_unavailable_exception(exc):
@@ -900,6 +996,8 @@ class LLMClient:
         )
         self._models_cache: list[dict[str, Any]] | None = None
         self._models_cache_expires_at: float = 0.0
+        self._models_cache_verified: bool = False
+        self._unusable_models: set[str] = set()
 
     def resolve_model(self, tier: ModelTier) -> str:
         """Route tasks across `fast`, `smart`, `data_code`, and `prose_writer`."""
@@ -1004,9 +1102,22 @@ class LLMClient:
         return ("gemini", self.resolve_model(tier))
 
     def invalidate_models_cache(self) -> None:
-        """Clear the in-memory `client.models.list()` cache."""
+        """Clear the in-memory `client.models.list()` cache and probed unusable-model set."""
         self._models_cache = None
         self._models_cache_expires_at = 0.0
+        self._models_cache_verified = False
+        self._unusable_models.clear()
+
+    def _mark_model_unusable(self, model_name: str) -> None:
+        """Record a model as unsupported/unusable for the active API key and evict it from cache."""
+        clean = normalize_model_name(model_name)
+        if not clean:
+            return
+        self._unusable_models.add(clean)
+        if self._models_cache is not None:
+            self._models_cache = [
+                item for item in self._models_cache if item.get("name") != clean
+            ]
 
     def reset_api_key_state(self) -> None:
         """Reset cached SDK clients, cooldowns, and model cache after runtime API key updates."""
@@ -1194,29 +1305,95 @@ class LLMClient:
             timeout=self.timeout_seconds,
         )
 
+    async def _probe_single_model_usable(
+        self,
+        model_name: str,
+        *,
+        client: Any,
+    ) -> bool:
+        """Run a minimal generateContent check to confirm the active API key can actually call `model_name`."""
+        probe_config = genai_types.GenerateContentConfig(
+            max_output_tokens=16,
+            temperature=0.0,
+        )
+        try:
+            aio = getattr(client, "aio", None)
+            aio_models = getattr(aio, "models", None) if aio is not None else None
+            async_gen = (
+                getattr(aio_models, "generate_content", None)
+                if aio_models is not None
+                else None
+            )
+            if async_gen is not None:
+                await asyncio.wait_for(
+                    async_gen(model=model_name, contents="1", config=probe_config),
+                    timeout=_MODEL_PROBE_TIMEOUT_SECONDS,
+                )
+                return True
+
+            sync_models = getattr(client, "models", None)
+            sync_gen = (
+                getattr(sync_models, "generate_content", None)
+                if sync_models is not None
+                else None
+            )
+            if sync_gen is None:
+                return True
+            await asyncio.wait_for(
+                asyncio.to_thread(
+                    lambda: sync_gen(
+                        model=model_name, contents="1", config=probe_config
+                    )
+                ),
+                timeout=_MODEL_PROBE_TIMEOUT_SECONDS,
+            )
+            return True
+        except Exception as exc:
+            if _is_model_unusable_for_key_exception(exc):
+                logger.info(
+                    "Excluding unusable Gemini model '%s' for current API key: %s",
+                    model_name,
+                    exc,
+                )
+                return False
+            # Transient timeouts / temporary non-zero-quota rate limits / thinking-budget 400s
+            # do not mean the model is unsupported; keep it available.
+            return True
+
     async def list_available_models(
         self,
         *,
         force_refresh: bool = False,
+        verify_usable: bool | None = None,
     ) -> dict[str, Any]:
-        """Fetch and filter `gemini*` models supporting `generateContent`, cached in memory for 10 minutes."""
+        """Fetch, filter, and optionally live-probe usable text-generation `gemini*` models (cached 10 min)."""
         now = time.monotonic()
         if (
             not force_refresh
             and self._models_cache is not None
             and now < self._models_cache_expires_at
         ):
-            cached_details = [dict(item) for item in self._models_cache]
+            cached_details = [
+                dict(item)
+                for item in self._models_cache
+                if item.get("name") not in self._unusable_models
+            ]
             return {
                 "models": [item["name"] for item in cached_details],
                 "model_details": cached_details,
                 "cached": True,
                 "cache_ttl_seconds": int(self.model_list_cache_ttl_seconds),
+                "verified_usable": self._models_cache_verified,
+                "excluded_models": sorted(self._unusable_models),
             }
+
+        if force_refresh:
+            self._unusable_models.clear()
 
         raw_models = await self._invoke_list_models()
         seen: set[str] = set()
-        filtered: list[dict[str, Any]] = []
+        candidates: list[dict[str, Any]] = []
+        excluded_static: set[str] = set()
         for entry in raw_models:
             raw_name = _read_model_field(entry, "name", "") or ""
             clean_name = normalize_model_name(str(raw_name))
@@ -1231,9 +1408,19 @@ class LLMClient:
                 continue
             seen.add(clean_name)
 
+            output_limit = _read_model_field(entry, "output_token_limit", None)
+            if not _is_text_generation_gemini_model(
+                clean_name, output_token_limit=output_limit
+            ):
+                excluded_static.add(clean_name)
+                continue
+
+            if clean_name in self._unusable_models:
+                continue
+
             display_name = _read_model_field(entry, "display_name", None) or clean_name
             description = _read_model_field(entry, "description", None) or ""
-            filtered.append(
+            candidates.append(
                 {
                     "id": clean_name,
                     "name": clean_name,
@@ -1242,22 +1429,53 @@ class LLMClient:
                     "input_token_limit": _read_model_field(
                         entry, "input_token_limit", None
                     ),
-                    "output_token_limit": _read_model_field(
-                        entry, "output_token_limit", None
-                    ),
+                    "output_token_limit": output_limit,
                     "supported_actions": actions,
                 }
             )
 
-        filtered.sort(key=lambda item: _model_sort_key(item["name"]))
+        candidates.sort(key=lambda item: _model_sort_key(item["name"]))
+
+        should_probe = (
+            bool(verify_usable)
+            if verify_usable is not None
+            else (self._client is None)
+        )
+        filtered = list(candidates)
+        if should_probe and candidates:
+            probe_client = self._get_genai_client()
+            sem = asyncio.Semaphore(_MODEL_PROBE_MAX_CONCURRENCY)
+
+            async def _bounded_probe(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+                async with sem:
+                    ok = await self._probe_single_model_usable(
+                        item["name"], client=probe_client
+                    )
+                    return item, ok
+
+            probe_results = await asyncio.gather(
+                *(_bounded_probe(item) for item in candidates)
+            )
+            usable_items: list[dict[str, Any]] = []
+            for item, ok in probe_results:
+                if ok:
+                    usable_items.append(item)
+                else:
+                    self._unusable_models.add(item["name"])
+            filtered = usable_items
+
         self._models_cache = [dict(item) for item in filtered]
         self._models_cache_expires_at = now + self.model_list_cache_ttl_seconds
+        self._models_cache_verified = should_probe
 
+        all_excluded = sorted(excluded_static | self._unusable_models)
         return {
             "models": [item["name"] for item in filtered],
             "model_details": filtered,
             "cached": False,
             "cache_ttl_seconds": int(self.model_list_cache_ttl_seconds),
+            "verified_usable": should_probe,
+            "excluded_models": all_excluded,
         }
 
     def _apply_jitter(self, delay: float) -> float:
@@ -1589,9 +1807,13 @@ class LLMClient:
                         return await openai_fallback_fn()
                     raise
 
-                # 1) 404 NOT_FOUND / unsupported / deprecated model:
-                #    NEVER retry or sleep; immediately skip to the next untried fallback.
-                if _is_model_unavailable_exception(exc):
+                # 1) 404 NOT_FOUND / 403 model access denied / unsupported / zero-quota model:
+                #    NEVER retry or sleep; evict from usable cache and switch to next untried fallback.
+                if _is_model_unavailable_exception(exc) or (
+                    configured_key_count <= 1
+                    and _is_model_unusable_for_key_exception(exc)
+                ):
+                    self._mark_model_unusable(active_model)
                     failed_models.add(active_model)
                     skipped_unavailable_models.add(active_model)
                     next_model = _next_unfailed_model(active_model)

@@ -3934,7 +3934,8 @@
                 <span
                   x-show="availableModels.length > 0"
                   class="px-1.5 py-0.5 rounded bg-[#21242b] border border-[#2b2f38] text-[11.5px] font-mono tabular-nums text-[#9ca3af]"
-                  x-text="`${availableModels.length}`"
+                  :title="excludedModels.length > 0 ? `Filtered out ${excludedModels.length} unsupported/unusable model(s)` : 'Usable models verified for your API key'"
+                  x-text="`${availableModels.length} usable`"
                 ></span>
               </div>
               <a

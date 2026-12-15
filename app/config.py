@@ -22,9 +22,9 @@ DomainMode = Literal["economics_business", "stem_math", "general_academic"]
 
 DEFAULT_MODEL_FAST = "gemini-2.5-flash"
 DEFAULT_MODEL_SMART = "gemini-2.5-flash"
-DEFAULT_MODEL_DATA_CODE = "gemini-3.8-flash"
+DEFAULT_MODEL_DATA_CODE = "gemini-2.5-flash"
 DEFAULT_MODEL_PROSE_WRITER = ""
-DEFAULT_MODEL_FALLBACKS = "gemini-2.5-flash,gemini-3.5-flash-lite"
+DEFAULT_MODEL_FALLBACKS = "gemini-2.5-flash,gemini-2.5-flash-lite"
 DEFAULT_MIN_REQUEST_INTERVAL_SEC = 4.0
 DEFAULT_OPENAI_COMPAT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_OPENAI_COMPAT_MODEL = "gpt-4o-mini"

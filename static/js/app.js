@@ -353,6 +353,8 @@ function scholarApp() {
     // Dynamic Gemini model routing & selector popover
     showModelPopover: false,
     availableModels: [],
+    excludedModels: [],
+    modelsVerifiedUsable: false,
     modelDetails: [],
     modelsCached: false,
     modelsError: "",
@@ -410,7 +412,7 @@ function scholarApp() {
       model_data_code:
         window.__SCHOLAR_MODEL_CONFIG__?.model_data_code ||
         window.__SCHOLAR_MODEL_CONFIG__?.model_fast ||
-        "gemini-3.8-flash",
+        "gemini-2.5-flash",
       model_prose_writer:
         window.__SCHOLAR_MODEL_CONFIG__?.model_prose_writer ||
         window.__SCHOLAR_MODEL_CONFIG__?.model_smart ||
@@ -3974,8 +3976,13 @@ function scholarApp() {
           options.push(cleaned);
         }
       };
-      for (const m of this.availableModels || []) {
-        append(m);
+      // When the API returns verified usable models, show ONLY those supported models
+      // (never re-inject stale/unsupported models like gemini-4-neon into dropdowns).
+      if (Array.isArray(this.availableModels) && this.availableModels.length > 0) {
+        for (const m of this.availableModels) {
+          append(m);
+        }
+        return options;
       }
       append(this.modelConfig.model_data_code);
       append(this.modelConfig.model_smart);
@@ -3990,6 +3997,29 @@ function scholarApp() {
         append(fb);
       }
       return options;
+    },
+
+    sanitizeModelSelectionToUsable() {
+      if (!Array.isArray(this.availableModels) || this.availableModels.length === 0) {
+        return;
+      }
+      const usableSet = new Set(this.availableModels);
+      const preferred =
+        this.availableModels.find((m) => m === "gemini-2.5-flash") ||
+        this.availableModels[0];
+
+      if (!usableSet.has(this.modelDraft.model_data_code)) {
+        this.modelDraft.model_data_code = preferred;
+      }
+      if (!usableSet.has(this.modelDraft.model_smart)) {
+        this.modelDraft.model_smart = preferred;
+      }
+      if (!usableSet.has(this.modelDraft.model_fast)) {
+        this.modelDraft.model_fast = preferred;
+      }
+      this.modelDraft.model_fallbacks = (
+        this.modelDraft.model_fallbacks || []
+      ).filter((m) => usableSet.has(m));
     },
 
     get availableFallbackAdditions() {
@@ -4074,6 +4104,7 @@ function scholarApp() {
         use_9router_for_prose: Boolean(this.modelConfig.use_9router_for_prose),
       };
       this.fallbackToAdd = "";
+      this.sanitizeModelSelectionToUsable();
     },
 
     applyProseWriterPreset(modelName, baseUrl) {
@@ -4101,13 +4132,17 @@ function scholarApp() {
         }
         const data = await res.json();
         this.availableModels = Array.isArray(data.models) ? data.models : [];
+        this.excludedModels = Array.isArray(data.excluded_models)
+          ? data.excluded_models
+          : [];
+        this.modelsVerifiedUsable = Boolean(data.verified_usable);
         this.modelDetails = Array.isArray(data.model_details)
           ? data.model_details
           : [];
         this.modelsCached = Boolean(data.cached);
         this.modelsError = data.error || "";
 
-        const wasDirty = this.showModelPopover && this.hasUnsavedModelChanges;
+        const wasDirty = this.showApiKeyModal && this.hasUnsavedModelChanges;
         this.modelConfig = {
           model_fast: data.model_fast || this.modelConfig.model_fast,
           model_smart: data.model_smart || this.modelConfig.model_smart,
@@ -4145,10 +4180,12 @@ function scholarApp() {
         };
         if (!wasDirty) {
           this.syncModelDraftFromConfig();
+        } else {
+          this.sanitizeModelSelectionToUsable();
         }
         if (forceRefresh && !this.modelsError) {
           this.showToast(
-            `Refreshed ${this.availableModels.length} Gemini model(s).`,
+            `Found ${this.availableModels.length} usable Gemini model(s).`,
             "success",
             2800,
           );
@@ -4174,6 +4211,7 @@ function scholarApp() {
         this.modelDraft.model_fallbacks.push(cleaned);
       }
       this.fallbackToAdd = "";
+      this.sanitizeModelSelectionToUsable();
     },
 
     removeFallbackModel(idx) {
@@ -4588,7 +4626,7 @@ function scholarApp() {
       return (
         this.modelConfig.model_data_code ||
         this.modelConfig.model_smart ||
-        "gemini-3.8-flash"
+        "gemini-2.5-flash"
       );
     },
 

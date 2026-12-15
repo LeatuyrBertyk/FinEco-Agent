@@ -10,7 +10,7 @@
 - [Tính năng nổi bật](#tính-năng-nổi-bật)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Yêu cầu hệ thống](#yêu-cầu-hệ-thống)
-- [Chạy nhanh bằng 1 file thực thi (One-Click)](#chạy-nhanh-bằng-1-file-thực-thi-one-click)
+- [Chạy nhanh bằng file thực thi](#chạy-nhanh-bằng-file-thực-thi)
 - [Cài đặt và khởi chạy từ mã nguồn](#cài-đặt-và-khởi-chạy-từ-mã-nguồn)
 - [Cấu hình biến môi trường](#cấu-hình-biến-môi-trường)
 - [Danh sách lệnh](#danh-sách-lệnh)
@@ -106,25 +106,23 @@ FinEco-Agent/
 
 ---
 
-## Chạy nhanh bằng 1 file thực thi (One-Click)
+## Chạy nhanh bằng file thực thi
 
-Bạn có thể đóng gói toàn bộ **FinEco Agent** thành **1 file thực thi độc lập duy nhất** (`dist/FinEco-Agent` trên Linux/macOS hoặc `dist/FinEco-Agent.exe` trên Windows) để chia sẻ cho mọi người dùng ngay mà không cần cài Python hay thư viện:
+Bạn có thể đóng gói toàn bộ **FinEco Agent** thành một file thực thi độc lập duy nhất (`dist/FinEco-Agent` trên Linux/macOS hoặc `dist/FinEco-Agent.exe` trên Windows) để chia sẻ cho mọi người dùng ngay mà không cần cài Python hay thư viện:
 
 ```bash
-# 1. Cài PyInstaller (chỉ cần 1 lần trên máy build)
+# 1. Install PyInstaller
 .venv/bin/pip install pyinstaller
 
-# 2. Đóng gói 1 file chạy độc lập (tự tích hợp sẵn Typst nếu máy có)
-make build-exe
-# Hoặc: python packaging/build.py --clean
-# Trên Linux có thể kèm --install-desktop để thêm biểu tượng vào menu ứng dụng
+# 2. Package into one file
+python packaging/build.py --clean
 ```
 
 ### Cách người dùng sử dụng file đã đóng gói
 
-- **Chạy 1 chạm**: Nhấp đúp vào `FinEco-Agent` (Linux/macOS) hoặc `FinEco-Agent.exe` (Windows) — ứng dụng sẽ tự chọn cổng trống (`8000` hoặc kế tiếp), khởi động máy chủ cục bộ và **tự động mở trình duyệt**. Nếu FinEco Agent đang chạy sẵn, bấm lại sẽ tự mở lại tab trình duyệt thay vì báo lỗi trùng cổng.
+- **Chạy một chạm**: Nhấp đúp vào `FinEco-Agent` (Linux/macOS) hoặc `FinEco-Agent.exe` (Windows) - ứng dụng sẽ tự chọn cổng trống (`8000` hoặc kế tiếp), khởi động máy chủ cục bộ và tự động mở trình duyệt. Nếu FinEco Agent đang chạy sẵn, bấm lại sẽ tự mở lại tab trình duyệt thay vì báo lỗi trùng cổng.
 - **Dữ liệu & API Key**: Mặc định lưu gọn tại thư mục người dùng (`~/.local/share/FinEco-Agent` trên Linux, `%LOCALAPPDATA%\FinEco-Agent` trên Windows, `~/Library/Application Support/FinEco-Agent` trên macOS). Bạn có thể nhập Gemini/OpenAI API key trực tiếp trên giao diện **Settings**, hoặc chạy với `--portable` để lưu toàn bộ dữ liệu vào thư mục `fineco_data/` ngay cạnh file chạy.
-- **Tự động build đa nền tảng (Windows / Linux / macOS)**: Repo đã tích hợp workflow [`.github/workflows/build-release.yml`](.github/workflows/build-release.yml) — chỉ cần chạy tay trong tab **GitHub Actions** (`Run workflow`) hoặc đẩy tag `v1.0.0` để tự động xuất file chạy cho cả 3 hệ điều hành.
+- **Tự động build đa nền tảng (Windows / Linux / macOS)**: Repo đã tích hợp workflow [`.github/workflows/build-release.yml`](.github/workflows/build-release.yml), chỉ cần chạy tay trong tab GitHub Actions (`Run workflow`) hoặc đẩy tag `v1.0.0` để tự động xuất file chạy cho cả 3 hệ điều hành.
 
 ---
 

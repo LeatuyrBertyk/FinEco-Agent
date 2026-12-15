@@ -676,7 +676,6 @@ body.is-resizing-panes iframe {
 }
 
 .split-editor-toolbar {
-  height: 38px;
   min-height: 38px;
   flex-shrink: 0;
   background-color: #15171c;
@@ -687,6 +686,7 @@ body.is-resizing-panes iframe {
   height: 28px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 0 10px;
   border-radius: 5px;
@@ -703,6 +703,13 @@ body.is-resizing-panes iframe {
     color 120ms ease;
 }
 
+.split-editor-icon-btn {
+  width: 28px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
 .split-editor-tool-btn:hover:not(:disabled) {
   background-color: #282c34;
   border-color: #3c4250;
@@ -716,14 +723,56 @@ body.is-resizing-panes iframe {
 }
 
 .split-editor-tool-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* Interactive Markdown Table Grid Picker (2x2 to 6x5) */
+.table-picker-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 5px;
+  background-color: #15171c;
+  border: 1px solid #2b2f38;
+}
+
+.table-picker-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.table-picker-cell {
+  height: 22px;
+  border-radius: 3px;
+  background-color: #1f2229;
+  border: 1px solid #2b2f38;
+  cursor: pointer;
+  transition:
+    background-color 90ms ease,
+    border-color 90ms ease;
+}
+
+.table-picker-cell:hover {
+  border-color: #4b5563;
+}
+
+.table-picker-cell.is-active {
+  background-color: rgba(107, 138, 253, 0.22);
+  border-color: #6b8afd;
+}
+
+.table-picker-cell.is-header.is-active {
+  background-color: rgba(107, 138, 253, 0.38);
+  border-color: #8aa3ff;
 }
 
 textarea.split-editor-textarea {
   display: block;
   width: 100%;
-  height: calc(100vh - 86px);
+  height: 100%;
   background-color: #141518;
   color: #eceef2;
   border: none;

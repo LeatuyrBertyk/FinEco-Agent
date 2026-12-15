@@ -241,8 +241,20 @@ function scholarApp() {
       showCitationPopover: false,
       citationQuery: "",
       citationPage: "",
-      showMediaPopover: false,
+      showImagePopover: false,
+      showTablePopover: false,
+      tableBuilder: {
+        rows: 3,
+        cols: 3,
+        hoverRows: 0,
+        hoverCols: 0,
+        caption: "",
+      },
       uploadFigureCaption: "",
+      historyBySection: {},
+      historyVersion: 0,
+      lastCursor: { start: 0, end: 0 },
+      _applyingProgrammaticEdit: false,
       showSelectionMenu: false,
       selection: { start: 0, end: 0, text: "", wordCount: 0 },
       customRefineInstruction: "",
@@ -425,6 +437,7 @@ function scholarApp() {
     openDropdown: null,
     showStagePopover: false,
     pdfCacheBust: Date.now(),
+    isRefreshingPdf: false,
 
     // Left Sidebar Initial Prompt (`YÊU CẦU ĐỀ BÀI`) card state
     isPromptExpanded: false,
@@ -2491,7 +2504,15 @@ function scholarApp() {
 
       this.splitEditor.loading = true;
       this.splitEditor.showCitationPopover = false;
-      this.splitEditor.showMediaPopover = false;
+      this.splitEditor.showImagePopover = false;
+      this.splitEditor.showTablePopover = false;
+      this.splitEditor.tableBuilder = {
+        rows: 3,
+        cols: 3,
+        hoverRows: 0,
+        hoverCols: 0,
+        caption: "",
+      };
       this.splitEditor.showSelectionMenu = false;
       this.splitEditor.refineResult = null;
       this.splitEditor.showVerifierIssues = false;
@@ -2531,12 +2552,16 @@ function scholarApp() {
 
         const buffers = {};
         const savedBuffers = {};
+        this.splitEditor.historyBySection = {};
         for (const s of sections) {
-          buffers[s.section_id] = s.markdown_content || "";
-          savedBuffers[s.section_id] = s.markdown_content || "";
+          const initialText = s.markdown_content || "";
+          buffers[s.section_id] = initialText;
+          savedBuffers[s.section_id] = initialText;
+          this.ensureSectionHistory(s.section_id, initialText);
         }
         this.splitEditor.buffers = buffers;
         this.splitEditor.savedBuffers = savedBuffers;
+        this.splitEditor.historyVersion += 1;
 
         const targetSec =
           (sectionId &&
@@ -2550,6 +2575,10 @@ function scholarApp() {
         this.splitEditor.activeSectionId = targetSec;
         this.splitEditor.content = buffers[targetSec] || "";
         this.splitEditor.isDirty = false;
+        this.splitEditor.lastCursor = {
+          start: this.splitEditor.content.length,
+          end: this.splitEditor.content.length,
+        };
         this.splitEditor.selection = {
           start: 0,
           end: 0,
@@ -2574,6 +2603,9 @@ function scholarApp() {
     },
 
     async closeSplitEditor() {
+      if (this.splitEditor.activeSectionId) {
+        this.flushTypingBurst(this.splitEditor.activeSectionId);
+      }
       const anyDirty = (this.splitEditor.sections || []).some((s) =>
         this.isSplitSectionDirty(s.section_id),
       );
@@ -2583,9 +2615,16 @@ function scholarApp() {
         );
         if (!ok) return;
       }
+      for (const hist of Object.values(this.splitEditor.historyBySection || {})) {
+        if (hist?.typingTimer) {
+          clearTimeout(hist.typingTimer);
+          hist.typingTimer = null;
+        }
+      }
       this.splitEditor.open = false;
       this.splitEditor.showCitationPopover = false;
-      this.splitEditor.showMediaPopover = false;
+      this.splitEditor.showImagePopover = false;
+      this.splitEditor.showTablePopover = false;
       this.splitEditor.showSelectionMenu = false;
       this.splitEditor.refineResult = null;
       this.splitEditor.showVerifierIssues = false;
@@ -2597,14 +2636,24 @@ function scholarApp() {
 
     selectSplitEditorSection(sectionId) {
       if (!sectionId) return;
-      // Persist current section's in-memory buffer before switching
+      // Persist current section's in-memory buffer & flush typing history before switching
       if (this.splitEditor.activeSectionId) {
+        this.flushTypingBurst(this.splitEditor.activeSectionId);
         this.splitEditor.buffers[this.splitEditor.activeSectionId] =
           this.splitEditor.content;
       }
       this.splitEditor.activeSectionId = sectionId;
       this.splitEditor.content = this.splitEditor.buffers[sectionId] ?? "";
+      this.ensureSectionHistory(sectionId, this.splitEditor.content);
+      this.splitEditor.historyVersion += 1;
       this.splitEditor.isDirty = this.isSplitSectionDirty(sectionId);
+      this.splitEditor.lastCursor = {
+        start: this.splitEditor.content.length,
+        end: this.splitEditor.content.length,
+      };
+      this.splitEditor.showCitationPopover = false;
+      this.splitEditor.showImagePopover = false;
+      this.splitEditor.showTablePopover = false;
       this.splitEditor.showSelectionMenu = false;
       this.splitEditor.refineResult = null;
       this.splitEditor.selection = { start: 0, end: 0, text: "", wordCount: 0 };
@@ -2622,51 +2671,440 @@ function scholarApp() {
       });
     },
 
-    handleSplitEditorInput() {
+    // -----------------------------------------------------------------
+    // Split Editor Undo / Redo History & Native-Preserving Insert Engine
+    // -----------------------------------------------------------------
+
+    ensureSectionHistory(sectionId, initialContent = "") {
+      if (!sectionId) return null;
+      if (!this.splitEditor.historyBySection[sectionId]) {
+        const text = String(initialContent ?? "");
+        this.splitEditor.historyBySection[sectionId] = {
+          undoStack: [],
+          redoStack: [],
+          lastCommitted: {
+            content: text,
+            start: text.length,
+            end: text.length,
+          },
+          burstOpen: false,
+          typingTimer: null,
+          _nativeHistoryHandled: false,
+        };
+      }
+      return this.splitEditor.historyBySection[sectionId];
+    },
+
+    get canSplitEditorUndo() {
+      void this.splitEditor.historyVersion;
       const secId = this.splitEditor.activeSectionId;
-      if (!secId) return;
-      this.splitEditor.buffers[secId] = this.splitEditor.content;
-      this.splitEditor.isDirty = this.isSplitSectionDirty(secId);
-      const sec = this.activeSplitEditorSection;
-      if (sec) {
-        sec.actual_words = this.countEditorProseWords(this.splitEditor.content);
+      const hist = secId ? this.splitEditor.historyBySection[secId] : null;
+      return Boolean(hist && hist.undoStack.length > 0);
+    },
+
+    get canSplitEditorRedo() {
+      void this.splitEditor.historyVersion;
+      const secId = this.splitEditor.activeSectionId;
+      const hist = secId ? this.splitEditor.historyBySection[secId] : null;
+      return Boolean(hist && hist.redoStack.length > 0);
+    },
+
+    captureEditorCursor() {
+      const ta = document.getElementById("split-editor-textarea");
+      if (!ta) return;
+      const len = (ta.value || "").length;
+      const start =
+        typeof ta.selectionStart === "number" ? ta.selectionStart : len;
+      const end =
+        typeof ta.selectionEnd === "number" ? ta.selectionEnd : start;
+      this.splitEditor.lastCursor = { start, end };
+    },
+
+    flushTypingBurst(secId = this.splitEditor.activeSectionId) {
+      const hist = secId ? this.splitEditor.historyBySection[secId] : null;
+      if (!hist) return;
+      if (hist.typingTimer) {
+        clearTimeout(hist.typingTimer);
+        hist.typingTimer = null;
+      }
+      if (hist.burstOpen) {
+        hist.burstOpen = false;
+        const ta = document.getElementById("split-editor-textarea");
+        const isCurrent = secId === this.splitEditor.activeSectionId;
+        const content =
+          isCurrent && ta
+            ? ta.value
+            : String(this.splitEditor.buffers[secId] ?? this.splitEditor.content ?? "");
+        const start =
+          isCurrent && ta ? (ta.selectionStart ?? content.length) : content.length;
+        const end = isCurrent && ta ? (ta.selectionEnd ?? start) : start;
+        hist.lastCommitted = { content, start, end };
       }
     },
 
+    pushUndoSnapshot(secId, snapshot) {
+      const hist = this.ensureSectionHistory(secId, snapshot?.content || "");
+      if (!hist || !snapshot) return;
+      const nextContent = String(snapshot.content ?? "");
+      const top = hist.undoStack[hist.undoStack.length - 1];
+      if (top && top.content === nextContent) {
+        return;
+      }
+      hist.undoStack.push({
+        content: nextContent,
+        start: Number(snapshot.start ?? 0),
+        end: Number(snapshot.end ?? 0),
+      });
+      if (hist.undoStack.length > 120) {
+        hist.undoStack.shift();
+      }
+      hist.redoStack = [];
+      this.splitEditor.historyVersion += 1;
+    },
+
+    syncSplitEditorStateFromContent(
+      newContent,
+      secId = this.splitEditor.activeSectionId,
+    ) {
+      const text = String(newContent ?? "");
+      this.splitEditor.content = text;
+      if (!secId) return;
+      this.splitEditor.buffers[secId] = text;
+      this.splitEditor.isDirty = this.isSplitSectionDirty(secId);
+      const sec = (this.splitEditor.sections || []).find(
+        (s) => s.section_id === secId,
+      );
+      if (sec) {
+        sec.actual_words = this.countEditorProseWords(text);
+      }
+    },
+
+    restoreHistorySnapshot(snapshot, secId) {
+      const ta = document.getElementById("split-editor-textarea");
+      const text = String(snapshot?.content ?? "");
+      const start = Math.max(
+        0,
+        Math.min(text.length, Number(snapshot?.start ?? text.length)),
+      );
+      const end = Math.max(
+        start,
+        Math.min(text.length, Number(snapshot?.end ?? start)),
+      );
+
+      this.splitEditor._applyingProgrammaticEdit = true;
+      try {
+        if (ta) {
+          const prevScrollTop = ta.scrollTop;
+          ta.value = text;
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(start, end);
+          ta.scrollTop = prevScrollTop;
+        }
+        this.syncSplitEditorStateFromContent(text, secId);
+        this.splitEditor.lastCursor = { start, end };
+        this.splitEditor.showSelectionMenu = false;
+        this.splitEditor.refineResult = null;
+        this.splitEditor.selection = { start: 0, end: 0, text: "", wordCount: 0 };
+        const hist = this.ensureSectionHistory(secId, text);
+        if (hist) {
+          hist.lastCommitted = { content: text, start, end };
+        }
+      } finally {
+        this.splitEditor._applyingProgrammaticEdit = false;
+      }
+    },
+
+    undoSplitEditor() {
+      const secId = this.splitEditor.activeSectionId;
+      if (!secId) return;
+      this.flushTypingBurst(secId);
+      const hist = this.splitEditor.historyBySection[secId];
+      if (!hist || hist.undoStack.length === 0) return;
+
+      const ta = document.getElementById("split-editor-textarea");
+      const currentVal = ta ? ta.value : String(this.splitEditor.content || "");
+      const curStart = ta
+        ? (ta.selectionStart ?? currentVal.length)
+        : currentVal.length;
+      const curEnd = ta ? (ta.selectionEnd ?? curStart) : curStart;
+
+      const target = hist.undoStack.pop();
+      hist.redoStack.push({
+        content: currentVal,
+        start: curStart,
+        end: curEnd,
+      });
+      if (hist.redoStack.length > 120) {
+        hist.redoStack.shift();
+      }
+      this.splitEditor.historyVersion += 1;
+
+      this.restoreHistorySnapshot(target, secId);
+    },
+
+    redoSplitEditor() {
+      const secId = this.splitEditor.activeSectionId;
+      if (!secId) return;
+      this.flushTypingBurst(secId);
+      const hist = this.splitEditor.historyBySection[secId];
+      if (!hist || hist.redoStack.length === 0) return;
+
+      const ta = document.getElementById("split-editor-textarea");
+      const currentVal = ta ? ta.value : String(this.splitEditor.content || "");
+      const curStart = ta
+        ? (ta.selectionStart ?? currentVal.length)
+        : currentVal.length;
+      const curEnd = ta ? (ta.selectionEnd ?? curStart) : curStart;
+
+      const target = hist.redoStack.pop();
+      hist.undoStack.push({
+        content: currentVal,
+        start: curStart,
+        end: curEnd,
+      });
+      if (hist.undoStack.length > 120) {
+        hist.undoStack.shift();
+      }
+      this.splitEditor.historyVersion += 1;
+
+      this.restoreHistorySnapshot(target, secId);
+    },
+
+    applyEditorTextChange(start, end, replacementText, options = {}) {
+      const secId = this.splitEditor.activeSectionId;
+      const ta = document.getElementById("split-editor-textarea");
+      const currentVal = ta ? ta.value : String(this.splitEditor.content || "");
+      const safeStart = Math.max(
+        0,
+        Math.min(currentVal.length, Number(start) || 0),
+      );
+      const safeEnd = Math.max(
+        safeStart,
+        Math.min(currentVal.length, Number(end) || safeStart),
+      );
+      const insertStr = String(replacementText ?? "");
+      const expectedVal =
+        currentVal.slice(0, safeStart) + insertStr + currentVal.slice(safeEnd);
+
+      if (secId) {
+        this.flushTypingBurst(secId);
+        this.pushUndoSnapshot(secId, {
+          content: currentVal,
+          start: safeStart,
+          end: safeEnd,
+        });
+      }
+
+      if (!ta) {
+        this.syncSplitEditorStateFromContent(expectedVal, secId);
+        const hist = this.ensureSectionHistory(secId, expectedVal);
+        if (hist) {
+          const cursor = safeStart + insertStr.length;
+          hist.lastCommitted = {
+            content: expectedVal,
+            start: cursor,
+            end: cursor,
+          };
+        }
+        return;
+      }
+
+      const prevScrollTop = ta.scrollTop;
+      const preserveScroll = Boolean(options.preserveScroll);
+
+      this.splitEditor._applyingProgrammaticEdit = true;
+      try {
+        ta.focus({ preventScroll: preserveScroll });
+        ta.setSelectionRange(safeStart, safeEnd);
+
+        let execSucceeded = false;
+        try {
+          if (typeof document.execCommand === "function") {
+            execSucceeded = document.execCommand("insertText", false, insertStr);
+          }
+        } catch {
+          execSucceeded = false;
+        }
+
+        if (!execSucceeded || ta.value !== expectedVal) {
+          if (typeof ta.setRangeText === "function") {
+            ta.setRangeText(insertStr, safeStart, safeEnd, "end");
+          } else {
+            ta.value = expectedVal;
+          }
+        }
+
+        const finalVal = ta.value;
+        const nextCursor =
+          typeof options.cursorPos === "number"
+            ? Math.max(0, Math.min(finalVal.length, options.cursorPos))
+            : safeStart + insertStr.length;
+
+        this.syncSplitEditorStateFromContent(finalVal, secId);
+        this.splitEditor.lastCursor = { start: nextCursor, end: nextCursor };
+
+        const hist = this.ensureSectionHistory(secId, finalVal);
+        if (hist) {
+          hist.lastCommitted = {
+            content: finalVal,
+            start: nextCursor,
+            end: nextCursor,
+          };
+        }
+
+        ta.setSelectionRange(nextCursor, nextCursor);
+        if (preserveScroll) {
+          ta.scrollTop = prevScrollTop;
+        }
+      } finally {
+        this.splitEditor._applyingProgrammaticEdit = false;
+      }
+    },
+
+    handleSplitEditorInput(event = null) {
+      const secId = this.splitEditor.activeSectionId;
+      if (!secId || this.splitEditor._applyingProgrammaticEdit) return;
+
+      const ta = document.getElementById("split-editor-textarea");
+      const currentVal = ta ? ta.value : String(this.splitEditor.content || "");
+      const curStart = ta
+        ? (ta.selectionStart ?? currentVal.length)
+        : currentVal.length;
+      const curEnd = ta ? (ta.selectionEnd ?? curStart) : curStart;
+      this.splitEditor.lastCursor = { start: curStart, end: curEnd };
+
+      const prevContent = String(
+        this.splitEditor.buffers[secId] ?? this.splitEditor.content ?? "",
+      );
+      const hist = this.ensureSectionHistory(secId, prevContent);
+      const inputType = event?.inputType || "";
+
+      if (inputType === "historyUndo") {
+        hist._nativeHistoryHandled = true;
+        if (hist.typingTimer) {
+          clearTimeout(hist.typingTimer);
+          hist.typingTimer = null;
+        }
+        hist.burstOpen = false;
+        if (prevContent !== currentVal) {
+          hist.redoStack.push({
+            content: prevContent,
+            start: hist.lastCommitted.start,
+            end: hist.lastCommitted.end,
+          });
+          if (hist.redoStack.length > 120) {
+            hist.redoStack.shift();
+          }
+        }
+        for (let i = hist.undoStack.length - 1; i >= 0; i--) {
+          if (hist.undoStack[i].content === currentVal) {
+            hist.undoStack = hist.undoStack.slice(0, i);
+            break;
+          }
+        }
+        hist.lastCommitted = {
+          content: currentVal,
+          start: curStart,
+          end: curEnd,
+        };
+        this.splitEditor.historyVersion += 1;
+      } else if (inputType === "historyRedo") {
+        hist._nativeHistoryHandled = true;
+        if (hist.typingTimer) {
+          clearTimeout(hist.typingTimer);
+          hist.typingTimer = null;
+        }
+        hist.burstOpen = false;
+        if (prevContent !== currentVal) {
+          hist.undoStack.push({
+            content: prevContent,
+            start: hist.lastCommitted.start,
+            end: hist.lastCommitted.end,
+          });
+          if (hist.undoStack.length > 120) {
+            hist.undoStack.shift();
+          }
+        }
+        for (let i = hist.redoStack.length - 1; i >= 0; i--) {
+          if (hist.redoStack[i].content === currentVal) {
+            hist.redoStack = hist.redoStack.slice(0, i);
+            break;
+          }
+        }
+        hist.lastCommitted = {
+          content: currentVal,
+          start: curStart,
+          end: curEnd,
+        };
+        this.splitEditor.historyVersion += 1;
+      } else {
+        hist._nativeHistoryHandled = true;
+        if (!hist.burstOpen && hist.lastCommitted.content !== currentVal) {
+          this.pushUndoSnapshot(secId, hist.lastCommitted);
+          hist.burstOpen = true;
+        }
+        if (hist.typingTimer) {
+          clearTimeout(hist.typingTimer);
+        }
+        hist.typingTimer = setTimeout(() => {
+          hist.typingTimer = null;
+          hist.burstOpen = false;
+          const liveTa = document.getElementById("split-editor-textarea");
+          const isCurrent = this.splitEditor.activeSectionId === secId;
+          const liveVal =
+            isCurrent && liveTa
+              ? liveTa.value
+              : String(this.splitEditor.buffers[secId] ?? "");
+          const liveStart =
+            isCurrent && liveTa
+              ? (liveTa.selectionStart ?? liveVal.length)
+              : liveVal.length;
+          const liveEnd =
+            isCurrent && liveTa ? (liveTa.selectionEnd ?? liveStart) : liveStart;
+          hist.lastCommitted = {
+            content: liveVal,
+            start: liveStart,
+            end: liveEnd,
+          };
+        }, 500);
+      }
+
+      this.syncSplitEditorStateFromContent(currentVal, secId);
+    },
+
     handleSplitEditorKeydown(event) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      const mod = event.ctrlKey || event.metaKey;
+      const key = String(event.key || "").toLowerCase();
+
+      if (mod && !event.altKey && key === "s") {
         event.preventDefault();
         this.saveSplitEditorSection();
         return;
       }
-      if (event.key === "Tab") {
-        event.preventDefault();
+
+      // Never block native Ctrl+Z / Cmd+Z or Ctrl+Y / Ctrl+Shift+Z.
+      // Let the browser execute native undo/redo first; if its native stack is empty
+      // (e.g., after switching sections or using toolbar Undo/Redo), fall back to JS history.
+      if (mod && !event.altKey && (key === "z" || key === "y")) {
+        const secId = this.splitEditor.activeSectionId;
         const ta = event.target;
-        if (!ta) return;
-        const start = ta.selectionStart;
-        const end = ta.selectionEnd;
-        const val = this.splitEditor.content || "";
-        if (event.shiftKey) {
-          // Outdent leading 2 spaces on selected line(s)
-          const lineStart = val.lastIndexOf("\n", start - 1) + 1;
-          const block = val.slice(lineStart, end);
-          const outdented = block.replace(/^  /gm, "");
-          const diff = block.length - outdented.length;
-          this.splitEditor.content =
-            val.slice(0, lineStart) + outdented + val.slice(end);
-          this.handleSplitEditorInput();
-          this.$nextTick(() => {
-            ta.selectionStart = Math.max(lineStart, start - (val.slice(lineStart, lineStart + 2) === "  " ? 2 : 0));
-            ta.selectionEnd = Math.max(ta.selectionStart, end - diff);
-          });
-        } else {
-          this.splitEditor.content =
-            val.slice(0, start) + "  " + val.slice(end);
-          this.handleSplitEditorInput();
-          this.$nextTick(() => {
-            ta.selectionStart = ta.selectionEnd = start + 2;
-          });
-        }
+        if (!secId || !ta) return;
+        const hist = this.ensureSectionHistory(secId, ta.value);
+        if (!hist) return;
+
+        const isRedo = key === "y" || (key === "z" && event.shiftKey);
+        const beforeVal = ta.value;
+        hist._nativeHistoryHandled = false;
+
+        setTimeout(() => {
+          if (this.splitEditor.activeSectionId !== secId) return;
+          if (hist._nativeHistoryHandled || ta.value !== beforeVal) return;
+          if (isRedo && this.canSplitEditorRedo) {
+            this.redoSplitEditor();
+          } else if (!isRedo && this.canSplitEditorUndo) {
+            this.undoSplitEditor();
+          }
+        }, 0);
       }
     },
 
@@ -2733,29 +3171,58 @@ function scholarApp() {
       }
     },
 
-    insertTextAtEditorCursor(snippet) {
+    insertTextAtEditorCursor(snippet, options = {}) {
       const ta = document.getElementById("split-editor-textarea");
-      const val = this.splitEditor.content || "";
-      if (!ta) {
-        this.splitEditor.content = val + snippet;
-        this.handleSplitEditorInput();
-        return;
+      const val = ta ? ta.value : String(this.splitEditor.content || "");
+      const start =
+        ta && typeof ta.selectionStart === "number"
+          ? ta.selectionStart
+          : (this.splitEditor.lastCursor?.start ?? val.length);
+      const end =
+        ta && typeof ta.selectionEnd === "number"
+          ? ta.selectionEnd
+          : (this.splitEditor.lastCursor?.end ?? start);
+      this.applyEditorTextChange(start, end, snippet, options);
+    },
+
+    wrapBlockSnippetWithBlankLines(blockText) {
+      const ta = document.getElementById("split-editor-textarea");
+      const val = ta ? ta.value : String(this.splitEditor.content || "");
+      const start =
+        ta && typeof ta.selectionStart === "number"
+          ? ta.selectionStart
+          : (this.splitEditor.lastCursor?.start ?? val.length);
+      const end =
+        ta && typeof ta.selectionEnd === "number"
+          ? ta.selectionEnd
+          : (this.splitEditor.lastCursor?.end ?? start);
+
+      const before = val.slice(0, start);
+      const after = val.slice(end);
+
+      let leading = "\n\n";
+      if (before.length === 0) {
+        leading = "";
+      } else if (before.endsWith("\n\n")) {
+        leading = "";
+      } else if (before.endsWith("\n")) {
+        leading = "\n";
       }
-      const start = ta.selectionStart ?? val.length;
-      const end = ta.selectionEnd ?? val.length;
-      this.splitEditor.content =
-        val.slice(0, start) + snippet + val.slice(end);
-      this.handleSplitEditorInput();
-      this.$nextTick(() => {
-        ta.focus();
-        const cursor = start + snippet.length;
-        ta.selectionStart = cursor;
-        ta.selectionEnd = cursor;
-      });
+
+      let trailing = "\n\n";
+      if (after.startsWith("\n\n")) {
+        trailing = "";
+      } else if (after.startsWith("\n")) {
+        trailing = "\n";
+      }
+
+      return `${leading}${blockText}${trailing}`;
     },
 
     toggleSplitCitationPopover() {
-      this.splitEditor.showMediaPopover = false;
+      this.captureEditorCursor();
+      this.splitEditor.showImagePopover = false;
+      this.splitEditor.showTablePopover = false;
       this.splitEditor.showCitationPopover =
         !this.splitEditor.showCitationPopover;
       if (this.splitEditor.showCitationPopover) {
@@ -2778,29 +3245,137 @@ function scholarApp() {
       this.splitEditor.citationPage = "";
     },
 
-    toggleSplitMediaPopover() {
+    toggleSplitImagePopover() {
+      this.captureEditorCursor();
       this.splitEditor.showCitationPopover = false;
-      this.splitEditor.showMediaPopover = !this.splitEditor.showMediaPopover;
+      this.splitEditor.showTablePopover = false;
+      this.splitEditor.showImagePopover = !this.splitEditor.showImagePopover;
     },
 
-    insertMarkdownTableAtCursor() {
-      const tableSnippet =
-        "\n\n| Chỉ tiêu | Giai đoạn 1 | Giai đoạn 2 |\n" +
-        "| :--- | ---: | ---: |\n" +
-        "| Chỉ số A | 0,0% | 0,0% |\n" +
-        "| Chỉ số B | 0,0% | 0,0% |\n" +
-        "| Chỉ số C | 0,0% | 0,0% |\n\n";
-      this.insertTextAtEditorCursor(tableSnippet);
-      this.splitEditor.showMediaPopover = false;
-      this.showToast("Đã chèn bảng Markdown mẫu (3×3).", "info", 2200);
+    toggleSplitTablePopover() {
+      this.captureEditorCursor();
+      this.splitEditor.showCitationPopover = false;
+      this.splitEditor.showImagePopover = false;
+      this.splitEditor.tableBuilder.hoverRows = 0;
+      this.splitEditor.tableBuilder.hoverCols = 0;
+      this.splitEditor.showTablePopover = !this.splitEditor.showTablePopover;
+    },
+
+    get activeTablePickerDims() {
+      const tb = this.splitEditor.tableBuilder;
+      const rows = tb.hoverRows > 0 ? tb.hoverRows : tb.rows;
+      const cols = tb.hoverCols > 0 ? tb.hoverCols : tb.cols;
+      return {
+        rows: Math.max(2, Math.min(6, Number(rows) || 3)),
+        cols: Math.max(2, Math.min(5, Number(cols) || 3)),
+      };
+    },
+
+    hoverTablePickerCell(r, c) {
+      this.splitEditor.tableBuilder.hoverRows = Math.max(2, Math.min(6, Number(r) || 2));
+      this.splitEditor.tableBuilder.hoverCols = Math.max(2, Math.min(5, Number(c) || 2));
+    },
+
+    resetTablePickerHover() {
+      this.splitEditor.tableBuilder.hoverRows = 0;
+      this.splitEditor.tableBuilder.hoverCols = 0;
+    },
+
+    selectTablePickerCell(r, c) {
+      this.splitEditor.tableBuilder.rows = Math.max(2, Math.min(6, Number(r) || 2));
+      this.splitEditor.tableBuilder.cols = Math.max(2, Math.min(5, Number(c) || 2));
+    },
+
+    buildAlignedMarkdownTable(rows = 3, cols = 3, caption = "") {
+      const safeRows = Math.max(2, Math.min(6, Number(rows) || 3));
+      const safeCols = Math.max(2, Math.min(5, Number(cols) || 3));
+      const isEn = this.splitEditor.language === "en";
+
+      const headers = [];
+      for (let c = 0; c < safeCols; c++) {
+        if (c === 0) {
+          headers.push(isEn ? "Metric" : "Chỉ tiêu");
+        } else {
+          headers.push(isEn ? `Column ${c + 1}` : `Cột ${c + 1}`);
+        }
+      }
+
+      const bodyRows = [];
+      for (let r = 1; r < safeRows; r++) {
+        const row = [];
+        for (let c = 0; c < safeCols; c++) {
+          if (c === 0) {
+            row.push(isEn ? `Row ${r}` : `Mục ${r}`);
+          } else {
+            row.push(isEn ? "Value" : "Giá trị");
+          }
+        }
+        bodyRows.push(row);
+      }
+
+      const colWidths = headers.map((h, c) =>
+        Math.max(
+          4,
+          h.length,
+          ...bodyRows.map((row) => String(row[c] || "").length),
+        ),
+      );
+
+      const formatRow = (cells) =>
+        `| ${cells
+          .map((cell, c) => String(cell).padEnd(colWidths[c], " "))
+          .join(" | ")} |`;
+
+      const separatorLine = `| ${colWidths
+        .map((w, c) =>
+          c === 0
+            ? ":" + "-".repeat(Math.max(3, w - 1))
+            : "-".repeat(Math.max(3, w - 1)) + ":",
+        )
+        .join(" | ")} |`;
+
+      const tableLines = [
+        formatRow(headers),
+        separatorLine,
+        ...bodyRows.map((row) => formatRow(row)),
+      ];
+
+      const cleanCaption = String(caption || "").trim();
+      const body = tableLines.join("\n");
+      return cleanCaption ? `**${cleanCaption}**\n\n${body}` : body;
+    },
+
+    insertSelectedMarkdownTable() {
+      const tb = this.splitEditor.tableBuilder;
+      const rows = Math.max(2, Math.min(6, Number(tb.rows) || 3));
+      const cols = Math.max(2, Math.min(5, Number(tb.cols) || 3));
+      const caption = String(tb.caption || "").trim();
+
+      const block = this.buildAlignedMarkdownTable(rows, cols, caption);
+      const snippet = this.wrapBlockSnippetWithBlankLines(block);
+      this.insertTextAtEditorCursor(snippet);
+      this.splitEditor.showTablePopover = false;
+      this.splitEditor.tableBuilder.caption = "";
+      this.splitEditor.tableBuilder.hoverRows = 0;
+      this.splitEditor.tableBuilder.hoverCols = 0;
+      this.showToast(`Đã chèn bảng Markdown (${rows}×${cols}).`, "info", 2200);
+    },
+
+    insertMarkdownTableAtCursor(rows = 3, cols = 3, caption = "") {
+      this.splitEditor.tableBuilder.rows = Math.max(2, Math.min(6, Number(rows) || 3));
+      this.splitEditor.tableBuilder.cols = Math.max(2, Math.min(5, Number(cols) || 3));
+      this.splitEditor.tableBuilder.caption = String(caption || "");
+      this.insertSelectedMarkdownTable();
     },
 
     insertFigureMarkdownAtCursor(relPath, caption = "") {
       if (!relPath) return;
       const cleanCap = String(caption || "Biểu đồ minh họa").trim();
-      const snippet = `\n\n![${cleanCap}](${relPath})\n\n`;
+      const snippet = this.wrapBlockSnippetWithBlankLines(
+        `![${cleanCap}](${relPath})`,
+      );
       this.insertTextAtEditorCursor(snippet);
-      this.splitEditor.showMediaPopover = false;
+      this.splitEditor.showImagePopover = false;
     },
 
     async uploadCustomFigureInEditor(event) {
@@ -2837,9 +3412,10 @@ function scholarApp() {
           description: data.asset?.description || data.filename,
           url: data.url,
         });
-        this.insertTextAtEditorCursor(`\n\n${data.markdown}\n\n`);
+        const snippet = this.wrapBlockSnippetWithBlankLines(data.markdown);
+        this.insertTextAtEditorCursor(snippet);
         this.splitEditor.uploadFigureCaption = "";
-        this.splitEditor.showMediaPopover = false;
+        this.splitEditor.showImagePopover = false;
         this.showToast(
           `Đã lưu ảnh vào ${data.relative_path} và chèn vào vị trí con trỏ.`,
           "success",
@@ -2874,11 +3450,21 @@ function scholarApp() {
             (s) => s.section_id === this.splitEditor.activeSectionId,
           );
           if (updatedSec && !this.splitEditor.isDirty) {
-            this.splitEditor.content = updatedSec.markdown_content || "";
-            this.splitEditor.buffers[updatedSec.section_id] =
-              this.splitEditor.content;
-            this.splitEditor.savedBuffers[updatedSec.section_id] =
-              this.splitEditor.content;
+            const refreshedContent = updatedSec.markdown_content || "";
+            this.splitEditor.content = refreshedContent;
+            this.splitEditor.buffers[updatedSec.section_id] = refreshedContent;
+            this.splitEditor.savedBuffers[updatedSec.section_id] = refreshedContent;
+            const hist = this.ensureSectionHistory(
+              updatedSec.section_id,
+              refreshedContent,
+            );
+            if (hist) {
+              hist.lastCommitted = {
+                content: refreshedContent,
+                start: refreshedContent.length,
+                end: refreshedContent.length,
+              };
+            }
           }
         }
       } catch (err) {
@@ -2912,8 +3498,11 @@ function scholarApp() {
         }
         const data = await res.json();
         if (data.changed) {
-          this.splitEditor.content = data.markdown_content;
-          this.handleSplitEditorInput();
+          const ta = document.getElementById("split-editor-textarea");
+          const currentVal = ta ? ta.value : String(this.splitEditor.content || "");
+          this.applyEditorTextChange(0, currentVal.length, data.markdown_content, {
+            preserveScroll: true,
+          });
           this.showToast(
             "Đã chuẩn hóa tiêu đề Sentence case, tách chuỗi dấu ';' và làm sạch gạch ngang dài.",
             "success",
@@ -2938,8 +3527,9 @@ function scholarApp() {
       if (!ta) return;
       const start = ta.selectionStart ?? 0;
       const end = ta.selectionEnd ?? 0;
+      this.splitEditor.lastCursor = { start, end };
       const rawSelected =
-        end > start ? (this.splitEditor.content || "").slice(start, end) : "";
+        end > start ? (ta.value || this.splitEditor.content || "").slice(start, end) : "";
       const trimmed = rawSelected.trim();
       if (trimmed.length >= 6) {
         const words = trimmed.split(/\s+/).filter(Boolean).length;
@@ -3021,22 +3611,25 @@ function scholarApp() {
     applyRefinedSelection() {
       const rr = this.splitEditor.refineResult;
       if (!rr) return;
-      const val = this.splitEditor.content || "";
-      let nextContent = val;
+      const ta = document.getElementById("split-editor-textarea");
+      const val = ta ? ta.value : String(this.splitEditor.content || "");
+      let replaceStart = -1;
+      let replaceEnd = -1;
       if (val.slice(rr.start, rr.end) === rr.original_text) {
-        nextContent =
-          val.slice(0, rr.start) + rr.revised_text + val.slice(rr.end);
+        replaceStart = rr.start;
+        replaceEnd = rr.end;
       } else {
         const idx = val.indexOf(rr.original_text);
         if (idx >= 0) {
-          nextContent =
-            val.slice(0, idx) +
-            rr.revised_text +
-            val.slice(idx + rr.original_text.length);
+          replaceStart = idx;
+          replaceEnd = idx + rr.original_text.length;
         }
       }
-      this.splitEditor.content = nextContent;
-      this.handleSplitEditorInput();
+      if (replaceStart >= 0 && replaceEnd >= replaceStart) {
+        this.applyEditorTextChange(replaceStart, replaceEnd, rr.revised_text, {
+          preserveScroll: true,
+        });
+      }
       this.splitEditor.refineResult = null;
       this.splitEditor.selection = { start: 0, end: 0, text: "", wordCount: 0 };
       this.showToast("Đã áp dụng bản tinh chỉnh vào chương.", "success", 2800);
@@ -3707,12 +4300,33 @@ function scholarApp() {
       return `/api/projects/${this.activeProjectId}/export/${fmt}${qs}`;
     },
 
+    get hasProjectContent() {
+      if (!this.activeProject) return false;
+      if (this.exports?.md) return true;
+      return (this.drafts || []).some(
+        (d) => String(d?.content_md || "").trim().length > 0,
+      );
+    },
+
+    get isPdfCompiling() {
+      return Boolean(
+        this.activeProject?.stage === "EXPORTING" ||
+          this.splitEditor?.isSaving ||
+          this.isRefreshingPdf,
+      );
+    },
+
     refreshPreview() {
+      if (!this.activeProjectId || !this.exports.pdf) return;
+      this.isRefreshingPdf = true;
       this.pdfCacheBust = Date.now();
       const iframe = document.getElementById("pdf-preview-iframe");
-      if (iframe && this.exports.pdf && this.activeProjectId) {
+      if (iframe) {
         iframe.src = this.pdfIframeSrc;
       }
+      setTimeout(() => {
+        this.isRefreshingPdf = false;
+      }, 500);
     },
 
     // -----------------------------------------------------------------
@@ -4101,13 +4715,40 @@ function scholarApp() {
     },
 
     handleGlobalKeydown(event) {
-      if (
-        this.splitEditor.open &&
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === "s"
-      ) {
+      if (!this.splitEditor.open) return;
+      const mod = event.ctrlKey || event.metaKey;
+      const key = String(event.key || "").toLowerCase();
+
+      if (mod && !event.altKey && key === "s") {
         event.preventDefault();
         this.saveSplitEditorSection();
+        return;
+      }
+
+      // Never intercept Undo/Redo inside any input, textarea, or editable field.
+      const target = event.target;
+      const tag = String(target?.tagName || "").toLowerCase();
+      if (
+        tag === "textarea" ||
+        tag === "input" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (mod && !event.altKey && key === "z") {
+        if (event.shiftKey && this.canSplitEditorRedo) {
+          event.preventDefault();
+          this.redoSplitEditor();
+        } else if (!event.shiftKey && this.canSplitEditorUndo) {
+          event.preventDefault();
+          this.undoSplitEditor();
+        }
+      } else if (mod && !event.altKey && !event.shiftKey && key === "y") {
+        if (this.canSplitEditorRedo) {
+          event.preventDefault();
+          this.redoSplitEditor();
+        }
       }
     },
 
@@ -4121,8 +4762,12 @@ function scholarApp() {
           this.splitEditor.showCitationPopover = false;
           return;
         }
-        if (this.splitEditor.showMediaPopover) {
-          this.splitEditor.showMediaPopover = false;
+        if (this.splitEditor.showImagePopover) {
+          this.splitEditor.showImagePopover = false;
+          return;
+        }
+        if (this.splitEditor.showTablePopover) {
+          this.splitEditor.showTablePopover = false;
           return;
         }
         if (this.splitEditor.showSelectionMenu) {

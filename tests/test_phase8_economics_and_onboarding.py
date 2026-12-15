@@ -510,7 +510,8 @@ def test_docx_export_contains_tables_embedded_charts_and_document_view_ui(
     index_html = client.get("/").text
     assert "Export Word (.docx)" in index_html
     assert "More Formats" in index_html
-    assert "PDF PREVIEW" in index_html
+    assert "PDF PREVIEW" not in index_html
+    assert "pdf-preview-toolbar" in index_html
     assert "pdf-preview-iframe" in index_html
     assert "api-key-setup-modal" in index_html
     assert ".xlsx,.csv" in index_html

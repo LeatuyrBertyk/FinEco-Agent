@@ -383,20 +383,51 @@ def test_editor_normalize_text_upload_figure_and_split_editor_ui_markup(tmp_path
         assert (workspace.root / up_data["relative_path"]).is_file()
         assert "![Biểu đồ CPI thực tế](assets/custom/" in up_data["markdown"]
 
-        # 3. Verify index.html Split Editor overlay & flat dark slate invariants
+        # 3. Verify index.html PDF toolbar, Split Editor overlay & flat dark slate invariants
         html_doc = client.get("/").text
-        assert "split-editor-overlay" in html_doc
+        assert "PDF PREVIEW" not in html_doc
+        assert "pdf-preview-toolbar" in html_doc
         assert "pdf-toolbar-edit-document-btn" in html_doc
+        assert 'x-show="hasProjectContent"' in html_doc
+        assert "pdf-toolbar-refresh-btn" in html_doc
+        assert "isPdfCompiling ? 'animate-spin' : ''" in html_doc
+
+        assert "split-editor-overlay" in html_doc
         assert "split-editor-section-dropdown" in html_doc
         assert "split-editor-textarea" in html_doc
         assert "split-editor-resizer" in html_doc
         assert "split-editor-pdf-iframe" in html_doc
-        assert "Save &amp; Compile PDF (Ctrl+S)" in html_doc
+        assert "split-editor-export-docx-btn" not in html_doc
+        assert "Save &amp; Compile PDF (Ctrl+S)" not in html_doc
+        assert "'Save & Compile PDF'" in html_doc
+        assert "Tab: thụt lề" not in html_doc
+        assert "Ctrl+S: Lưu &amp; PDF" not in html_doc
+
         assert "+ Trích dẫn ([@])" in html_doc
-        assert "+ Hình / Bảng" in html_doc
+        assert "+ Hình / Bảng" not in html_doc
+        assert "split-editor-image-btn" in html_doc
+        assert "+ Chèn ảnh" in html_doc
+        assert "split-editor-table-btn" in html_doc
+        assert "+ Chèn bảng" in html_doc
+        assert "split-editor-table-grid" in html_doc
+        assert "split-editor-table-caption" in html_doc
+        assert "split-editor-undo-btn" in html_doc
+        assert "split-editor-redo-btn" in html_doc
+        assert "↶" in html_doc
+        assert "↷" in html_doc
         assert "Chuẩn hóa câu chữ" in html_doc
         assert "AI Sửa đoạn chọn" in html_doc
         assert "linear-gradient" not in html_doc
         assert "radial-gradient" not in html_doc
         for tag in re.findall(r"<select\b[^>]*>", html_doc, flags=re.DOTALL):
             assert 'class="hidden"' in tag
+
+        # 4. Verify app.js uses execCommand('insertText'), per-section undo/redo stacks, and does not block Tab
+        app_js = client.get("/static/js/app.js").text
+        assert 'document.execCommand("insertText"' in app_js
+        assert "historyBySection" in app_js
+        assert "undoStack" in app_js
+        assert "redoStack" in app_js
+        assert "undoSplitEditor()" in app_js
+        assert "redoSplitEditor()" in app_js
+        assert 'event.key === "Tab"' not in app_js

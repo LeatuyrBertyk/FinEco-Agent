@@ -43,7 +43,7 @@
     </script>
 
     <!-- Editorial Minimalist Workstation Styles -->
-    <link rel="stylesheet" href="/static/css/custom.css?v=slate5" />
+    <link rel="stylesheet" href="/static/css/custom.css?v=slate6" />
 
     <!-- Initial Runtime Model Config (hydrated from SQLite app_settings / .env) -->
     <script>
@@ -65,7 +65,7 @@
 
     <!-- HTMX & Alpine.js (CDN, Zero Build Step) -->
     <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
-    <script src="/static/js/app.js?v=slate5" defer></script>
+    <script src="/static/js/app.js?v=slate6" defer></script>
     <script
       src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"
       defer
@@ -3412,100 +3412,84 @@
       >
         <!-- PDF Preview Toolbar -->
         <div
-          class="h-11 shrink-0 px-4 border-b border-[#2b2f38] bg-[#191b20] flex items-center justify-between gap-2"
+          id="pdf-preview-toolbar"
+          class="h-11 shrink-0 px-4 border-b border-[#2b2f38] bg-[#191b20] flex items-center justify-end gap-1.5"
         >
-          <div class="flex items-center gap-2.5 min-w-0">
-            <h2 class="section-label text-[#9ca3af] whitespace-nowrap">
-              PDF PREVIEW
-            </h2>
-            <span
-              class="inline-flex items-center gap-1.5 text-[13px] font-mono whitespace-nowrap"
-              :class="activeProject?.stage === 'EXPORTING'
-                ? 'status-text-warn'
-                : (exports.pdf ? 'status-text-ok' : 'text-[#6b7280]')"
+          <button
+            id="pdf-toolbar-edit-document-btn"
+            type="button"
+            x-show="hasProjectContent"
+            x-cloak
+            :hidden="!hasProjectContent"
+            @click="openSplitEditor()"
+            title="Mở không gian biên tập toàn màn hình 2 cột (Edit Document)"
+            class="btn-primary h-8 px-2.5 rounded text-[13px] items-center gap-1.5 shrink-0"
+            :class="hasProjectContent ? 'inline-flex' : 'hidden'"
+          >
+            <svg
+              class="w-3.5 h-3.5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
             >
-              <span
-                class="w-2 h-2 rounded-full"
-                :class="activeProject?.stage === 'EXPORTING'
-                  ? 'status-dot-warn'
-                  : (exports.pdf ? 'status-dot-ok' : 'status-dot-idle')"
-              ></span>
-              <span
-                x-text="activeProject?.stage === 'EXPORTING' ? 'Compiling...' : (exports.pdf ? 'Ready' : 'Not compiled')"
-              ></span>
-            </span>
-          </div>
-
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button
-              id="pdf-toolbar-edit-document-btn"
-              type="button"
-              @click="openSplitEditor()"
-              :disabled="!activeProject || (drafts.length === 0 && !exports.md)"
-              title="Mở không gian biên tập toàn màn hình 2 cột (Edit Document)"
-              class="btn-primary h-8 px-2.5 rounded text-[13px] inline-flex items-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none"
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+              />
+            </svg>
+            <span>Edit Document</span>
+          </button>
+          <button
+            id="pdf-toolbar-refresh-btn"
+            type="button"
+            @click="refreshPreview()"
+            :disabled="!activeProject || !exports.pdf || isPdfCompiling"
+            :title="isPdfCompiling ? 'Đang biên dịch PDF...' : 'Tải lại PDF'"
+            class="btn-secondary h-8 px-2.5 rounded text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0 disabled:pointer-events-none"
+            :class="isPdfCompiling ? 'opacity-85' : 'disabled:opacity-40'"
+          >
+            <svg
+              class="w-3.5 h-3.5"
+              :class="isPdfCompiling ? 'animate-spin' : ''"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
             >
-              <svg
-                class="w-3.5 h-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                />
-              </svg>
-              <span>Edit Document</span>
-            </button>
-            <button
-              type="button"
-              @click="refreshPreview()"
-              :disabled="!activeProject || !exports.pdf"
-              title="Tải lại PDF"
-              class="btn-secondary h-8 px-2.5 rounded text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none"
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+              />
+            </svg>
+            <span>Refresh</span>
+          </button>
+          <a
+            id="pdf-toolbar-new-tab-btn"
+            :href="exports.pdf ? pdfIframeSrc : '#'"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Mở PDF trong tab mới"
+            :class="exports.pdf ? 'btn-secondary' : 'bg-[#21242b] border border-[#2b2f38] text-[#4b5563] pointer-events-none'"
+            class="h-8 px-2.5 rounded text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0"
+          >
+            <svg
+              class="w-3.5 h-3.5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
             >
-              <svg
-                class="w-3.5 h-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-              <span>Refresh</span>
-            </button>
-            <a
-              :href="exports.pdf ? pdfIframeSrc : '#'"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Mở PDF trong tab mới"
-              :class="exports.pdf ? 'btn-secondary' : 'bg-[#21242b] border border-[#2b2f38] text-[#4b5563] pointer-events-none'"
-              class="h-8 px-2.5 rounded text-[13px] font-medium inline-flex items-center gap-1.5"
-            >
-              <svg
-                class="w-3.5 h-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="1.9"
-                  d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
-                />
-              </svg>
-              <span class="hidden xl:inline">New Tab</span>
-            </a>
-          </div>
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.9"
+                d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+              />
+            </svg>
+            <span class="hidden xl:inline">New Tab</span>
+          </a>
         </div>
 
         <!-- Optional Typst Missing Notice -->
@@ -5510,13 +5494,14 @@
           </div>
         </div>
 
-        <!-- RIGHT: Save & Compile PDF (Ctrl+S) + Export Word (.docx) -->
+        <!-- RIGHT: Primary Save & Compile PDF Action -->
         <div class="flex items-center gap-2 shrink-0">
           <button
             id="split-editor-save-btn"
             type="button"
             @click="saveSplitEditorSection()"
             :disabled="splitEditor.isSaving || !splitEditor.activeSectionId"
+            title="Lưu chương hiện tại và biên dịch lại PDF (Ctrl+S)"
             class="btn-primary h-8 px-3 rounded text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
           >
             <span
@@ -5524,31 +5509,9 @@
               class="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#141518] border-t-transparent animate-spin"
             ></span>
             <span
-              x-text="splitEditor.isSaving ? 'Đang biên dịch PDF...' : 'Save & Compile PDF (Ctrl+S)'"
+              x-text="splitEditor.isSaving ? 'Đang biên dịch PDF...' : 'Save & Compile PDF'"
             ></span>
           </button>
-
-          <a
-            id="split-editor-export-docx-btn"
-            :href="(splitEditor.hasMd || exports.md) ? exportUrl('docx', true) : '#'"
-            :class="(splitEditor.hasMd || exports.md) ? 'btn-secondary' : 'bg-[#21242b] border border-[#2b2f38] text-[#4b5563] pointer-events-none'"
-            class="h-8 px-3 rounded text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <svg
-              class="w-3.5 h-3.5 shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-              />
-            </svg>
-            <span class="hidden sm:inline">Export Word (.docx)</span>
-          </a>
         </div>
       </header>
 
@@ -5563,252 +5526,367 @@
           :style="isDesktop ? `width: ${splitEditor.leftPct}%; min-width: 520px; max-width: 75%;` : 'width: 100%;'"
           class="shrink-0 flex flex-col bg-[#141518] min-h-0 overflow-hidden"
         >
-          <!-- COMPACT UTILITY TOOLBAR (38px) -->
+          <!-- COMPACT UTILITY TOOLBAR -->
           <div
-            class="split-editor-toolbar px-3 flex items-center justify-between gap-2 z-20"
+            class="split-editor-toolbar px-3 py-1 flex flex-wrap items-center gap-1.5 z-20"
           >
-            <div class="flex items-center gap-1.5 min-w-0">
-              <!-- + Trích dẫn ([@]) Popover -->
-              <div
-                class="relative"
-                @click.outside="splitEditor.showCitationPopover = false"
+            <!-- Undo / Redo Buttons -->
+            <div class="inline-flex items-center gap-1 shrink-0">
+              <button
+                id="split-editor-undo-btn"
+                type="button"
+                @mousedown.prevent
+                @click="undoSplitEditor()"
+                :disabled="!canSplitEditorUndo"
+                title="Hoàn tác (Ctrl+Z)"
+                aria-label="Hoàn tác (Undo)"
+                class="split-editor-tool-btn split-editor-icon-btn"
               >
-                <button
-                  id="split-editor-cite-btn"
-                  type="button"
-                  @click="toggleSplitCitationPopover()"
-                  class="split-editor-tool-btn"
-                  :class="splitEditor.showCitationPopover ? 'is-active' : ''"
-                  title="Tìm tài liệu trong references.bib và chèn [@CiteKey, tr. X] tại vị trí con trỏ"
-                >
-                  <span>+ Trích dẫn ([@])</span>
-                </button>
+                <span aria-hidden="true">↶</span>
+              </button>
+              <button
+                id="split-editor-redo-btn"
+                type="button"
+                @mousedown.prevent
+                @click="redoSplitEditor()"
+                :disabled="!canSplitEditorRedo"
+                title="Làm lại (Ctrl+Y / Ctrl+Shift+Z)"
+                aria-label="Làm lại (Redo)"
+                class="split-editor-tool-btn split-editor-icon-btn"
+              >
+                <span aria-hidden="true">↷</span>
+              </button>
+            </div>
 
-                <div
-                  id="split-editor-citation-popover"
-                  x-show="splitEditor.showCitationPopover"
-                  x-cloak
-                  x-transition.opacity.duration.100ms
-                  class="ed-popover-panel absolute left-0 top-full mt-1.5 w-[420px] max-w-[92vw] p-3 z-50 space-y-2.5"
-                >
+            <span
+              class="w-px h-4 bg-[#2b2f38] shrink-0"
+              aria-hidden="true"
+            ></span>
+
+            <!-- + Trích dẫn ([@]) Popover -->
+            <div
+              class="relative"
+              @click.outside="splitEditor.showCitationPopover = false"
+            >
+              <button
+                id="split-editor-cite-btn"
+                type="button"
+                @click="toggleSplitCitationPopover()"
+                class="split-editor-tool-btn"
+                :class="splitEditor.showCitationPopover ? 'is-active' : ''"
+                title="Tìm tài liệu trong references.bib và chèn [@CiteKey, tr. X] tại vị trí con trỏ"
+              >
+                <span>+ Trích dẫn ([@])</span>
+              </button>
+
+              <div
+                id="split-editor-citation-popover"
+                x-show="splitEditor.showCitationPopover"
+                x-cloak
+                x-transition.opacity.duration.100ms
+                class="ed-popover-panel absolute left-0 top-full mt-1.5 w-[420px] max-w-[92vw] p-3 z-50 space-y-2.5"
+              >
+                <div class="flex items-center gap-2">
+                  <input
+                    id="split-editor-cite-search"
+                    type="search"
+                    x-model="splitEditor.citationQuery"
+                    placeholder="Lọc theo tác giả, năm, tiêu đề hoặc CiteKey..."
+                    class="ed-input flex-1 min-w-0 rounded px-2.5 py-1.5 text-[13px]"
+                  />
+                  <input
+                    id="split-editor-cite-page"
+                    type="text"
+                    x-model="splitEditor.citationPage"
+                    placeholder="Trang (VD: 18)"
+                    class="ed-input w-28 rounded px-2.5 py-1.5 text-[13px] font-mono"
+                  />
+                </div>
+
+                <div class="max-h-64 overflow-y-auto divide-y divide-[#242830]">
+                  <template x-if="filteredSplitEditorCitations.length === 0">
+                    <div class="py-4 text-center text-[13px] text-[#6b7280]">
+                      Không tìm thấy tài liệu khớp trong references.bib.
+                    </div>
+                  </template>
+                  <template
+                    x-for="cit in filteredSplitEditorCitations"
+                    :key="`se-cit-${cit.cite_key}`"
+                  >
+                    <button
+                      type="button"
+                      @click="insertCitationAtCursor(cit.cite_key)"
+                      class="w-full text-left py-2 px-2 hover:bg-[#2a2f3b] rounded transition-colors space-y-0.5"
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <span
+                          class="font-mono text-[12.5px] text-[#6b8afd] font-semibold"
+                          x-text="`[@${cit.cite_key}${splitEditor.citationPage.trim() ? (splitEditor.language === 'en' ? ', p. ' : ', tr. ') + splitEditor.citationPage.trim() : ''}]`"
+                        ></span>
+                        <span
+                          x-show="cit.year"
+                          class="font-mono text-[12px] text-[#9ca3af]"
+                          x-text="cit.year"
+                        ></span>
+                      </div>
+                      <div
+                        class="text-[13px] text-[#eceef2] line-clamp-1"
+                        x-text="cit.title || cit.cite_key"
+                      ></div>
+                      <div
+                        class="text-[12px] text-[#9ca3af] truncate"
+                        x-text="cit.author || cit.publisher_or_journal || ''"
+                      ></div>
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <!-- + Chèn ảnh Popover -->
+            <div
+              class="relative"
+              @click.outside="splitEditor.showImagePopover = false"
+            >
+              <button
+                id="split-editor-image-btn"
+                type="button"
+                @click="toggleSplitImagePopover()"
+                class="split-editor-tool-btn"
+                :class="splitEditor.showImagePopover ? 'is-active' : ''"
+                title="Chọn ảnh có sẵn trong dự án hoặc tải ảnh mới từ máy (assets/custom/)"
+              >
+                <span>+ Chèn ảnh</span>
+              </button>
+
+              <div
+                id="split-editor-image-popover"
+                x-show="splitEditor.showImagePopover"
+                x-cloak
+                x-transition.opacity.duration.100ms
+                class="ed-popover-panel absolute left-0 top-full mt-1.5 w-[380px] max-w-[92vw] p-3 z-50 space-y-3"
+              >
+                <!-- Upload New Custom Image to assets/custom/ -->
+                <div class="space-y-2">
+                  <div class="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#9ca3af]">
+                    Tải ảnh mới từ máy (assets/custom/)
+                  </div>
                   <div class="flex items-center gap-2">
                     <input
-                      id="split-editor-cite-search"
-                      type="search"
-                      x-model="splitEditor.citationQuery"
-                      placeholder="Lọc theo tác giả, năm, tiêu đề hoặc CiteKey..."
-                      class="ed-input flex-1 min-w-0 rounded px-2.5 py-1.5 text-[13px]"
-                    />
-                    <input
-                      id="split-editor-cite-page"
+                      id="split-editor-image-caption"
                       type="text"
-                      x-model="splitEditor.citationPage"
-                      placeholder="Trang (VD: 18)"
-                      class="ed-input w-28 rounded px-2.5 py-1.5 text-[13px] font-mono"
+                      x-model="splitEditor.uploadFigureCaption"
+                      placeholder="Chú thích ảnh (tùy chọn)..."
+                      class="ed-input flex-1 min-w-0 rounded px-2.5 py-1.5 text-[12.5px]"
                     />
-                  </div>
-
-                  <div class="max-h-64 overflow-y-auto divide-y divide-[#242830]">
-                    <template x-if="filteredSplitEditorCitations.length === 0">
-                      <div class="py-4 text-center text-[13px] text-[#6b7280]">
-                        Không tìm thấy tài liệu khớp trong references.bib.
-                      </div>
-                    </template>
-                    <template
-                      x-for="cit in filteredSplitEditorCitations"
-                      :key="`se-cit-${cit.cite_key}`"
+                    <label
+                      class="btn-primary px-3 py-1.5 rounded text-[12.5px] cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      <button
-                        type="button"
-                        @click="insertCitationAtCursor(cit.cite_key)"
-                        class="w-full text-left py-2 px-2 hover:bg-[#2a2f3b] rounded transition-colors space-y-0.5"
-                      >
-                        <div class="flex items-center justify-between gap-2">
-                          <span
-                            class="font-mono text-[12.5px] text-[#6b8afd] font-semibold"
-                            x-text="`[@${cit.cite_key}${splitEditor.citationPage.trim() ? (splitEditor.language === 'en' ? ', p. ' : ', tr. ') + splitEditor.citationPage.trim() : ''}]`"
-                          ></span>
-                          <span
-                            x-show="cit.year"
-                            class="font-mono text-[12px] text-[#9ca3af]"
-                            x-text="cit.year"
-                          ></span>
-                        </div>
-                        <div
-                          class="text-[13px] text-[#eceef2] line-clamp-1"
-                          x-text="cit.title || cit.cite_key"
-                        ></div>
-                        <div
-                          class="text-[12px] text-[#9ca3af] truncate"
-                          x-text="cit.author || cit.publisher_or_journal || ''"
-                        ></div>
-                      </button>
-                    </template>
+                      <span
+                        x-text="splitEditor.isUploadingFigure ? 'Đang tải...' : 'Chọn ảnh'"
+                      ></span>
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.svg"
+                        class="hidden"
+                        :disabled="splitEditor.isUploadingFigure"
+                        @change="uploadCustomFigureInEditor($event)"
+                      />
+                    </label>
                   </div>
                 </div>
-              </div>
 
-              <!-- + Hình / Bảng Popover -->
-              <div
-                class="relative"
-                @click.outside="splitEditor.showMediaPopover = false"
-              >
-                <button
-                  id="split-editor-media-btn"
-                  type="button"
-                  @click="toggleSplitMediaPopover()"
-                  class="split-editor-tool-btn"
-                  :class="splitEditor.showMediaPopover ? 'is-active' : ''"
-                  title="Chèn bảng Markdown 3×3 hoặc chọn/tải ảnh mới từ máy"
-                >
-                  <span>+ Hình / Bảng</span>
-                </button>
-
-                <div
-                  id="split-editor-media-popover"
-                  x-show="splitEditor.showMediaPopover"
-                  x-cloak
-                  x-transition.opacity.duration.100ms
-                  class="ed-popover-panel absolute left-0 top-full mt-1.5 w-[380px] max-w-[92vw] p-3 z-50 space-y-3"
-                >
-                  <!-- 1. Insert 3x3 Table -->
-                  <button
-                    type="button"
-                    @click="insertMarkdownTableAtCursor()"
-                    class="w-full btn-secondary px-3 py-2 rounded text-[13px] font-medium flex items-center justify-between"
-                  >
-                    <span>Chèn bảng Markdown mẫu (3&times;3)</span>
-                    <span class="font-mono text-[11.5px] text-[#9ca3af]">| A | B | C |</span>
-                  </button>
-
-                  <!-- 2. Upload New Custom Image to assets/custom/ -->
-                  <div class="pt-2 border-t border-[#242830] space-y-2">
-                    <div class="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#9ca3af]">
-                      Tải ảnh mới từ máy (assets/custom/)
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <input
-                        type="text"
-                        x-model="splitEditor.uploadFigureCaption"
-                        placeholder="Chú thích hình (tùy chọn)..."
-                        class="ed-input flex-1 min-w-0 rounded px-2.5 py-1.5 text-[12.5px]"
-                      />
-                      <label
-                        class="btn-primary px-3 py-1.5 rounded text-[12.5px] cursor-pointer shrink-0 whitespace-nowrap"
-                      >
-                        <span
-                          x-text="splitEditor.isUploadingFigure ? 'Đang tải...' : 'Chọn ảnh'"
-                        ></span>
-                        <input
-                          type="file"
-                          accept=".png,.jpg,.jpeg,.svg"
-                          class="hidden"
-                          :disabled="splitEditor.isUploadingFigure"
-                          @change="uploadCustomFigureInEditor($event)"
-                        />
-                      </label>
-                    </div>
+                <!-- Existing Project Figures (Insert or Replace) -->
+                <div class="pt-2 border-t border-[#242830] space-y-2">
+                  <div class="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#9ca3af]">
+                    Ảnh có sẵn trong dự án (<span x-text="splitEditor.figures.length"></span>)
                   </div>
-
-                  <!-- 3. Existing Project Figures (Insert or Replace) -->
+                  <div
+                    x-show="splitEditor.figures.length === 0"
+                    class="py-3 text-center text-[12.5px] text-[#6b7280]"
+                  >
+                    Chưa có ảnh nào trong dự án. Hãy tải ảnh mới từ máy ở trên.
+                  </div>
                   <div
                     x-show="splitEditor.figures.length > 0"
-                    class="pt-2 border-t border-[#242830] space-y-2"
+                    class="max-h-52 overflow-y-auto space-y-1.5"
                   >
-                    <div class="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#9ca3af]">
-                      Hình ảnh trong dự án (<span x-text="splitEditor.figures.length"></span>)
-                    </div>
-                    <div class="max-h-48 overflow-y-auto space-y-1.5">
-                      <template
-                        x-for="fig in splitEditor.figures"
-                        :key="`se-fig-${fig.relative_path}`"
+                    <template
+                      x-for="fig in splitEditor.figures"
+                      :key="`se-fig-${fig.relative_path}`"
+                    >
+                      <div
+                        class="rounded bg-[#15171c] border border-[#2b2f38] p-2 flex items-center gap-2"
                       >
-                        <div
-                          class="rounded bg-[#15171c] border border-[#2b2f38] p-2 flex items-center gap-2"
-                        >
-                          <img
-                            :src="`${fig.url}?v=${assetCacheBust}`"
-                            :alt="fig.filename"
-                            class="w-10 h-10 rounded-sm object-contain bg-[#111215] shrink-0"
-                          />
-                          <div class="min-w-0 flex-1">
-                            <div
-                              class="text-[12.5px] font-mono text-[#eceef2] truncate"
-                              :title="fig.relative_path"
-                              x-text="fig.filename"
-                            ></div>
-                            <div
-                              class="text-[11.5px] text-[#9ca3af] truncate"
-                              x-text="fig.description || fig.category"
-                            ></div>
-                          </div>
-                          <div class="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              @click="insertFigureMarkdownAtCursor(fig.relative_path, fig.description || fig.filename)"
-                              class="btn-secondary px-2 py-1 rounded text-[12px]"
-                              title="Chèn vào vị trí con trỏ"
-                            >
-                              Chèn
-                            </button>
-                            <label
-                              class="btn-secondary px-2 py-1 rounded text-[12px] cursor-pointer"
-                              title="Thay thế ảnh này bằng ảnh mới từ máy"
-                            >
-                              <span>Thay</span>
-                              <input
-                                type="file"
-                                accept=".png,.jpg,.jpeg,.svg"
-                                class="hidden"
-                                :disabled="isReplacingFigure"
-                                @change="replaceFigureInEditor(fig.relative_path, $event)"
-                              />
-                            </label>
-                          </div>
+                        <img
+                          :src="`${fig.url}?v=${assetCacheBust}`"
+                          :alt="fig.filename"
+                          class="w-10 h-10 rounded-sm object-contain bg-[#111215] shrink-0"
+                        />
+                        <div class="min-w-0 flex-1">
+                          <div
+                            class="text-[12.5px] font-mono text-[#eceef2] truncate"
+                            :title="fig.relative_path"
+                            x-text="fig.filename"
+                          ></div>
+                          <div
+                            class="text-[11.5px] text-[#9ca3af] truncate"
+                            x-text="fig.description || fig.category"
+                          ></div>
                         </div>
-                      </template>
-                    </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            @click="insertFigureMarkdownAtCursor(fig.relative_path, fig.description || fig.filename)"
+                            class="btn-secondary px-2 py-1 rounded text-[12px]"
+                            title="Chèn vào vị trí con trỏ"
+                          >
+                            Chèn
+                          </button>
+                          <label
+                            class="btn-secondary px-2 py-1 rounded text-[12px] cursor-pointer"
+                            title="Thay thế ảnh này bằng ảnh mới từ máy"
+                          >
+                            <span>Thay</span>
+                            <input
+                              type="file"
+                              accept=".png,.jpg,.jpeg,.svg"
+                              class="hidden"
+                              :disabled="isReplacingFigure"
+                              @change="replaceFigureInEditor(fig.relative_path, $event)"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </template>
                   </div>
                 </div>
               </div>
-
-              <!-- Chuẩn hóa câu chữ (1-click deterministic cleanup) -->
-              <button
-                id="split-editor-normalize-btn"
-                type="button"
-                @click="normalizeSplitEditorText()"
-                :disabled="splitEditor.isNormalizing"
-                class="split-editor-tool-btn"
-                title="Sentence case tiêu đề (giữ Đường Phillips, PPF), tách chuỗi dấu ; lạm dụng, chuyển — thành - "
-              >
-                <span
-                  x-text="splitEditor.isNormalizing ? 'Đang chuẩn hóa...' : 'Chuẩn hóa câu chữ'"
-                ></span>
-              </button>
-
-              <!-- AI Sửa đoạn chọn -->
-              <button
-                id="split-editor-ai-refine-btn"
-                type="button"
-                @click="openRefineMenuFromToolbar()"
-                class="split-editor-tool-btn"
-                :class="splitEditor.selection.text ? 'is-active' : ''"
-                title="Bôi đen đoạn văn bản trong khung Edit rồi chọn thao tác tinh chỉnh bằng Hermes"
-              >
-                <span>AI Sửa đoạn chọn</span>
-                <span
-                  x-show="splitEditor.selection.text"
-                  class="px-1.5 py-0.2 rounded bg-[#6b8afd]/20 text-[#93c5fd] font-mono text-[11px]"
-                  x-text="`${splitEditor.selection.wordCount} từ`"
-                ></span>
-              </button>
             </div>
 
-            <div class="hidden xl:flex items-center gap-2 text-[11.5px] font-mono text-[#6b7280] shrink-0">
-              <span>Tab: thụt lề</span>
-              <span>&middot;</span>
-              <span>Ctrl+S: Lưu &amp; PDF</span>
+            <!-- + Chèn bảng Popover (Visual 2x2 .. 6x5 Grid Picker) -->
+            <div
+              class="relative"
+              @click.outside="splitEditor.showTablePopover = false"
+            >
+              <button
+                id="split-editor-table-btn"
+                type="button"
+                @click="toggleSplitTablePopover()"
+                class="split-editor-tool-btn"
+                :class="splitEditor.showTablePopover ? 'is-active' : ''"
+                title="Chọn nhanh kích thước bảng (2×2 đến 6×5) và chèn bảng Markdown căn thẳng cột"
+              >
+                <span>+ Chèn bảng</span>
+              </button>
+
+              <div
+                id="split-editor-table-popover"
+                x-show="splitEditor.showTablePopover"
+                x-cloak
+                x-transition.opacity.duration.100ms
+                class="ed-popover-panel absolute left-0 top-full mt-1.5 w-[284px] max-w-[92vw] p-3 z-50 space-y-3"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#9ca3af]">
+                    Chọn kích thước bảng
+                  </span>
+                  <span
+                    id="split-editor-table-size-badge"
+                    class="px-2 py-0.5 rounded bg-[#15171c] border border-[#2b2f38] font-mono tabular-nums text-[12px] text-[#eceef2]"
+                    x-text="`${activeTablePickerDims.rows} × ${activeTablePickerDims.cols}`"
+                  ></span>
+                </div>
+
+                <!-- Interactive 6 Rows x 5 Columns Selector Grid -->
+                <div
+                  id="split-editor-table-grid"
+                  class="table-picker-grid"
+                  @mouseleave="resetTablePickerHover()"
+                >
+                  <template x-for="r in [1, 2, 3, 4, 5, 6]" :key="`tp-r-${r}`">
+                    <div class="table-picker-row">
+                      <template x-for="c in [1, 2, 3, 4, 5]" :key="`tp-c-${r}-${c}`">
+                        <button
+                          type="button"
+                          class="table-picker-cell"
+                          :class="{
+                            'is-header': r === 1,
+                            'is-active': r <= activeTablePickerDims.rows && c <= activeTablePickerDims.cols,
+                          }"
+                          :data-rows="Math.max(2, r)"
+                          :data-cols="Math.max(2, c)"
+                          :aria-label="`Chọn bảng ${Math.max(2, r)} dòng × ${Math.max(2, c)} cột`"
+                          @mouseenter="hoverTablePickerCell(r, c)"
+                          @focus="hoverTablePickerCell(r, c)"
+                          @click="selectTablePickerCell(r, c)"
+                          @dblclick.prevent="selectTablePickerCell(r, c); insertSelectedMarkdownTable()"
+                        ></button>
+                      </template>
+                    </div>
+                  </template>
+                </div>
+
+                <div class="text-[11.5px] text-[#9ca3af] flex items-center justify-between">
+                  <span
+                    x-text="`${activeTablePickerDims.rows} dòng × ${activeTablePickerDims.cols} cột (1 tiêu đề + ${activeTablePickerDims.rows - 1} dữ liệu)`"
+                  ></span>
+                </div>
+
+                <!-- Optional Table Title -->
+                <div class="space-y-1.5 pt-1 border-t border-[#242830]">
+                  <input
+                    id="split-editor-table-caption"
+                    type="text"
+                    x-model="splitEditor.tableBuilder.caption"
+                    @keydown.enter.prevent="insertSelectedMarkdownTable()"
+                    placeholder="Tiêu đề bảng (tùy chọn)..."
+                    class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px]"
+                  />
+                  <button
+                    id="split-editor-table-insert-btn"
+                    type="button"
+                    @click="insertSelectedMarkdownTable()"
+                    class="w-full btn-primary h-8 px-3 rounded text-[12.5px] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span
+                      x-text="`Chèn bảng (${splitEditor.tableBuilder.rows}×${splitEditor.tableBuilder.cols})`"
+                    ></span>
+                  </button>
+                </div>
+              </div>
             </div>
+
+            <!-- Chuẩn hóa câu chữ (1-click deterministic cleanup) -->
+            <button
+              id="split-editor-normalize-btn"
+              type="button"
+              @click="normalizeSplitEditorText()"
+              :disabled="splitEditor.isNormalizing"
+              class="split-editor-tool-btn"
+              title="Sentence case tiêu đề (giữ Đường Phillips, PPF), tách chuỗi dấu ; lạm dụng, chuyển — thành - "
+            >
+              <span
+                x-text="splitEditor.isNormalizing ? 'Đang chuẩn hóa...' : 'Chuẩn hóa câu chữ'"
+              ></span>
+            </button>
+
+            <!-- AI Sửa đoạn chọn -->
+            <button
+              id="split-editor-ai-refine-btn"
+              type="button"
+              @click="openRefineMenuFromToolbar()"
+              class="split-editor-tool-btn"
+              :class="splitEditor.selection.text ? 'is-active' : ''"
+              title="Bôi đen đoạn văn bản trong khung Edit rồi chọn thao tác tinh chỉnh bằng Hermes"
+            >
+              <span>AI Sửa đoạn chọn</span>
+              <span
+                x-show="splitEditor.selection.text"
+                class="px-1.5 py-0.2 rounded bg-[#6b8afd]/20 text-[#93c5fd] font-mono text-[11px]"
+                x-text="`${splitEditor.selection.wordCount} từ`"
+              ></span>
+            </button>
           </div>
 
           <!-- MAIN EDITOR TEXTAREA CONTAINER -->
@@ -5816,8 +5894,9 @@
             <textarea
               id="split-editor-textarea"
               x-model="splitEditor.content"
-              @input="handleSplitEditorInput()"
+              @input="handleSplitEditorInput($event)"
               @keydown="handleSplitEditorKeydown($event)"
+              @blur="captureEditorCursor()"
               @mouseup="handleEditorSelectionChange()"
               @keyup="handleEditorSelectionChange()"
               @select="handleEditorSelectionChange()"
@@ -6031,7 +6110,7 @@
               Chưa có bản PDF biên dịch
             </p>
             <p class="text-[13px] text-[#6b7280] max-w-xs leading-relaxed">
-              Nhấn <strong class="text-[#eceef2]">Save &amp; Compile PDF (Ctrl+S)</strong> để biên dịch và xem trước PDF trực tiếp tại đây.
+              Nhấn <strong class="text-[#eceef2]">Save &amp; Compile PDF</strong> để biên dịch và xem trước PDF trực tiếp tại đây.
             </p>
           </div>
         </aside>

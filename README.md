@@ -10,8 +10,7 @@
 - [Tính năng nổi bật](#tính-năng-nổi-bật)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Yêu cầu hệ thống](#yêu-cầu-hệ-thống)
-- [Chạy nhanh bằng file thực thi](#chạy-nhanh-bằng-file-thực-thi)
-- [Cài đặt và khởi chạy từ mã nguồn](#cài-đặt-và-khởi-chạy-từ-mã-nguồn)
+- [Cài đặt và khởi chạy](#cài-đặt-và-khởi-chạy)
 - [Cấu hình biến môi trường](#cấu-hình-biến-môi-trường)
 - [Danh sách lệnh](#danh-sách-lệnh)
 - [Đánh giá Offline & Bảo mật](#đánh-giá-offline--bảo-mật)
@@ -77,9 +76,6 @@ FinEco-Agent/
 │   ├── pipeline/                # Orchestrator 6 giai đoạn, SectionWriterAgent, WorkflowState
 │   ├── schemas/                 # Pydantic models cho Project, Profile, Pipeline
 │   └── services/                # AgentLoop, ToolRegistry, HybridRAG, Memory, Security, Verifier, Compiler, Exporters
-├── launcher.py                  # Entrypoint chạy 1 chạm (tự mở trình duyệt, hỗ trợ PyInstaller)
-├── packaging/                   # Cấu hình PyInstaller (.spec) & script đóng gói đa nền tảng
-├── .github/workflows/           # GitHub Actions tự build file chạy Linux / Windows / macOS
 ├── mcp_server.py                # MCP Server (stdio & streamable_http) với SHA-256 Tool Pinning
 ├── evals/                       # Bộ kiểm thử hồi quy offline (cases.json, baseline.json, run_eval.py)
 ├── skills/                      # Kỹ năng Progressive Disclosure (finecon-academic-authoring, academic-prose-humanizer)
@@ -87,7 +83,7 @@ FinEco-Agent/
 ├── static/                      # JS (Alpine.js + HTMX + SSE) & CSS giao diện Dark Slate
 ├── tests/                       # Bộ unit & integration tests (Phase 1 -> Phase 15)
 ├── AGENTS.md                    # Quy tắc bất biến của Harness (nạp vào Static Prefix)
-├── Makefile                     # Tập lệnh chuẩn hóa cho phát triển, kiểm thử, eval, build & MCP
+├── Makefile                     # Tập lệnh chuẩn hóa cho phát triển, kiểm thử, eval & MCP
 ├── requirements.txt             # Danh sách thư viện Python
 ├── pyproject.toml               # Cấu hình package, CLI entrypoints & pytest
 └── .env.example                 # Mẫu biến môi trường (an toàn, không chứa key thật)
@@ -106,27 +102,7 @@ FinEco-Agent/
 
 ---
 
-## Chạy nhanh bằng file thực thi
-
-Bạn có thể đóng gói toàn bộ **FinEco Agent** thành một file thực thi độc lập duy nhất (`dist/FinEco-Agent` trên Linux/macOS hoặc `dist/FinEco-Agent.exe` trên Windows) để chia sẻ cho mọi người dùng ngay mà không cần cài Python hay thư viện:
-
-```bash
-# 1. Install PyInstaller
-.venv/bin/pip install pyinstaller
-
-# 2. Package into one file
-python packaging/build.py --clean
-```
-
-### Cách người dùng sử dụng file đã đóng gói
-
-- **Chạy một chạm**: Nhấp đúp vào `FinEco-Agent` (Linux/macOS) hoặc `FinEco-Agent.exe` (Windows) - ứng dụng sẽ tự chọn cổng trống (`8000` hoặc kế tiếp), khởi động máy chủ cục bộ và tự động mở trình duyệt. Nếu FinEco Agent đang chạy sẵn, bấm lại sẽ tự mở lại tab trình duyệt thay vì báo lỗi trùng cổng.
-- **Dữ liệu & API Key**: Mặc định lưu gọn tại thư mục người dùng (`~/.local/share/FinEco-Agent` trên Linux, `%LOCALAPPDATA%\FinEco-Agent` trên Windows, `~/Library/Application Support/FinEco-Agent` trên macOS). Bạn có thể nhập Gemini/OpenAI API key trực tiếp trên giao diện **Settings**, hoặc chạy với `--portable` để lưu toàn bộ dữ liệu vào thư mục `fineco_data/` ngay cạnh file chạy.
-- **Tự động build đa nền tảng (Windows / Linux / macOS)**: Repo đã tích hợp workflow [`.github/workflows/build-release.yml`](.github/workflows/build-release.yml), chỉ cần chạy tay trong tab GitHub Actions (`Run workflow`) hoặc đẩy tag `v1.0.0` để tự động xuất file chạy cho cả 3 hệ điều hành.
-
----
-
-## Cài đặt và khởi chạy từ mã nguồn
+## Cài đặt và khởi chạy
 
 ```bash
 # 1. Create virtual environment and install dependencies
@@ -145,7 +121,7 @@ make dev
 Hoặc chạy trực tiếp không qua `make`:
 
 ```bash
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --no-access-log
 ```
 
 ---
@@ -159,7 +135,7 @@ Sau khi sao chép [`.env.example`](.env.example) thành `.env` và cấu hình t
 | `GEMINI_API_KEY` / `GEMINI_API_KEYS` | _(trống)_                             | API key Google Gemini (hỗ trợ danh sách nhiều key cách nhau bởi dấu phẩy để tự động xoay vòng khi gặp 429/503) |
 | `MODEL_DATA_CODE`                    | `gemini-3.8-flash`                    | Model Gemini cho bóc tách dữ liệu, lập kế hoạch, dàn ý và sinh code định lượng                                 |
 | `MODEL_FAST` / `MODEL_SMART`         | `gemini-2.5-flash`                    | Model Gemini cho các tác vụ nhanh / suy luận                                                                   |
-| `MODEL_FALLBACKS`                    | `gemini-2.5-flash-lite`               | Danh sách model dự phòng theo thứ tự ưu tiên                                                                   |
+| `MODEL_FALLBACKS`                    | `gemini-2.5-flash,gemini-3.5-flash-lite` | Danh sách model dự phòng theo thứ tự ưu tiên                                                                   |
 | `USE_9ROUTER_FOR_PROSE`              | `true`                                | Bật/tắt định tuyến viết văn, tranh biện và phản biện qua 9Router + Hermes                                      |
 | `NINE_ROUTER_BASE_URL`               | `http://localhost:20128/v1`           | Endpoint OpenAI-compatible của 9Router cục bộ                                                                  |
 | `NINE_ROUTER_API_KEY`                | `9router`                             | Token xác thực 9Router                                                                                         |
@@ -181,7 +157,6 @@ make venv          # Create new virtual environment
 make install       # Install all dependencies from requirements.txt
 make dev           # Start Web UI with developer mode (auto-reload)
 make run           # Start Web UI with stable mode
-make build-exe     # Build standalone one-click executable in dist/FinEco-Agent
 make test          # Run all pytest suite
 make eval          # Run offline regression evaluation (k=3)
 make mcp-stdio     # Start MCP Server via protocol stdio

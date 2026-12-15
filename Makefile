@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 PORT ?= 8000
 MCP_PORT ?= 8765
 
-.PHONY: help venv install dev run test eval mcp-stdio mcp-http build-exe check-syntax clean
+.PHONY: help venv install dev run test eval mcp-stdio mcp-http check-syntax clean
 
 help:
 	@echo "FinEco Agent — Available Commands:"
@@ -17,7 +17,6 @@ help:
 	@echo "  make eval          Run offline Agentic Harness eval suite (k=3 vs baseline)"
 	@echo "  make mcp-stdio     Run FinEco Agent MCP Server over stdio transport"
 	@echo "  make mcp-http      Run FinEco Agent MCP Server over streamable_http (port $(MCP_PORT))"
-	@echo "  make build-exe     Build standalone one-click executable in dist/FinEco-Agent"
 	@echo "  make check-syntax  Compile-check all Python modules"
 	@echo "  make clean         Remove Python bytecode and pytest caches"
 
@@ -34,9 +33,9 @@ install:
 
 dev:
 	@if [ -x "$(VENV_PY)" ]; then \
-		$(VENV_PY) -m uvicorn app.main:app --host $(HOST) --port $(PORT) --reload; \
+		$(VENV_PY) -m uvicorn app.main:app --host $(HOST) --port $(PORT) --reload --no-access-log; \
 	else \
-		$(PYTHON) -m uvicorn app.main:app --host $(HOST) --port $(PORT) --reload; \
+		$(PYTHON) -m uvicorn app.main:app --host $(HOST) --port $(PORT) --reload --no-access-log; \
 	fi
 
 run:
@@ -74,15 +73,8 @@ mcp-http:
 		$(PYTHON) mcp_server.py --transport streamable_http --host $(HOST) --port $(MCP_PORT); \
 	fi
 
-build-exe:
-	@if [ -x "$(VENV_PY)" ]; then \
-		$(VENV_PY) packaging/build.py --clean; \
-	else \
-		$(PYTHON) packaging/build.py --clean; \
-	fi
-
 check-syntax:
-	$(PYTHON) -m compileall -q app evals launcher.py mcp_server.py packaging skills tests
+	$(PYTHON) -m compileall -q app evals mcp_server.py skills tests
 
 clean:
 	find . -maxdepth 5 -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} +

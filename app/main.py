@@ -1333,6 +1333,16 @@ def create_app(
         cfg.resolved_workspaces_dir.mkdir(parents=True, exist_ok=True)
         _hydrate_persisted_settings()
         try:
+            recovered = database.reconcile_workspaces(cfg.resolved_workspaces_dir)
+            if recovered:
+                logger.info(
+                    "Recovered %d existing workspace project(s) into SQLite: %s",
+                    len(recovered),
+                    [p.slug for p in recovered],
+                )
+        except Exception as exc:
+            logger.warning("Could not reconcile existing workspaces: %s", exc)
+        try:
             ensure_academic_reference_docx(settings=cfg)
         except Exception as exc:
             logger.warning("Could not pre-generate academic_reference.docx: %s", exc)
@@ -1887,8 +1897,34 @@ def create_app(
     # Projects CRUD & Hydrated Workspace State
     # ------------------------------------------------------------------
 
+    def _persist_project_meta(workspace: WorkspacePaths, project: Project) -> None:
+        """Persist self-contained project metadata inside `state/project_meta.json` for portable recovery."""
+        try:
+            workspace.state.mkdir(parents=True, exist_ok=True)
+            meta_payload = {
+                "id": project.id,
+                "slug": project.slug,
+                "title": project.title,
+                "topic": project.topic,
+                "initial_prompt": project.initial_prompt,
+                "target_word_count": project.target_word_count,
+                "language": project.language,
+                "custom_instructions": project.custom_instructions,
+                "stage": project.stage.value,
+            }
+            (workspace.state / "project_meta.json").write_text(
+                json.dumps(meta_payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
     @application.get("/api/projects", response_model=list[Project])
     def list_projects() -> list[Project]:
+        try:
+            database.reconcile_workspaces(cfg.resolved_workspaces_dir)
+        except Exception as exc:
+            logger.warning("Workspace reconciliation skipped: %s", exc)
         return database.list_projects()
 
     @application.post(
@@ -1907,6 +1943,7 @@ def create_app(
             default_profile.model_dump_json(indent=2),
             encoding="utf-8",
         )
+        _persist_project_meta(workspace, project)
         return project
 
     @application.get("/api/projects/{project_id}", response_model=Project)
@@ -1917,7 +1954,7 @@ def create_app(
     @application.patch("/api/projects/{project_id}", response_model=Project)
     @application.put("/api/projects/{project_id}", response_model=Project)
     def update_project(project_id: str, payload: ProjectUpdate) -> Project:
-        _require_project(project_id)
+        _, workspace = _require_project(project_id)
         updated = database.update_project(
             project_id,
             title=payload.title,
@@ -1932,6 +1969,7 @@ def create_app(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Project not found.",
             )
+        _persist_project_meta(workspace, updated)
         return updated
 
     @application.delete("/api/projects/{project_id}")
@@ -3744,12 +3782,20 @@ def main() -> None:
         action="store_true",
         help="Enable auto-reload for local development.",
     )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Show detailed HTTP access logs and INFO server logs.",
+    )
     args = parser.parse_args()
     uvicorn.run(
         "app.main:app",
         host=args.host,
         port=args.port,
         reload=args.reload,
+        log_level="info" if args.verbose else "warning",
+        access_log=bool(args.verbose),
     )
 
 

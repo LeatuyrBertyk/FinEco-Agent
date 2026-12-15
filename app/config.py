@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import os
 import re
-import shutil
-import sys
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -16,98 +13,7 @@ from typing import Any, Literal
 from pydantic import AliasChoices, Field, PrivateAttr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
-def is_frozen() -> bool:
-    """Return True when running inside a PyInstaller frozen executable."""
-    return bool(getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"))
-
-
-def get_bundle_root() -> Path:
-    """Return the root directory containing bundled read-only assets (templates, static, AGENTS.md)."""
-    if is_frozen():
-        return Path(getattr(sys, "_MEIPASS")).resolve()
-    return Path(__file__).resolve().parent.parent
-
-
-def get_executable_dir() -> Path:
-    """Return the directory holding the frozen executable (or repository root in dev mode)."""
-    if is_frozen():
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent.parent
-
-
-def get_default_data_dir() -> Path:
-    """Return the writable runtime data directory for workspaces, runs, SQLite DB, and `.secrets`."""
-    override = os.environ.get("FINECO_DATA_DIR", "").strip()
-    if override:
-        return Path(override).expanduser().resolve()
-    if not is_frozen():
-        return Path(__file__).resolve().parent.parent
-
-    exe_dir = get_executable_dir()
-    portable_flag = os.environ.get("FINECO_PORTABLE", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-    if (
-        portable_flag
-        or (exe_dir / ".fineco_portable").exists()
-        or (exe_dir / "fineco_data").is_dir()
-        or (exe_dir / "workspaces").is_dir()
-    ):
-        return (exe_dir / "fineco_data") if (exe_dir / "fineco_data").is_dir() else exe_dir
-
-    if sys.platform == "win32":
-        local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
-        base = Path(local_app_data) if local_app_data else (Path.home() / "AppData" / "Local")
-        return (base / "FinEco-Agent").resolve()
-    if sys.platform == "darwin":
-        return (Path.home() / "Library" / "Application Support" / "FinEco-Agent").resolve()
-
-    xdg_data = os.environ.get("XDG_DATA_HOME", "").strip()
-    base = Path(xdg_data) if xdg_data else (Path.home() / ".local" / "share")
-    return (base / "FinEco-Agent").resolve()
-
-
-def get_env_file_path() -> Path:
-    """Return the active `.env` file path (checking beside the executable first in frozen mode)."""
-    if is_frozen():
-        exe_env = get_executable_dir() / ".env"
-        if exe_env.is_file():
-            return exe_env
-        return get_default_data_dir() / ".env"
-    return get_bundle_root() / ".env"
-
-
-def build_python_script_cmd(script_path: Path | str, *, isolated: bool = False) -> list[str]:
-    """Build a subprocess command to execute a Python script in both source and frozen modes."""
-    target = str(script_path)
-    if is_frozen():
-        return [sys.executable, "--internal-exec-script", target]
-    if isolated:
-        return [sys.executable, "-I", target]
-    return [sys.executable, target]
-
-
-def sync_bundled_skills(bundle_skills_dir: Path, target_skills_dir: Path) -> None:
-    """Copy bundled read-only skills into the writable runtime skills directory without touching `learned/`."""
-    if not bundle_skills_dir.is_dir():
-        return
-    if bundle_skills_dir.resolve() == target_skills_dir.resolve():
-        return
-    target_skills_dir.mkdir(parents=True, exist_ok=True)
-    (target_skills_dir / "learned").mkdir(parents=True, exist_ok=True)
-    for child in bundle_skills_dir.iterdir():
-        if not child.is_dir() or child.name in {"learned", "system"}:
-            continue
-        dest = target_skills_dir / child.name
-        shutil.copytree(child, dest, dirs_exist_ok=True)
-
-
-PROJECT_ROOT = get_bundle_root()
-DATA_ROOT = get_default_data_dir()
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = "FinEco Agent"
 
 ModelTier = Literal["fast", "smart", "data_code", "prose_writer"]
@@ -118,7 +24,7 @@ DEFAULT_MODEL_FAST = "gemini-2.5-flash"
 DEFAULT_MODEL_SMART = "gemini-2.5-flash"
 DEFAULT_MODEL_DATA_CODE = "gemini-3.8-flash"
 DEFAULT_MODEL_PROSE_WRITER = ""
-DEFAULT_MODEL_FALLBACKS = "gemini-2.5-flash-lite"
+DEFAULT_MODEL_FALLBACKS = "gemini-2.5-flash,gemini-3.5-flash-lite"
 DEFAULT_MIN_REQUEST_INTERVAL_SEC = 4.0
 DEFAULT_OPENAI_COMPAT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_OPENAI_COMPAT_MODEL = "gpt-4o-mini"
@@ -248,7 +154,7 @@ class Settings(BaseSettings):
     """Runtime settings loaded from environment variables, `.env`, and SQLite `app_settings`."""
 
     model_config = SettingsConfigDict(
-        env_file=get_env_file_path(),
+        env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -334,26 +240,22 @@ class Settings(BaseSettings):
     host: str = Field(default="127.0.0.1", alias="HOST")
     port: int = Field(default=8000, alias="PORT")
 
-    base_dir: Path = Field(default_factory=get_default_data_dir)
-    bundle_dir: Path = Field(default_factory=get_bundle_root)
+    base_dir: Path = Field(default=PROJECT_ROOT)
     workspaces_dir: Path = Field(
-        default_factory=lambda: get_default_data_dir() / "workspaces",
-        alias="WORKSPACES_DIR",
+        default=PROJECT_ROOT / "workspaces", alias="WORKSPACES_DIR"
     )
     runs_dir: Path = Field(
-        default_factory=lambda: get_default_data_dir() / "runs",
-        alias="RUNS_DIR",
+        default=PROJECT_ROOT / "runs", alias="RUNS_DIR"
     )
     skills_dir: Path = Field(
-        default_factory=lambda: get_default_data_dir() / "skills",
-        alias="SKILLS_DIR",
+        default=PROJECT_ROOT / "skills", alias="SKILLS_DIR"
     )
     database_path: Path = Field(
-        default_factory=lambda: get_default_data_dir() / "workspaces" / "scholar_agent.db",
+        default=PROJECT_ROOT / "workspaces" / "scholar_agent.db",
         alias="DATABASE_PATH",
     )
     secrets_dir: Path = Field(
-        default_factory=lambda: get_default_data_dir() / ".secrets",
+        default=PROJECT_ROOT / ".secrets",
         alias="SECRETS_DIR",
     )
 
@@ -534,17 +436,8 @@ class Settings(BaseSettings):
         return self.resolve_path(self.skills_dir)
 
     @property
-    def _asset_root(self) -> Path:
-        """Return root directory for static read-only assets (respecting explicit `base_dir` overrides in tests)."""
-        if "bundle_dir" in self._explicit_init_keys:
-            return self.bundle_dir
-        if "base_dir" in self._explicit_init_keys:
-            return self.base_dir
-        return self.bundle_dir
-
-    @property
     def agents_md_path(self) -> Path:
-        return self._asset_root / "AGENTS.md"
+        return self.base_dir / "AGENTS.md"
 
     @property
     def resolved_database_path(self) -> Path:
@@ -564,7 +457,7 @@ class Settings(BaseSettings):
 
     @property
     def templates_dir(self) -> Path:
-        return self._asset_root / "templates"
+        return self.base_dir / "templates"
 
     @property
     def authoring_skill_path(self) -> Path:
@@ -588,7 +481,7 @@ class Settings(BaseSettings):
 
     @property
     def static_dir(self) -> Path:
-        return self._asset_root / "static"
+        return self.base_dir / "static"
 
     @property
     def fallback_models(self) -> list[str]:

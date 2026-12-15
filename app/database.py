@@ -592,6 +592,215 @@ class Database:
             ).fetchall()
             return [self._row_to_project(conn, row) for row in rows]
 
+    def reconcile_workspaces(self, workspaces_dir: Path) -> list[Project]:
+        """Discover workspace folders on disk missing from SQLite and register them automatically."""
+        root = Path(workspaces_dir)
+        if not root.is_dir():
+            return []
+
+        candidate_dirs: list[Path] = []
+        for child in sorted(root.iterdir()):
+            if not child.is_dir() or child.name.startswith("."):
+                continue
+            if any(
+                (child / marker).exists()
+                for marker in ("state", "drafts", "output", "inputs", "references.bib")
+            ):
+                candidate_dirs.append(child)
+
+        if not candidate_dirs:
+            return []
+
+        recovered: list[Project] = []
+        with self.connect() as conn:
+            existing_slugs = {
+                str(r["slug"])
+                for r in conn.execute("SELECT slug FROM projects").fetchall()
+            }
+            existing_ids = {
+                str(r["id"])
+                for r in conn.execute("SELECT id FROM projects").fetchall()
+            }
+
+            ext_map = {
+                ".pdf": "pdf",
+                ".pptx": "pptx",
+                ".md": "md",
+                ".txt": "txt",
+                ".xlsx": "xlsx",
+                ".csv": "csv",
+            }
+
+            for ws_dir in candidate_dirs:
+                slug = ws_dir.name
+                if slug in existing_slugs:
+                    continue
+
+                meta: dict[str, Any] = {}
+                meta_path = ws_dir / "state" / "project_meta.json"
+                if meta_path.is_file():
+                    try:
+                        loaded_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                        if isinstance(loaded_meta, dict):
+                            meta = loaded_meta
+                    except Exception:
+                        meta = {}
+
+                outline_data: dict[str, Any] = {}
+                outline_path = ws_dir / "state" / "outline.json"
+                if outline_path.is_file():
+                    try:
+                        loaded_outline = json.loads(outline_path.read_text(encoding="utf-8"))
+                        if isinstance(loaded_outline, dict):
+                            outline_data = loaded_outline
+                    except Exception:
+                        outline_data = {}
+
+                human_slug = slug.replace("-", " ").replace("_", " ").strip().title() or slug
+                title = (
+                    str(meta.get("title") or "").strip()
+                    or str(outline_data.get("title") or "").strip()
+                    or human_slug
+                )[:200]
+                topic = (
+                    str(meta.get("topic") or "").strip()
+                    or str(meta.get("initial_prompt") or "").strip()
+                    or title
+                )[:4000]
+                initial_prompt = (
+                    str(meta.get("initial_prompt") or "").strip() or topic
+                )[:4000]
+
+                target_words = 2500
+                raw_meta_words = meta.get("target_word_count")
+                if isinstance(raw_meta_words, int) and 200 <= raw_meta_words <= 50000:
+                    target_words = raw_meta_words
+                elif isinstance(outline_data.get("sections"), list):
+                    sec_sum = sum(
+                        int(s.get("target_words", 0))
+                        for s in outline_data["sections"]
+                        if isinstance(s, dict) and isinstance(s.get("target_words"), (int, float))
+                    )
+                    if 200 <= sec_sum <= 50000:
+                        target_words = sec_sum
+
+                language = str(meta.get("language") or "vi").strip().lower()
+                if language not in {"vi", "en"}:
+                    language = "vi"
+                custom_instructions = str(meta.get("custom_instructions") or "")
+
+                # Infer pipeline stage from actual artifacts on disk
+                output_dir = ws_dir / "output"
+                drafts_dir = ws_dir / "drafts"
+                has_final = any(
+                    (output_dir / name).is_file()
+                    for name in ("final_essay.md", "final_essay.pdf", "final_essay.docx")
+                )
+                has_drafts = drafts_dir.is_dir() and any(drafts_dir.glob("*.md"))
+                if has_final:
+                    stage = StageStatus.EXPORTED
+                elif has_drafts:
+                    stage = StageStatus.DRAFTING
+                elif outline_path.is_file():
+                    stage = StageStatus.AWAITING_OUTLINE_APPROVAL
+                else:
+                    raw_stage = str(meta.get("stage") or "").strip()
+                    try:
+                        stage = StageStatus(raw_stage) if raw_stage else StageStatus.INPUT
+                    except ValueError:
+                        stage = StageStatus.INPUT
+
+                # Derive timestamps from filesystem so ordering reflects real activity
+                mtimes: list[float] = []
+                try:
+                    mtimes.append(ws_dir.stat().st_mtime)
+                    for sub in (ws_dir / "state", drafts_dir, output_dir, ws_dir / "inputs"):
+                        if sub.is_dir():
+                            mtimes.append(sub.stat().st_mtime)
+                            for entry in sub.iterdir():
+                                try:
+                                    mtimes.append(entry.stat().st_mtime)
+                                except OSError:
+                                    pass
+                except OSError:
+                    pass
+
+                if mtimes:
+                    created_at = datetime.fromtimestamp(min(mtimes), tz=timezone.utc).isoformat()
+                    updated_at = datetime.fromtimestamp(max(mtimes), tz=timezone.utc).isoformat()
+                else:
+                    created_at = updated_at = _utc_now_iso()
+
+                raw_id = str(meta.get("id") or "").strip()
+                project_id = (
+                    raw_id
+                    if (raw_id and len(raw_id) <= 32 and raw_id not in existing_ids)
+                    else uuid.uuid4().hex[:12]
+                )
+                existing_ids.add(project_id)
+                existing_slugs.add(slug)
+
+                conn.execute(
+                    """
+                    INSERT INTO projects (
+                        id, slug, title, topic, initial_prompt, target_word_count, language,
+                        custom_instructions, stage, failed_stage, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        project_id,
+                        slug,
+                        title,
+                        topic,
+                        initial_prompt,
+                        target_words,
+                        language,
+                        custom_instructions,
+                        stage.value,
+                        None,
+                        created_at,
+                        updated_at,
+                    ),
+                )
+
+                # Index any existing files inside `inputs/`
+                inputs_dir = ws_dir / "inputs"
+                if inputs_dir.is_dir():
+                    for fpath in sorted(inputs_dir.iterdir()):
+                        if not fpath.is_file() or fpath.name.startswith("."):
+                            continue
+                        try:
+                            st = fpath.stat()
+                            file_type = ext_map.get(fpath.suffix.lower(), "other")
+                            uploaded_at = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()
+                            conn.execute(
+                                """
+                                INSERT OR IGNORE INTO project_files (
+                                    project_id, filename, file_type, size_bytes, relative_path, uploaded_at
+                                )
+                                VALUES (?, ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    project_id,
+                                    fpath.name,
+                                    file_type,
+                                    int(st.st_size),
+                                    f"inputs/{fpath.name}",
+                                    uploaded_at,
+                                ),
+                            )
+                        except OSError:
+                            pass
+
+                row = conn.execute(
+                    "SELECT * FROM projects WHERE id = ?", (project_id,)
+                ).fetchone()
+                if row is not None:
+                    recovered.append(self._row_to_project(conn, row))
+
+        return recovered
+
     def update_project_stage(
         self,
         project_id: str,

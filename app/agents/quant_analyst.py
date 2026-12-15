@@ -22,7 +22,7 @@ from typing import Any
 import pandas as pd
 from pydantic import BaseModel, Field
 
-from app.config import WorkspacePaths, build_python_script_cmd, slugify
+from app.config import WorkspacePaths, slugify
 from app.schemas.project import AssetItem, Project
 from app.services.llm_client import LLMClientProtocol, call_llm_structured
 from app.services.visual_agent import load_asset_catalog, save_asset_catalog
@@ -335,23 +335,12 @@ def execute_quant_script_subprocess(
             "MPLBACKEND": "Agg",
             "PYTHONIOENCODING": "utf-8",
         }
-        for key in (
-            "HOME",
-            "TMPDIR",
-            "TEMP",
-            "TMP",
-            "VIRTUAL_ENV",
-            "LD_LIBRARY_PATH",
-            "SYSTEMROOT",
-            "COMSPEC",
-            "LOCALAPPDATA",
-            "USERPROFILE",
-        ):
+        for key in ("HOME", "TMPDIR", "TEMP", "TMP", "VIRTUAL_ENV", "LD_LIBRARY_PATH"):
             if key in os.environ:
                 env[key] = os.environ[key]
 
         completed = subprocess.run(
-            build_python_script_cmd(tmp_path),
+            [sys.executable, str(tmp_path)],
             cwd=str(workspace.root),
             capture_output=True,
             text=True,

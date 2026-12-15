@@ -913,25 +913,12 @@ def execute_code_mode_quant(
             "PYTHONIOENCODING": "utf-8",
             "MPLBACKEND": "Agg",
         }
-        for key in (
-            "HOME",
-            "TMPDIR",
-            "TEMP",
-            "TMP",
-            "VIRTUAL_ENV",
-            "LD_LIBRARY_PATH",
-            "SYSTEMROOT",
-            "COMSPEC",
-            "LOCALAPPDATA",
-            "USERPROFILE",
-        ):
+        for key in ("HOME", "TMPDIR", "TEMP", "TMP", "VIRTUAL_ENV", "LD_LIBRARY_PATH"):
             if key in os.environ:
                 env[key] = os.environ[key]
 
-        from app.config import build_python_script_cmd
-
         completed = subprocess.run(
-            build_python_script_cmd(script_path),
+            [sys.executable, str(script_path)],
             cwd=str(workspace.root.resolve()),
             capture_output=True,
             text=True,

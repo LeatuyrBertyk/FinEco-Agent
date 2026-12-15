@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
 
 from app.config import Settings, WorkspacePaths, load_domain_skill
 from app.database import Database
@@ -38,6 +41,46 @@ from app.services.visual_agent import load_asset_catalog
 logger = logging.getLogger(__name__)
 
 OUTLINE_WORD_BUDGET_MULTIPLIER = 1.05
+LONG_OUTLINE_WORD_THRESHOLD = 10_000
+TWO_PHASE_MIN_CHAPTERS = 7
+TWO_PHASE_MAX_CHAPTERS = 10
+TWO_PHASE_SUBPOINT_MIN_WORDS = 400
+TWO_PHASE_SUBPOINT_MAX_WORDS = 550
+TWO_PHASE_SUBPOINT_AVG_WORDS = 475
+TWO_PHASE_MAX_CONCURRENCY = 2
+TWO_PHASE_MAX_OUTPUT_TOKENS = 1500
+
+
+class ChapterSkeletonItem(BaseModel):
+    """Compact Phase 1 chapter specification for long-form essays (>10,000 words)."""
+
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    target_words: int = Field(ge=100)
+    focus_summary: str = Field(default="")
+
+
+class ChapterSkeletonPlan(BaseModel):
+    """Phase 1 outline skeleton: 7-10 main chapters summing to 105% of target_total_words."""
+
+    title: str = Field(min_length=1)
+    chapters: list[ChapterSkeletonItem] = Field(min_length=1)
+
+
+class ChapterDecompositionPayload(BaseModel):
+    """Phase 2 per-chapter breakdown keeping each LLM JSON output compact (<1,500 tokens)."""
+
+    key_arguments: list[str] = Field(default_factory=list)
+    sub_points: list[str] = Field(default_factory=list)
+    assigned_cite_keys: list[str] = Field(default_factory=list)
+    assigned_figures: list[str] = Field(default_factory=list)
+    assigned_tables: list[AssignedTable] = Field(default_factory=list)
+    rubric_criteria: list[str] = Field(default_factory=list)
+
+
+def should_use_two_phase_outline(target_total_words: int) -> bool:
+    """Return True when target word count exceeds 10,000 words and requires 2-phase outlining."""
+    return int(target_total_words or 0) > LONG_OUTLINE_WORD_THRESHOLD
 
 OUTLINER_SYSTEM_INSTRUCTION = (
     "You are an expert Academic Essay Architect creating a structured essay outline for human review. "
@@ -161,12 +204,13 @@ def load_outline(workspace: WorkspacePaths) -> Outline | None:
 
 
 def allocate_buffered_word_budget(
-    sections: Sequence[OutlineSection],
+    sections: Sequence[OutlineSection | ChapterSkeletonItem],
     target_total_words: int,
     *,
     multiplier: float = OUTLINE_WORD_BUDGET_MULTIPLIER,
+    exact: bool = False,
 ) -> list[int]:
-    """Ensure the sum of section `target_words` reaches at least `105%` of `target_total_words`."""
+    """Ensure the sum of section `target_words` reaches at least (or exactly when `exact=True`) `105%` of `target_total_words`."""
     if not sections:
         return []
     current = [max(50, int(sec.target_words)) for sec in sections]
@@ -178,7 +222,9 @@ def allocate_buffered_word_budget(
         int(round(target_total_words * multiplier)),
     )
     current_total = sum(current)
-    if current_total >= buffered_target:
+    if not exact and current_total >= buffered_target:
+        return current
+    if exact and current_total == buffered_target:
         return current
 
     # Scale each section proportionally to hit exact buffered_target (105% of requested words).
@@ -220,12 +266,19 @@ def _ensure_section_sub_points(
     *,
     target_words: int,
     language: str,
+    long_form: bool = False,
 ) -> list[str]:
-    """Guarantee 3-4 detailed analytical `sub_points` with explicit word budgets for a section."""
+    """Guarantee detailed analytical `sub_points` with explicit word budgets for a section."""
     cleaned = [sp.strip() for sp in (section.sub_points or []) if sp and sp.strip()]
-    desired_count = 4 if target_words >= 900 else 3
+    if long_form:
+        desired_count = max(
+            3,
+            min(12, int(round(target_words / TWO_PHASE_SUBPOINT_AVG_WORDS))),
+        )
+    else:
+        desired_count = 4 if target_words >= 900 else 3
 
-    if len(cleaned) < 3:
+    if len(cleaned) < desired_count:
         # Seed from key_arguments before adding analytical dimensions.
         for arg in section.key_arguments or []:
             arg_clean = arg.strip()
@@ -241,6 +294,10 @@ def _ensure_section_sub_points(
                 f"Dẫn chứng số liệu định lượng, nguồn trích dẫn và bối cảnh thực tiễn cho {section.title}",
                 f"Phân tích chiều sâu tác động đa chiều và đối chiếu so sánh trong {section.title}",
                 f"Phản biện giới hạn, rủi ro đánh đổi và hàm ý quản trị/chính sách của {section.title}",
+                f"Kiểm định tính bền vững của lập luận theo giai đoạn và nhóm đối tượng trong {section.title}",
+                f"Liên hệ thực tiễn thị trường tài chính - kinh tế và hàm ý điều hành từ {section.title}",
+                f"Tổng hợp chỉ báo đo lường, kịch bản ứng phó và khuyến nghị triển khai cho {section.title}",
+                f"Đánh giá tác động lan tỏa dài hạn và điều kiện ràng buộc thể chế của {section.title}",
             ]
         else:
             fallback_dims = [
@@ -248,6 +305,10 @@ def _ensure_section_sub_points(
                 f"Substantiate {section.title} with empirical data, verified citations, and concrete examples",
                 f"Compare structural channels and sensitivity conditions within {section.title}",
                 f"Evaluate counter-arguments, limitations, and strategic or policy implications for {section.title}",
+                f"Examine heterogeneity, robustness checks, and institutional boundary conditions in {section.title}",
+                f"Synthesize measurable indicators, scenario stress-tests, and actionable recommendations for {section.title}",
+                f"Assess long-run spillover effects and transmission lags associated with {section.title}",
+                f"Bridge empirical results with practical governance and regulatory trade-offs in {section.title}",
             ]
         for dim in fallback_dims:
             if len(cleaned) >= desired_count:
@@ -256,6 +317,11 @@ def _ensure_section_sub_points(
                 cleaned.append(dim)
 
     per_point_avg = max(60, target_words // max(1, len(cleaned)))
+    if long_form:
+        per_point_avg = max(
+            TWO_PHASE_SUBPOINT_MIN_WORDS,
+            min(TWO_PHASE_SUBPOINT_MAX_WORDS, per_point_avg),
+        )
     budget_label = _format_budget_range(per_point_avg, language=language)
 
     annotated: list[str] = []
@@ -333,15 +399,18 @@ def _enforce_outline_word_budget_and_rubric(
     target_total_words: int,
     profile: ProfessorProfile,
     language: str = "vi",
+    exact_budget: bool = False,
 ) -> Outline:
-    """Apply deterministic 105% word-budget allocation, 3-4 `sub_points`, and `rubric_criteria` mapping."""
+    """Apply deterministic 105% word-budget allocation, analytical `sub_points`, and `rubric_criteria` mapping."""
     if not outline.sections:
         return outline
 
+    long_form = should_use_two_phase_outline(target_total_words)
     budgets = allocate_buffered_word_budget(
         outline.sections,
         target_total_words=target_total_words,
         multiplier=OUTLINE_WORD_BUDGET_MULTIPLIER,
+        exact=exact_budget,
     )
     rubric_assignments = _ensure_outline_rubric_criteria(outline.sections, profile)
 
@@ -353,6 +422,7 @@ def _enforce_outline_word_budget_and_rubric(
             sec,
             target_words=budget,
             language=language,
+            long_form=long_form,
         )
         updated_sections.append(
             sec.model_copy(
@@ -551,6 +621,9 @@ class OutlinerAgent:
         self.temperature = temperature
         self.max_repair_attempts = max(0, max_repair_attempts)
         self.settings = settings
+        self.last_generation_mode: Literal["single_phase", "two_phase"] = "single_phase"
+        self.last_phase1_calls: int = 0
+        self.last_phase2_calls: int = 0
 
     def build_prompt(
         self,
@@ -729,6 +802,363 @@ class OutlinerAgent:
 
         return "\n".join(parts)
 
+    def build_phase1_skeleton_prompt(
+        self,
+        *,
+        project: Project,
+        profile: ProfessorProfile,
+        execution_plan: ExecutionPlan,
+        valid_bib_keys: set[str],
+        tabular_summaries: Sequence[dict[str, Any]] | None = None,
+        quant_results: Any | None = None,
+    ) -> str:
+        """Build the compact Phase 1 prompt for long essays (>10,000 words) to plan 7-10 main chapters summing to 105% words."""
+        language_label = (
+            "Vietnamese (vi)" if project.language == "vi" else "English (en)"
+        )
+        buffered_word_budget = int(
+            round(project.target_word_count * OUTLINE_WORD_BUDGET_MULTIPLIER)
+        )
+        initial_prompt = (project.initial_prompt or project.topic).strip()
+        rubric_names = [
+            f"- {c.criterion} ({c.weight_percent}%)" for c in profile.rubric_criteria
+        ]
+        parts: list[str] = [
+            "# Two-Phase Outlining — Phase 1: Chapter Skeleton (Long-Form Essay)",
+            f"- Project Title: {project.title}",
+            f"- Research Scope: {initial_prompt}",
+            f"- Language: {language_label}",
+            f"- Target Total Words: {project.target_word_count}",
+            f"- MANDATORY Total Word Budget across Chapters (105% buffer): {buffered_word_budget} words",
+            f"- Domain Mode: {profile.domain_mode}",
+            f"- Custom Instructions: {project.custom_instructions or '(none)'}",
+            "",
+            "# Rubric Criteria",
+            "\n".join(rubric_names) if rubric_names else "(Standard Academic Rubric)",
+            "",
+            "# Core Concepts & Queries from Stage 2",
+            execution_plan.model_dump_json(indent=2),
+            "",
+            f"# Available Verified Sources Count: {len(valid_bib_keys)} BibTeX entries, {len(tabular_summaries or [])} spreadsheet(s), quant_results={'yes' if quant_results else 'no'}",
+            "",
+            "# Phase 1 Requirements (KEEP JSON COMPACT < 1,500 TOKENS)",
+            f"1. Propose {TWO_PHASE_MIN_CHAPTERS}-{TWO_PHASE_MAX_CHAPTERS} cohesive main chapters (`sec_01` through `sec_NN`).",
+            f"2. The sum of `target_words` across all chapters MUST equal `{buffered_word_budget}` words (105% of `{project.target_word_count}`).",
+            "3. For each chapter, provide ONLY `id`, `title` (strict Vietnamese sentence case preserving proper nouns/acronyms if Vietnamese), `target_words`, and a 1-2 sentence `focus_summary`.",
+            "4. Do NOT generate sub-points, citations, or figures yet — those are decomposed per chapter in Phase 2.",
+            "5. Return strictly valid JSON matching `ChapterSkeletonPlan`.",
+        ]
+        return "\n".join(parts)
+
+    def build_phase2_chapter_prompt(
+        self,
+        *,
+        project: Project,
+        profile: ProfessorProfile,
+        essay_title: str,
+        chapter: ChapterSkeletonItem,
+        chapter_index: int,
+        all_chapters: Sequence[ChapterSkeletonItem],
+        research_notes: Sequence[ResearchNote],
+        asset_catalog: AssetCatalog,
+        valid_bib_keys: set[str],
+        valid_local_refs: set[str],
+        tabular_summaries: Sequence[dict[str, Any]] | None = None,
+        quant_results: Any | None = None,
+        extracted_tables: Sequence[dict[str, Any]] | None = None,
+    ) -> str:
+        """Build the compact Phase 2 per-chapter decomposition prompt (<1,500 output tokens)."""
+        language_label = (
+            "Vietnamese (vi)" if project.language == "vi" else "English (en)"
+        )
+        desired_subpoints = max(
+            3,
+            min(12, int(round(chapter.target_words / TWO_PHASE_SUBPOINT_AVG_WORDS))),
+        )
+        notes_by_key = {n.cite_key: n for n in research_notes}
+        bib_lines: list[str] = []
+        for key in sorted(valid_bib_keys)[:60]:
+            note = notes_by_key.get(key)
+            if note is not None:
+                year_str = str(note.year) if note.year else "n.d."
+                bib_lines.append(f"- {key} ({year_str}): {note.title[:120]}")
+            else:
+                bib_lines.append(f"- {key}")
+        bib_block = "\n".join(bib_lines) if bib_lines else "(None)"
+
+        local_block = (
+            "\n".join(f"- {ref}" for ref in sorted(valid_local_refs)[:30])
+            if valid_local_refs
+            else "(None)"
+        )
+        fig_lines = [
+            f"- {asset.relative_path} [{asset.category}]: {asset.description[:140]}"
+            for asset in asset_catalog.assets
+            if asset.relative_path
+        ][:30]
+        fig_block = "\n".join(fig_lines) if fig_lines else "(None)"
+
+        table_lines = [
+            f"- File `{tbl.get('source_file', '')}` | Sheet `{tbl.get('sheet_name', 'Sheet1')}` (columns={tbl.get('columns', [])})"
+            for tbl in (tabular_summaries or [])[:10]
+        ]
+        tables_block = "\n".join(table_lines) if table_lines else "(None)"
+
+        chapter_overview = "\n".join(
+            f"- {c.id}: {c.title} ({c.target_words} words)"
+            for c in all_chapters
+        )
+        rubric_names = [c.criterion for c in profile.rubric_criteria if c.criterion.strip()]
+        unit = "từ" if project.language == "vi" else "words"
+
+        parts: list[str] = [
+            f"# Two-Phase Outlining — Phase 2: Decompose Chapter {chapter_index + 1}/{len(all_chapters)}",
+            f"- Essay Title: {essay_title}",
+            f"- Language: {language_label}",
+            f"- Target Chapter ID: `{chapter.id}`",
+            f"- Target Chapter Title: {chapter.title}",
+            f"- Target Chapter Word Budget: {chapter.target_words} words",
+            f"- Chapter Focus: {chapter.focus_summary or chapter.title}",
+            "",
+            "# Full Chapter Map (avoid overlap with sibling chapters)",
+            chapter_overview,
+            "",
+            "# Canonical Rubric Criteria (use exact names in `rubric_criteria`)",
+            json.dumps(rubric_names, ensure_ascii=False),
+            "",
+            "# Verified BibTeX Citation Keys (ONLY cite from this list)",
+            bib_block,
+            "",
+            "# Verified Local References",
+            local_block,
+            "",
+            "# Verified Pre-rendered Figures",
+            fig_block,
+            "",
+            "# Available Spreadsheets (`assigned_tables`)",
+            tables_block,
+            *(
+                [
+                    "",
+                    "# Quantitative Analysis Summary",
+                    format_quant_results_for_prompt(quant_results, max_chars=1200),
+                ]
+                if quant_results
+                else []
+            ),
+            *(
+                [
+                    "",
+                    "# Extracted PDF Tables",
+                    "\n".join(
+                        f"- {t.get('source_label', '[Bảng]')}: `{t.get('source_file', '')}` (p.{t.get('page_number', '?')})"
+                        for t in list(extracted_tables)[:10]
+                    ),
+                ]
+                if extracted_tables
+                else []
+            ),
+            "",
+            "# Phase 2 Decomposition Requirements (KEEP JSON COMPACT < 1,500 TOKENS)",
+            f"1. Break `{chapter.id}` into `{desired_subpoints}` detailed analytical `sub_points`, each targeting `{TWO_PHASE_SUBPOINT_MIN_WORDS}-{TWO_PHASE_SUBPOINT_MAX_WORDS} {unit}` (annotate every item like `[{TWO_PHASE_SUBPOINT_MIN_WORDS}-{TWO_PHASE_SUBPOINT_MAX_WORDS} {unit}] ...`) so their sum matches `{chapter.target_words}` words.",
+            "2. Provide 3-5 concise `key_arguments` summarizing the chapter's analytical spine.",
+            "3. Map 1-3 exact canonical criterion names from Rubric Criteria into `rubric_criteria`.",
+            "4. Assign ONLY verified keys from Verified BibTeX Citation Keys / Local References into `assigned_cite_keys`.",
+            "5. Assign ONLY verified paths from Verified Pre-rendered Figures into `assigned_figures` (0-2 relevant figures).",
+            "6. Return strictly valid JSON matching `ChapterDecompositionPayload`.",
+        ]
+        return "\n".join(parts)
+
+    async def _generate_two_phase_outline(
+        self,
+        *,
+        project: Project,
+        profile: ProfessorProfile,
+        execution_plan: ExecutionPlan,
+        workspace: WorkspacePaths,
+        valid_bib_keys: set[str],
+        valid_local_refs: set[str],
+        research_notes: Sequence[ResearchNote],
+        asset_catalog: AssetCatalog,
+        tabular_summaries: Sequence[dict[str, Any]],
+        quant_results: Any | None,
+        extracted_tables: Sequence[dict[str, Any]],
+        system_instruction: str,
+        on_progress: Callable[[str], None] | None = None,
+    ) -> tuple[Outline, ValidationResult, list[str]]:
+        """Execute 2-phase outlining for long essays (>10,000 words) to prevent JSON token overflow."""
+        self.last_generation_mode = "two_phase"
+        self.last_phase1_calls = 0
+        self.last_phase2_calls = 0
+
+        if on_progress is not None:
+            on_progress(
+                f"Stage 4 · Kích hoạt dàn ý 2 pha cho bài dài {project.target_word_count:,} từ (Pha 1: Khung chương)."
+            )
+
+        # Phase 1: Compact Chapter Skeleton (7-10 chapters totaling 105% words)
+        phase1_prompt = self.build_phase1_skeleton_prompt(
+            project=project,
+            profile=profile,
+            execution_plan=execution_plan,
+            valid_bib_keys=valid_bib_keys,
+            tabular_summaries=tabular_summaries,
+            quant_results=quant_results,
+        )
+        skeleton = await call_llm_structured(
+            self.llm,
+            contents=phase1_prompt,
+            response_schema=ChapterSkeletonPlan,
+            tier="smart",
+            task_role="data_code",
+            system_instruction=system_instruction,
+            temperature=self.temperature,
+            max_output_tokens=TWO_PHASE_MAX_OUTPUT_TOKENS,
+        )
+        self.last_phase1_calls = 1
+
+        raw_chapters = list(skeleton.chapters)[:TWO_PHASE_MAX_CHAPTERS]
+        if not raw_chapters:
+            raise ValueError("Phase 1 skeleton returned 0 chapters.")
+
+        # Normalize chapter IDs and lock exact 105% total word budget across chapters
+        normalized_chapters: list[ChapterSkeletonItem] = []
+        for idx, ch in enumerate(raw_chapters, start=1):
+            normalized_chapters.append(
+                ch.model_copy(
+                    update={
+                        "id": f"sec_{idx:02d}",
+                        "title": normalize_vietnamese_heading_case(ch.title.strip()),
+                    }
+                )
+            )
+        exact_budgets = allocate_buffered_word_budget(
+            normalized_chapters,
+            target_total_words=project.target_word_count,
+            multiplier=OUTLINE_WORD_BUDGET_MULTIPLIER,
+            exact=True,
+        )
+        chapters = [
+            ch.model_copy(update={"target_words": budget})
+            for ch, budget in zip(normalized_chapters, exact_budgets, strict=True)
+        ]
+
+        if on_progress is not None:
+            on_progress(
+                f"Stage 4 · Pha 1 hoàn tất ({len(chapters)} chương, tổng {sum(exact_budgets):,} từ). Bắt đầu Pha 2 phân rã tiểu mục..."
+            )
+
+        # Phase 2: Bounded concurrent decomposition (`Semaphore(2)`) keeping every JSON < 1,500 tokens
+        sem = asyncio.Semaphore(TWO_PHASE_MAX_CONCURRENCY)
+        completed_count = 0
+        progress_lock = asyncio.Lock()
+
+        async def _decompose_chapter(
+            idx: int, chapter: ChapterSkeletonItem
+        ) -> tuple[int, OutlineSection]:
+            nonlocal completed_count
+            async with sem:
+                ch_prompt = self.build_phase2_chapter_prompt(
+                    project=project,
+                    profile=profile,
+                    essay_title=skeleton.title,
+                    chapter=chapter,
+                    chapter_index=idx,
+                    all_chapters=chapters,
+                    research_notes=research_notes,
+                    asset_catalog=asset_catalog,
+                    valid_bib_keys=valid_bib_keys,
+                    valid_local_refs=valid_local_refs,
+                    tabular_summaries=tabular_summaries,
+                    quant_results=quant_results,
+                    extracted_tables=extracted_tables,
+                )
+                detail = await call_llm_structured(
+                    self.llm,
+                    contents=ch_prompt,
+                    response_schema=ChapterDecompositionPayload,
+                    tier="smart",
+                    task_role="data_code",
+                    system_instruction=system_instruction,
+                    temperature=self.temperature,
+                    max_output_tokens=TWO_PHASE_MAX_OUTPUT_TOKENS,
+                )
+                section = OutlineSection(
+                    id=chapter.id,
+                    title=chapter.title,
+                    target_words=chapter.target_words,
+                    key_arguments=list(detail.key_arguments)
+                    or ([chapter.focus_summary] if chapter.focus_summary else [chapter.title]),
+                    sub_points=list(detail.sub_points),
+                    assigned_cite_keys=list(detail.assigned_cite_keys),
+                    assigned_figures=list(detail.assigned_figures),
+                    assigned_tables=list(detail.assigned_tables),
+                    rubric_criteria=list(detail.rubric_criteria),
+                    rubric_mapping=list(detail.rubric_criteria),
+                )
+                async with progress_lock:
+                    self.last_phase2_calls += 1
+                    completed_count += 1
+                    if on_progress is not None:
+                        on_progress(
+                            f"Stage 4 · Đã phân rã tiểu mục chương {completed_count}/{len(chapters)} ({chapter.id})"
+                        )
+                return idx, section
+
+        decomposed_pairs = await asyncio.gather(
+            *(_decompose_chapter(idx, ch) for idx, ch in enumerate(chapters))
+        )
+        decomposed_pairs.sort(key=lambda pair: pair[0])
+
+        # Deduplicate figures across sibling chapters while preserving order
+        used_figures: set[str] = set()
+        assembled_sections: list[OutlineSection] = []
+        for _, sec in decomposed_pairs:
+            unique_figs: list[str] = []
+            for fig in sec.assigned_figures:
+                clean_fig = fig.strip()
+                if clean_fig and clean_fig not in used_figures:
+                    used_figures.add(clean_fig)
+                    unique_figs.append(clean_fig)
+            assembled_sections.append(sec.model_copy(update={"assigned_figures": unique_figs}))
+
+        raw_outline = Outline(title=skeleton.title, sections=assembled_sections)
+        outline = _normalize_outline_structure(
+            raw_outline,
+            enforce_academic_markdown_skill=profile.enforce_academic_markdown_skill,
+            domain_mode=profile.domain_mode,
+        )
+        outline = _enforce_outline_word_budget_and_rubric(
+            outline,
+            target_total_words=project.target_word_count,
+            profile=profile,
+            language=project.language,
+            exact_budget=True,
+        )
+        validation = validate_outline(
+            outline,
+            workspace=workspace,
+            valid_bib_keys=valid_bib_keys,
+            valid_local_refs=valid_local_refs,
+        )
+        warnings: list[str] = []
+        if not validation.passed:
+            outline, warnings = _prune_invalid_references(
+                outline,
+                workspace=workspace,
+                valid_bib_keys=valid_bib_keys,
+                valid_local_refs=valid_local_refs,
+            )
+            validation = validate_outline(
+                outline,
+                workspace=workspace,
+                valid_bib_keys=valid_bib_keys,
+                valid_local_refs=valid_local_refs,
+            )
+
+        save_outline(workspace, outline)
+        return outline, validation, warnings
+
     async def generate_outline(
         self,
         *,
@@ -737,18 +1167,51 @@ class OutlinerAgent:
         execution_plan: ExecutionPlan,
         workspace: WorkspacePaths,
         db: Database,
+        on_progress: Callable[[str], None] | None = None,
     ) -> tuple[Outline, ValidationResult, list[str]]:
         """Generate, sanitize, validate, repair if needed, and persist `state/outline.json`."""
-        valid_bib_keys = load_valid_bibtex_keys(workspace.references_bib)
-        valid_local_refs = load_valid_local_citations(db, project.id)
-        research_notes = load_research_notes(workspace.research_notes_json)
-        asset_catalog = load_asset_catalog(workspace, project_id=project.id)
-        tabular_summaries = _load_tabular_summaries_safe(workspace)
-        quant_results = load_quant_results(workspace)
-        extracted_tables = load_extracted_tables(workspace)
+        valid_bib_keys = await asyncio.to_thread(
+            load_valid_bibtex_keys, workspace.references_bib
+        )
+        valid_local_refs = await asyncio.to_thread(
+            load_valid_local_citations, db, project.id
+        )
+        research_notes = await asyncio.to_thread(
+            load_research_notes, workspace.research_notes_json
+        )
+        asset_catalog = await asyncio.to_thread(
+            load_asset_catalog, workspace, project_id=project.id
+        )
+        tabular_summaries = await asyncio.to_thread(
+            _load_tabular_summaries_safe, workspace
+        )
+        quant_results = await asyncio.to_thread(load_quant_results, workspace)
+        extracted_tables = await asyncio.to_thread(load_extracted_tables, workspace)
         system_instruction = build_outliner_system_instruction(
             profile, settings=self.settings
         )
+
+        # Long-form essays (>10,000 words) use 2-phase outlining to keep every JSON output < 1,500 tokens.
+        if should_use_two_phase_outline(project.target_word_count):
+            return await self._generate_two_phase_outline(
+                project=project,
+                profile=profile,
+                execution_plan=execution_plan,
+                workspace=workspace,
+                valid_bib_keys=valid_bib_keys,
+                valid_local_refs=valid_local_refs,
+                research_notes=research_notes,
+                asset_catalog=asset_catalog,
+                tabular_summaries=tabular_summaries,
+                quant_results=quant_results,
+                extracted_tables=extracted_tables,
+                system_instruction=system_instruction,
+                on_progress=on_progress,
+            )
+
+        self.last_generation_mode = "single_phase"
+        self.last_phase1_calls = 0
+        self.last_phase2_calls = 0
 
         repair_errors: list[str] | None = None
         outline: Outline | None = None

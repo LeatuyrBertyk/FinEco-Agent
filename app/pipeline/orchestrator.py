@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -27,6 +28,10 @@ from app.agents.quant_analyst import (
     QuantAnalystAgent,
     discover_tabular_files,
     load_quant_results,
+)
+from app.agents.researcher import (
+    ResearcherAgent,
+    load_stage3_checkpoint,
 )
 from app.agents.writer import (
     WriterAgent,
@@ -344,6 +349,7 @@ class PipelineOrchestrator:
         writer: WriterAgent | None = None,
         critic: CriticAgent | None = None,
         quant_analyst: QuantAnalystAgent | None = None,
+        researcher: ResearcherAgent | None = None,
         dialectical_agent: DialecticalAgent | None = None,
         http_client: httpx.AsyncClient | None = None,
         research_runner: ResearchRunner | None = None,
@@ -372,6 +378,7 @@ class PipelineOrchestrator:
         self.writer = writer or WriterAgent(self.llm, settings=self.settings)
         self.critic = critic or CriticAgent(self.llm, settings=self.settings)
         self.quant_analyst = quant_analyst or QuantAnalystAgent(self.llm)
+        self.researcher = researcher or ResearcherAgent(llm=self.llm)
         self.dialectical_agent = dialectical_agent or DialecticalAgent(
             self.llm, settings=self.settings
         )
@@ -452,6 +459,9 @@ class PipelineOrchestrator:
             if workspace.final_essay_md.is_file() or has_drafts or has_critic:
                 return StageStatus.DRAFTING
             return StageStatus.AWAITING_OUTLINE_APPROVAL
+        stage3_ckpt = load_stage3_checkpoint(workspace)
+        if stage3_ckpt is not None and not stage3_ckpt.completed:
+            return StageStatus.RESEARCH
         if workspace.research_notes_json.is_file():
             return StageStatus.AWAITING_OUTLINE_APPROVAL
         if load_execution_plan(workspace) is not None:
@@ -513,6 +523,99 @@ class PipelineOrchestrator:
         if extra:
             payload.update(extra)
         return self.event_bus.publish(project_id, "stage_started", payload)
+
+    def _stage_vietnamese_label(self, stage: StageStatus) -> str:
+        mapping = {
+            StageStatus.INPUT: "Stage 1 (Nhập liệu)",
+            StageStatus.INGESTING: "Stage 1 (Nhập liệu & lập chỉ mục)",
+            StageStatus.PLANNING: "Stage 2 (Lập kế hoạch & phân tích định lượng)",
+            StageStatus.RESEARCH: "Stage 3 (Tìm kiếm & kiểm chứng tài liệu)",
+            StageStatus.AWAITING_OUTLINE_APPROVAL: "Stage 4 (Lập dàn ý)",
+            StageStatus.DRAFTING: "Stage 5 (Viết & phản biện bản thảo)",
+            StageStatus.EXPORTING: "Stage 6 (Biên dịch & xuất tài liệu)",
+            StageStatus.EXPORTED: "Stage 6 (Hoàn tất)",
+            StageStatus.FAILED: "Pipeline",
+        }
+        return mapping.get(stage, stage.value)
+
+    def _describe_saved_checkpoint_progress(
+        self,
+        workspace: WorkspacePaths | None,
+        failed_at: StageStatus,
+    ) -> str:
+        """Summarize the latest persisted checkpoint artifacts on disk in Vietnamese."""
+        if workspace is None:
+            return "chưa có checkpoint trên đĩa"
+        parts: list[str] = []
+        stage3_ckpt = load_stage3_checkpoint(workspace)
+        if stage3_ckpt is not None and stage3_ckpt.total_candidates > 0:
+            parts.append(
+                f"Stage 3 đã lưu {stage3_ckpt.processed_candidates}/{stage3_ckpt.total_candidates} nguồn tài liệu"
+            )
+        if workspace.drafts.is_dir():
+            draft_files = list(workspace.drafts.glob("*.md"))
+            if draft_files:
+                parts.append(f"Stage 5 đã lưu {len(draft_files)} chương bản thảo")
+        if not parts:
+            if workspace.outline_json.is_file():
+                parts.append("đã lưu dàn ý Stage 4 (state/outline.json)")
+            elif workspace.research_notes_json.is_file():
+                parts.append("đã lưu kết quả nghiên cứu Stage 3")
+            elif workspace.execution_plan_json.is_file():
+                parts.append("đã lưu kế hoạch Stage 2 (state/execution_plan.json)")
+            else:
+                parts.append(f"dừng trước khi hoàn tất {self._stage_vietnamese_label(failed_at)}")
+        return "; ".join(parts)
+
+    def _handle_pipeline_failure(
+        self,
+        *,
+        project_id: str,
+        workspace: WorkspacePaths | None,
+        failed_at: StageStatus,
+        exc: Exception,
+    ) -> None:
+        """Deterministically transition project to FAILED, log Vietnamese checkpoint summary, and unlock Resume."""
+        effective_failed = (
+            failed_at if failed_at != StageStatus.FAILED else StageStatus.INPUT
+        )
+        try:
+            self.db.update_project_stage(
+                project_id, StageStatus.FAILED, failed_stage=effective_failed
+            )
+        except Exception:
+            logger.exception("Failed updating DB stage to FAILED for %s.", project_id)
+
+        stage_label = self._stage_vietnamese_label(effective_failed)
+        progress_summary = self._describe_saved_checkpoint_progress(
+            workspace, effective_failed
+        )
+        short_err = " ".join(str(exc).splitlines()).strip()[:260] or type(exc).__name__
+        vi_message = (
+            f"Dừng tại {stage_label} do lỗi: {short_err}. "
+            f"Tiến độ đã lưu: {progress_summary}. "
+            'Bấm nút "Resume" trên thanh Header để tiếp tục ngay từ checkpoint gần nhất.'
+        )
+        try:
+            self._log(
+                project_id,
+                vi_message,
+                level="error",
+                stage=effective_failed,
+            )
+            self.event_bus.publish(
+                project_id,
+                "error",
+                {
+                    "stage": StageStatus.FAILED.value,
+                    "failed_stage": effective_failed.value,
+                    "message": str(exc),
+                    "vietnamese_message": vi_message,
+                    "checkpoint_summary": progress_summary,
+                },
+            )
+        except Exception:
+            logger.exception("Failed emitting failure SSE event for %s.", project_id)
 
     def _log(
         self,
@@ -698,6 +801,8 @@ class PipelineOrchestrator:
         project: Project,
         plan: ExecutionPlan,
         workspace: WorkspacePaths,
+        *,
+        force_restart: bool = False,
     ) -> tuple[ResearchResult, VisualGatheringResult]:
         self._transition(
             project.id,
@@ -710,10 +815,15 @@ class PipelineOrchestrator:
                 return await self.research_runner(
                     plan.external_research_queries, workspace
                 )
-            return await run_research_queries(
+            return await self.researcher.research(
                 queries=plan.external_research_queries,
                 workspace=workspace,
-                client=self.http_client,
+                project=project,
+                http_client=self.http_client,
+                on_progress=lambda msg: self._log(
+                    project.id, msg, stage=StageStatus.RESEARCH
+                ),
+                force_restart=force_restart,
             )
 
         async def _visual_branch() -> VisualGatheringResult:
@@ -761,27 +871,29 @@ class PipelineOrchestrator:
     ) -> Outline:
         """Execute Stages 1–4 and pause deterministically at `AWAITING_OUTLINE_APPROVAL` (HITL Gate)."""
         async with self._get_lock(project_id):
-            project, workspace = self._require_project(project_id)
-            profile = load_or_init_professor_profile(workspace)
-            current_stage = project.stage
-            effective_stage = (
-                StageStatus.INPUT
-                if force_restart
-                else self.resolve_resume_stage(project, workspace)
-            )
-            active_stage_ref: list[StageStatus] = [
-                effective_stage
-                if effective_stage != StageStatus.FAILED
-                else StageStatus.INPUT
-            ]
+            workspace: WorkspacePaths | None = None
+            active_stage_ref: list[StageStatus] = [StageStatus.INPUT]
+            try:
+                project, workspace = self._require_project(project_id)
+                profile = load_or_init_professor_profile(workspace)
+                current_stage = project.stage
+                effective_stage = (
+                    StageStatus.INPUT
+                    if force_restart
+                    else self.resolve_resume_stage(project, workspace)
+                )
+                active_stage_ref[0] = (
+                    effective_stage
+                    if effective_stage != StageStatus.FAILED
+                    else StageStatus.INPUT
+                )
 
-            def _emit_llm_log(
-                message: str, level: Literal["info", "warning", "error"] = "warning"
-            ) -> None:
-                self._log(project.id, message, level=level, stage=active_stage_ref[0])
+                def _emit_llm_log(
+                    message: str, level: Literal["info", "warning", "error"] = "warning"
+                ) -> None:
+                    self._log(project.id, message, level=level, stage=active_stage_ref[0])
 
-            with bind_llm_retry_logger(_emit_llm_log):
-                try:
+                with bind_llm_retry_logger(_emit_llm_log):
                     # Resumable short-circuit: already paused at Stage 4 with a valid persisted outline.
                     if (
                         not force_restart
@@ -865,20 +977,27 @@ class PipelineOrchestrator:
                             stage=StageStatus.PLANNING,
                         )
 
-                    # Stage 3: Parallel Research & Visual Gathering
-                    has_research_artifacts = (
+                    # Stage 3: Parallel Research & Visual Gathering (with per-batch checkpoint resumption)
+                    stage3_ckpt = (
+                        None if force_restart else load_stage3_checkpoint(workspace)
+                    )
+                    stage3_incomplete = (
+                        stage3_ckpt is not None and not stage3_ckpt.completed
+                    )
+                    has_research_artifacts = (not stage3_incomplete) and (
                         workspace.research_notes_json.is_file()
                         or not plan.external_research_queries
                     )
                     should_run_stage3 = (
                         force_restart
+                        or stage3_incomplete
                         or stage_rank <= _STAGE_ORDER[StageStatus.RESEARCH]
                         or not has_research_artifacts
                     )
                     if should_run_stage3:
                         active_stage_ref[0] = StageStatus.RESEARCH
                         await self._run_stage3_research_and_visuals(
-                            project, plan, workspace
+                            project, plan, workspace, force_restart=force_restart
                         )
                         wf_state_pre.save_checkpoint(self.db, node_name="research")
                     else:
@@ -895,17 +1014,28 @@ class PipelineOrchestrator:
                         "Stage 4: Generating and validating essay outline before HITL approval.",
                         stage=StageStatus.AWAITING_OUTLINE_APPROVAL,
                     )
+                    outliner_kwargs: dict[str, Any] = {
+                        "project": project,
+                        "profile": profile,
+                        "execution_plan": plan,
+                        "workspace": workspace,
+                        "db": self.db,
+                    }
+                    try:
+                        outliner_sig = inspect.signature(self.outliner.generate_outline)
+                        if "on_progress" in outliner_sig.parameters:
+                            outliner_kwargs["on_progress"] = lambda msg: self._log(
+                                project.id,
+                                msg,
+                                stage=StageStatus.AWAITING_OUTLINE_APPROVAL,
+                            )
+                    except (TypeError, ValueError):
+                        pass
                     (
                         outline,
                         validation,
                         warnings,
-                    ) = await self.outliner.generate_outline(
-                        project=project,
-                        profile=profile,
-                        execution_plan=plan,
-                        workspace=workspace,
-                        db=self.db,
-                    )
+                    ) = await self.outliner.generate_outline(**outliner_kwargs)
                     for warning in warnings:
                         self._log(
                             project.id,
@@ -973,21 +1103,14 @@ class PipelineOrchestrator:
                     )
                     return outline
 
-                except Exception as exc:
-                    failed_at = active_stage_ref[0]
-                    self.db.update_project_stage(
-                        project.id, StageStatus.FAILED, failed_stage=failed_at
-                    )
-                    self.event_bus.publish(
-                        project.id,
-                        "error",
-                        {
-                            "stage": StageStatus.FAILED.value,
-                            "failed_stage": failed_at.value,
-                            "message": str(exc),
-                        },
-                    )
-                    raise
+            except Exception as exc:
+                self._handle_pipeline_failure(
+                    project_id=project_id,
+                    workspace=workspace,
+                    failed_at=active_stage_ref[0],
+                    exc=exc,
+                )
+                raise
 
     def _select_section_research_notes(
         self,
@@ -1094,19 +1217,20 @@ class PipelineOrchestrator:
     ) -> PipelineExportResult:
         """Approve (and optionally update) the Stage 4 outline, then execute Stage 5 Drafting & Stage 6 Export."""
         async with self._get_lock(project_id):
-            project, workspace = self._require_project(project_id)
-            profile = load_or_init_professor_profile(workspace)
+            workspace: WorkspacePaths | None = None
             active_stage_ref: list[StageStatus] = [
                 StageStatus.AWAITING_OUTLINE_APPROVAL
             ]
+            try:
+                project, workspace = self._require_project(project_id)
+                profile = load_or_init_professor_profile(workspace)
 
-            def _emit_llm_log(
-                message: str, level: Literal["info", "warning", "error"] = "warning"
-            ) -> None:
-                self._log(project.id, message, level=level, stage=active_stage_ref[0])
+                def _emit_llm_log(
+                    message: str, level: Literal["info", "warning", "error"] = "warning"
+                ) -> None:
+                    self._log(project.id, message, level=level, stage=active_stage_ref[0])
 
-            with bind_llm_retry_logger(_emit_llm_log):
-                try:
+                with bind_llm_retry_logger(_emit_llm_log):
                     persisted_outline = load_outline(workspace)
                     if updated_outline is not None:
                         outline = updated_outline
@@ -1678,18 +1802,11 @@ class PipelineOrchestrator:
                         warnings=export_warnings,
                     )
 
-                except Exception as exc:
-                    failed_at = active_stage_ref[0]
-                    self.db.update_project_stage(
-                        project.id, StageStatus.FAILED, failed_stage=failed_at
-                    )
-                    self.event_bus.publish(
-                        project.id,
-                        "error",
-                        {
-                            "stage": StageStatus.FAILED.value,
-                            "failed_stage": failed_at.value,
-                            "message": str(exc),
-                        },
-                    )
-                    raise
+            except Exception as exc:
+                self._handle_pipeline_failure(
+                    project_id=project_id,
+                    workspace=workspace,
+                    failed_at=active_stage_ref[0],
+                    exc=exc,
+                )
+                raise

@@ -7,6 +7,7 @@
       {{ app_title | default("FinEco Agent") }} — Finance, Banking &amp;
       Economics Research
     </title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
 
     <!-- Fonts: Inter + JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -43,7 +44,7 @@
     </script>
 
     <!-- Editorial Minimalist Workstation Styles -->
-    <link rel="stylesheet" href="/static/css/custom.css?v=slate7" />
+    <link rel="stylesheet" href="/static/css/custom.css?v=slate8" />
 
     <!-- Initial Runtime Model Config (hydrated from SQLite app_settings / .env) -->
     <script>
@@ -65,7 +66,7 @@
 
     <!-- HTMX & Alpine.js (CDN, Zero Build Step) -->
     <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
-    <script src="/static/js/app.js?v=slate7" defer></script>
+    <script src="/static/js/app.js?v=slate8" defer></script>
     <script
       src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"
       defer
@@ -109,33 +110,63 @@
           </svg>
         </button>
 
-        <!-- Flat Geometric Monochrome Mark -->
-        <div
-          class="w-7 h-7 rounded bg-[#21242b] border border-[#2b2f38] flex items-center justify-center text-[#eceef2] shrink-0"
+        <!-- FinEco Agent Flat Geometric Brand Logo (26x26px) -->
+        <svg
+          id="fineco-brand-logo"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 32 32"
+          width="26"
+          height="26"
+          fill="none"
+          class="w-[26px] h-[26px] shrink-0"
           aria-hidden="true"
         >
-          <svg
-            class="w-4 h-4"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <rect
-              x="4"
-              y="4"
-              width="6.5"
-              height="16"
-              rx="1"
-              stroke-width="1.8"
-            />
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="1.8"
-              d="M14 5h6M14 10h6M14 15h4"
-            />
-          </svg>
-        </div>
+          <rect
+            x="3"
+            y="3"
+            width="26"
+            height="26"
+            rx="6"
+            fill="#20232b"
+            stroke="#383e4c"
+            stroke-width="1.5"
+          />
+          <line
+            x1="9"
+            y1="24"
+            x2="9"
+            y2="20"
+            stroke="#eceef2"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <line
+            x1="15.5"
+            y1="24"
+            x2="15.5"
+            y2="17"
+            stroke="#eceef2"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <line
+            x1="22"
+            y1="24"
+            x2="22"
+            y2="14"
+            stroke="#eceef2"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <path
+            d="M8.5 16L14.5 12.5L18.5 14L23 9.5"
+            stroke="#eceef2"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <circle cx="23" cy="9.5" r="2.25" fill="#6b8afd" />
+        </svg>
 
         <h1
           class="text-[15px] font-semibold tracking-tight text-[#eceef2] whitespace-nowrap"
@@ -148,57 +179,134 @@
           aria-hidden="true"
         ></span>
 
-        <!-- Unified Models & API Keys Button -->
-        <button
-          id="header-model-selector-btn"
-          type="button"
-          @click="openModelSettingsModal()"
-          class="h-8 inline-flex items-center gap-1.5 px-2.5 rounded border text-[13px] whitespace-nowrap transition-colors"
-          :class="!apiKeyStatus.configured
-            ? 'status-badge-warn hover:brightness-110'
-            : (showApiKeyModal
-                ? 'bg-[#282c34] border-[#4b5563] text-[#eceef2]'
-                : 'bg-[#21242b] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:text-[#eceef2] hover:bg-[#282c34]')"
-          :title="apiKeyStatus.configured
-            ? (modelConfig.use_9router_for_prose && modelConfig.prose_writer_active_provider === '9router'
-                ? `Prose (9Router): ${modelConfig.hermes_prose_model} | Data/Code (Gemini): ${modelConfig.model_data_code} · Click to configure models & API keys`
-                : `Data/Code (Gemini): ${modelConfig.model_data_code} | Prose: ${modelConfig.model_prose_writer || modelConfig.model_smart} · Click to configure models & API keys`)
-            : 'API keys not configured · Click to set up models & keys'"
+        <!-- Unified Models & API Keys Button + Active Routing Hover Tooltip -->
+        <div
+          class="relative flex items-center"
+          @mouseenter="if (!showApiKeyModal) showHeaderModelTooltip = true"
+          @mouseleave="showHeaderModelTooltip = false"
+          @focusin="if (!showApiKeyModal) showHeaderModelTooltip = true"
+          @focusout="showHeaderModelTooltip = false"
         >
-          <span
-            class="inline-block w-2 h-2 rounded-full shrink-0"
-            :class="{
-              'status-dot-warn': !apiKeyStatus.configured,
-              'status-dot-ok': apiKeyStatus.configured && (nineRouterStatus.connected || !modelConfig.use_9router_for_prose),
-              'status-dot-accent': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState === 'connected',
-              'status-dot-err': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState === 'error',
-              'status-dot-idle': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState !== 'connected' && sseState !== 'error',
-            }"
-          ></span>
-          <span
-            class="font-mono text-[13px] max-w-[165px] truncate"
-            x-text="primaryHeaderModelName"
-            >{% if use_9router_for_prose and prose_writer_active_provider == '9router' %}Hermes · Gemini{% else %}{{ model_data_code | default(model_smart) }}{% endif %}</span
+          <button
+            id="header-model-selector-btn"
+            type="button"
+            @click="openModelSettingsModal()"
+            class="h-8 inline-flex items-center gap-1.5 px-2.5 rounded border text-[13px] whitespace-nowrap transition-colors"
+            :class="!apiKeyStatus.configured
+              ? 'status-badge-warn hover:brightness-110'
+              : (showApiKeyModal
+                  ? 'bg-[#282c34] border-[#4b5563] text-[#eceef2]'
+                  : 'bg-[#21242b] border-[#2b2f38] text-[#d1d5db] hover:border-[#3c4250] hover:text-[#eceef2] hover:bg-[#282c34]')"
+            :title="headerModelAssignment.tooltipTitle"
           >
-          <span
-            class="font-mono tabular-nums text-[12px] pl-1.5 border-l"
-            :class="apiKeyStatus.configured ? 'text-[#9ca3af] border-[#2b2f38]' : 'status-text-warn border-[rgba(251,191,36,0.25)]'"
-            x-text="apiKeyBadgeText"
-          ></span>
-          <svg
-            class="w-3.5 h-3.5 text-[#6b7280] shrink-0"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
+            <span
+              class="inline-block w-2 h-2 rounded-full shrink-0"
+              :class="{
+                'status-dot-warn': !apiKeyStatus.configured,
+                'status-dot-ok': apiKeyStatus.configured && (nineRouterStatus.connected || !modelConfig.use_9router_for_prose),
+                'status-dot-accent': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState === 'connected',
+                'status-dot-err': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState === 'error',
+                'status-dot-idle': apiKeyStatus.configured && modelConfig.use_9router_for_prose && !nineRouterStatus.connected && sseState !== 'connected' && sseState !== 'error',
+              }"
+            ></span>
+            <span
+              class="font-mono text-[13px] max-w-[165px] truncate"
+              x-text="primaryHeaderModelName"
+              >{% if use_9router_for_prose and prose_writer_active_provider == '9router' %}Hermes · Gemini{% else %}{{ model_data_code | default(model_smart) }}{% endif %}</span
+            >
+            <span
+              class="font-mono tabular-nums text-[12px] pl-1.5 border-l"
+              :class="apiKeyStatus.configured ? 'text-[#9ca3af] border-[#2b2f38]' : 'status-text-warn border-[rgba(251,191,36,0.25)]'"
+              x-text="apiKeyBadgeText"
+            ></span>
+            <svg
+              class="w-3.5 h-3.5 text-[#6b7280] shrink-0"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M19 9l-7 7-7-7"
+              />
+            </svg>
+          </button>
+
+          <!-- Flat Slate Charcoal Model Routing Summary Tooltip -->
+          <div
+            id="header-model-tooltip"
+            role="tooltip"
+            x-show="showHeaderModelTooltip && !showApiKeyModal"
+            x-cloak
+            x-transition.opacity.duration.100ms
+            class="header-model-tooltip ed-popover-panel absolute left-0 top-full mt-1.5 w-[390px] max-w-[90vw] p-3 z-50 pointer-events-none"
           >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M19 9l-7 7-7-7"
-            />
-          </svg>
-        </button>
+            <div
+              class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[#2b2f38]"
+            >
+              <span class="prompt-context-label">
+                Phân công Model đang hoạt động
+              </span>
+              <span
+                class="text-[11px] font-mono px-1.5 py-0.5 rounded border"
+                :class="headerModelAssignment.prose.is9Router ? 'status-badge-ok' : 'status-badge-neutral'"
+                x-text="headerModelAssignment.prose.is9Router ? 'Hybrid 9Router' : 'Gemini Mode'"
+              ></span>
+            </div>
+            <dl class="space-y-2 text-[12.5px]">
+              <div class="space-y-0.5">
+                <dt class="text-[11.5px] font-medium text-[#9ca3af] flex items-center justify-between gap-2">
+                  <span>Prose Writer:</span>
+                  <span
+                    class="font-mono text-[11px] text-[#8b92a2]"
+                    x-text="headerModelAssignment.prose.via"
+                  ></span>
+                </dt>
+                <dd class="text-[#eceef2] font-semibold leading-snug break-words">
+                  <span x-text="headerModelAssignment.prose.displayName"></span>
+                  <span
+                    class="block font-mono text-[11.5px] font-normal text-[#9ca3af] break-all"
+                    x-text="headerModelAssignment.prose.id"
+                  ></span>
+                </dd>
+              </div>
+              <div class="space-y-0.5 pt-1.5 border-t border-[#242830]">
+                <dt class="text-[11.5px] font-medium text-[#9ca3af]">
+                  Data &amp; Quant:
+                </dt>
+                <dd class="text-[#eceef2] font-semibold leading-snug break-words">
+                  <span x-text="headerModelAssignment.dataQuant.displayName"></span>
+                  <span
+                    class="ml-1.5 font-mono text-[11.5px] font-normal text-[#9ca3af]"
+                    x-text="headerModelAssignment.dataQuant.id"
+                  ></span>
+                </dd>
+              </div>
+              <div class="space-y-0.5 pt-1.5 border-t border-[#242830]">
+                <dt class="text-[11.5px] font-medium text-[#9ca3af]">
+                  Fallback / Fast:
+                </dt>
+                <dd class="text-[#d1d5db] leading-snug break-words space-y-0.5">
+                  <div>
+                    <span class="text-[#8b92a2] text-[11.5px]">Smart:</span>
+                    <span class="font-medium text-[#eceef2]" x-text="headerModelAssignment.smart.displayName"></span>
+                    <span class="font-mono text-[11.5px] text-[#9ca3af] ml-1" x-text="`(${headerModelAssignment.smart.id})`"></span>
+                  </div>
+                  <div>
+                    <span class="text-[#8b92a2] text-[11.5px]">Fast:</span>
+                    <span class="font-medium text-[#eceef2]" x-text="headerModelAssignment.fast.displayName"></span>
+                    <span class="font-mono text-[11.5px] text-[#9ca3af] ml-1" x-text="`(${headerModelAssignment.fast.id})`"></span>
+                  </div>
+                </dd>
+              </div>
+            </dl>
+            <div class="mt-2 pt-1.5 border-t border-[#242830] text-[11.5px] text-[#6b7280]">
+              Nhấn để cấu hình model và API keys
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- RIGHT-CENTER & FAR-RIGHT CLUSTER: Stage 1->6 Pill + Primary Action Button -->
@@ -3862,7 +3970,7 @@
       <div
         id="header-model-popover"
         @click.away="if (apiKeyStatus.configured) { showApiKeyModal = false; closeDropdown(); }"
-        class="w-full max-w-xl max-h-[88vh] flex flex-col rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-hidden"
+        class="w-[92vw] max-w-[680px] max-h-[88vh] flex flex-col rounded-md bg-[#191b20] border border-[#2b2f38] shadow-2xl overflow-hidden"
       >
         <!-- Modal Header -->
         <div
@@ -3979,15 +4087,20 @@
               />
             </div>
 
-            <!-- Gemini Model Routing Selectors -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <!-- Data/Code -->
-              <div>
-                <label
-                  for="model-data-code-select"
-                  class="text-[12px] text-[#9ca3af] block mb-1"
-                  >Data &amp; Quant</label
-                >
+            <!-- Gemini Model Routing Selectors (3 Spacious Stacked Rows) -->
+            <div id="gemini-model-role-rows" class="space-y-3 pt-1">
+              <!-- Row 1: Data & Quant -->
+              <div class="model-role-row space-y-1.5">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                  <label
+                    for="model-data-code-select"
+                    class="text-[13px] font-semibold text-[#eceef2]"
+                    >Data &amp; Quant</label
+                  >
+                  <span class="text-[12px] text-[#8b92a2] leading-snug">
+                    Đọc bảng BCTC/PDF dày, trích xuất số liệu &amp; chạy code Python
+                  </span>
+                </div>
                 <div
                   class="relative"
                   @click.outside="closeDropdown('model_data_code')"
@@ -4004,48 +4117,97 @@
                     </template>
                   </select>
                   <button
+                    id="model-data-code-trigger"
                     type="button"
                     @click="toggleDropdown('model_data_code')"
                     :aria-expanded="isDropdownOpen('model_data_code')"
-                    class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                    class="ed-dropdown-trigger model-rich-trigger px-3 py-2"
                     :class="isDropdownOpen('model_data_code') ? 'is-open' : ''"
                   >
-                    <span
-                      class="truncate"
-                      x-text="modelDraft.model_data_code || 'Select...'"
-                    ></span>
-                    <svg
-                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                      :class="isDropdownOpen('model_data_code') ? 'rotate-180 text-[#eceef2]' : ''"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="2"
-                        d="M19 9l-7 7-7-7"
-                      />
-                    </svg>
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
+                      <span
+                        class="text-[13.5px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                        x-text="getGeminiModelMeta(modelDraft.model_data_code).display_name"
+                      ></span>
+                      <span
+                        class="font-mono text-[12px] text-[#9ca3af] break-all"
+                        x-text="modelDraft.model_data_code || ''"
+                      ></span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span
+                        x-show="getGeminiModelMeta(modelDraft.model_data_code).context_badge"
+                        class="model-spec-badge"
+                        x-text="getGeminiModelMeta(modelDraft.model_data_code).context_badge"
+                      ></span>
+                      <span
+                        x-show="getGeminiModelMeta(modelDraft.model_data_code).tier_badge"
+                        class="model-tier-badge hidden sm:inline-flex"
+                        x-text="getGeminiModelMeta(modelDraft.model_data_code).tier_badge"
+                      ></span>
+                      <svg
+                        class="w-4 h-4 text-[#8b92a2] transition-transform shrink-0"
+                        :class="isDropdownOpen('model_data_code') ? 'rotate-180 text-[#eceef2]' : ''"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </div>
                   </button>
                   <div
+                    id="model-data-code-menu"
                     x-show="isDropdownOpen('model_data_code')"
                     x-cloak
                     x-transition.opacity.duration.100ms
-                    class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                    class="ed-dropdown-menu model-rich-menu absolute left-0 right-0 top-full mt-1.5 z-[70] space-y-0.5"
                   >
-                    <template x-for="m in modelSelectOptions" :key="`dd-datacode-${m}`">
+                    <template x-for="item in geminiModelOptionItems" :key="`dd-datacode-${item.id}`">
                       <button
                         type="button"
-                        @click="modelDraft.model_data_code = m; closeDropdown('model_data_code')"
-                        class="ed-dropdown-item font-mono text-[12.5px]"
-                        :class="modelDraft.model_data_code === m ? 'is-selected' : ''"
+                        @click="modelDraft.model_data_code = item.id; closeDropdown('model_data_code')"
+                        class="ed-dropdown-item model-rich-option items-start"
+                        :class="modelDraft.model_data_code === item.id ? 'is-selected' : ''"
                       >
-                        <span class="truncate" x-text="m"></span>
+                        <div class="min-w-0 flex-1 space-y-1">
+                          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                              <span
+                                class="text-[13.5px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                                x-text="item.display_name"
+                              ></span>
+                              <span
+                                class="font-mono text-[12px] text-[#9ca3af] break-all"
+                                x-text="item.id"
+                              ></span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1 shrink-0">
+                              <span
+                                x-show="item.context_badge"
+                                class="model-spec-badge"
+                                x-text="item.context_badge"
+                              ></span>
+                              <span
+                                x-show="item.tier_badge"
+                                class="model-tier-badge"
+                                x-text="item.tier_badge"
+                              ></span>
+                            </div>
+                          </div>
+                          <p
+                            class="text-[12.5px] text-[#8b92a2] leading-snug whitespace-normal break-words"
+                            x-text="item.description"
+                          ></p>
+                        </div>
                         <span
-                          x-show="modelDraft.model_data_code === m"
-                          class="ed-dropdown-check"
+                          x-show="modelDraft.model_data_code === item.id"
+                          class="ed-dropdown-check mt-1"
                           >✓</span
                         >
                       </button>
@@ -4054,13 +4216,18 @@
                 </div>
               </div>
 
-              <!-- Smart (Fallback) -->
-              <div>
-                <label
-                  for="model-smart-select"
-                  class="text-[12px] text-[#9ca3af] block mb-1"
-                  >Smart (Fallback)</label
-                >
+              <!-- Row 2: Smart (Fallback) -->
+              <div class="model-role-row space-y-1.5">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                  <label
+                    for="model-smart-select"
+                    class="text-[13px] font-semibold text-[#eceef2]"
+                    >Smart (Fallback)</label
+                  >
+                  <span class="text-[12px] text-[#8b92a2] leading-snug">
+                    Lập dàn ý 2 pha, suy luận phức tạp &amp; dự phòng khi model chính quá tải
+                  </span>
+                </div>
                 <div
                   class="relative"
                   @click.outside="closeDropdown('model_smart')"
@@ -4077,48 +4244,97 @@
                     </template>
                   </select>
                   <button
+                    id="model-smart-trigger"
                     type="button"
                     @click="toggleDropdown('model_smart')"
                     :aria-expanded="isDropdownOpen('model_smart')"
-                    class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                    class="ed-dropdown-trigger model-rich-trigger px-3 py-2"
                     :class="isDropdownOpen('model_smart') ? 'is-open' : ''"
                   >
-                    <span
-                      class="truncate"
-                      x-text="modelDraft.model_smart || 'Select...'"
-                    ></span>
-                    <svg
-                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                      :class="isDropdownOpen('model_smart') ? 'rotate-180 text-[#eceef2]' : ''"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="2"
-                        d="M19 9l-7 7-7-7"
-                      />
-                    </svg>
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
+                      <span
+                        class="text-[13.5px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                        x-text="getGeminiModelMeta(modelDraft.model_smart).display_name"
+                      ></span>
+                      <span
+                        class="font-mono text-[12px] text-[#9ca3af] break-all"
+                        x-text="modelDraft.model_smart || ''"
+                      ></span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span
+                        x-show="getGeminiModelMeta(modelDraft.model_smart).context_badge"
+                        class="model-spec-badge"
+                        x-text="getGeminiModelMeta(modelDraft.model_smart).context_badge"
+                      ></span>
+                      <span
+                        x-show="getGeminiModelMeta(modelDraft.model_smart).tier_badge"
+                        class="model-tier-badge hidden sm:inline-flex"
+                        x-text="getGeminiModelMeta(modelDraft.model_smart).tier_badge"
+                      ></span>
+                      <svg
+                        class="w-4 h-4 text-[#8b92a2] transition-transform shrink-0"
+                        :class="isDropdownOpen('model_smart') ? 'rotate-180 text-[#eceef2]' : ''"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </div>
                   </button>
                   <div
+                    id="model-smart-menu"
                     x-show="isDropdownOpen('model_smart')"
                     x-cloak
                     x-transition.opacity.duration.100ms
-                    class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                    class="ed-dropdown-menu model-rich-menu absolute left-0 right-0 top-full mt-1.5 z-[70] space-y-0.5"
                   >
-                    <template x-for="m in modelSelectOptions" :key="`dd-smart-${m}`">
+                    <template x-for="item in geminiModelOptionItems" :key="`dd-smart-${item.id}`">
                       <button
                         type="button"
-                        @click="modelDraft.model_smart = m; closeDropdown('model_smart')"
-                        class="ed-dropdown-item font-mono text-[12.5px]"
-                        :class="modelDraft.model_smart === m ? 'is-selected' : ''"
+                        @click="modelDraft.model_smart = item.id; closeDropdown('model_smart')"
+                        class="ed-dropdown-item model-rich-option items-start"
+                        :class="modelDraft.model_smart === item.id ? 'is-selected' : ''"
                       >
-                        <span class="truncate" x-text="m"></span>
+                        <div class="min-w-0 flex-1 space-y-1">
+                          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                              <span
+                                class="text-[13.5px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                                x-text="item.display_name"
+                              ></span>
+                              <span
+                                class="font-mono text-[12px] text-[#9ca3af] break-all"
+                                x-text="item.id"
+                              ></span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1 shrink-0">
+                              <span
+                                x-show="item.context_badge"
+                                class="model-spec-badge"
+                                x-text="item.context_badge"
+                              ></span>
+                              <span
+                                x-show="item.tier_badge"
+                                class="model-tier-badge"
+                                x-text="item.tier_badge"
+                              ></span>
+                            </div>
+                          </div>
+                          <p
+                            class="text-[12.5px] text-[#8b92a2] leading-snug whitespace-normal break-words"
+                            x-text="item.description"
+                          ></p>
+                        </div>
                         <span
-                          x-show="modelDraft.model_smart === m"
-                          class="ed-dropdown-check"
+                          x-show="modelDraft.model_smart === item.id"
+                          class="ed-dropdown-check mt-1"
                           >✓</span
                         >
                       </button>
@@ -4127,13 +4343,18 @@
                 </div>
               </div>
 
-              <!-- Fast -->
-              <div>
-                <label
-                  for="model-fast-select"
-                  class="text-[12px] text-[#9ca3af] block mb-1"
-                  >Fast</label
-                >
+              <!-- Row 3: Fast -->
+              <div class="model-role-row space-y-1.5">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                  <label
+                    for="model-fast-select"
+                    class="text-[13px] font-semibold text-[#eceef2]"
+                    >Fast</label
+                  >
+                  <span class="text-[12px] text-[#8b92a2] leading-snug">
+                    Phân loại nhanh, kiểm tra trích dẫn &amp; rút trích skill tự động
+                  </span>
+                </div>
                 <div
                   class="relative"
                   @click.outside="closeDropdown('model_fast')"
@@ -4150,48 +4371,97 @@
                     </template>
                   </select>
                   <button
+                    id="model-fast-trigger"
                     type="button"
                     @click="toggleDropdown('model_fast')"
                     :aria-expanded="isDropdownOpen('model_fast')"
-                    class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
+                    class="ed-dropdown-trigger model-rich-trigger px-3 py-2"
                     :class="isDropdownOpen('model_fast') ? 'is-open' : ''"
                   >
-                    <span
-                      class="truncate"
-                      x-text="modelDraft.model_fast || 'Select...'"
-                    ></span>
-                    <svg
-                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                      :class="isDropdownOpen('model_fast') ? 'rotate-180 text-[#eceef2]' : ''"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="2"
-                        d="M19 9l-7 7-7-7"
-                      />
-                    </svg>
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
+                      <span
+                        class="text-[13.5px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                        x-text="getGeminiModelMeta(modelDraft.model_fast).display_name"
+                      ></span>
+                      <span
+                        class="font-mono text-[12px] text-[#9ca3af] break-all"
+                        x-text="modelDraft.model_fast || ''"
+                      ></span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span
+                        x-show="getGeminiModelMeta(modelDraft.model_fast).context_badge"
+                        class="model-spec-badge"
+                        x-text="getGeminiModelMeta(modelDraft.model_fast).context_badge"
+                      ></span>
+                      <span
+                        x-show="getGeminiModelMeta(modelDraft.model_fast).tier_badge"
+                        class="model-tier-badge hidden sm:inline-flex"
+                        x-text="getGeminiModelMeta(modelDraft.model_fast).tier_badge"
+                      ></span>
+                      <svg
+                        class="w-4 h-4 text-[#8b92a2] transition-transform shrink-0"
+                        :class="isDropdownOpen('model_fast') ? 'rotate-180 text-[#eceef2]' : ''"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </div>
                   </button>
                   <div
+                    id="model-fast-menu"
                     x-show="isDropdownOpen('model_fast')"
                     x-cloak
                     x-transition.opacity.duration.100ms
-                    class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                    class="ed-dropdown-menu model-rich-menu absolute left-0 right-0 top-full mt-1.5 z-[70] space-y-0.5"
                   >
-                    <template x-for="m in modelSelectOptions" :key="`dd-fast-${m}`">
+                    <template x-for="item in geminiModelOptionItems" :key="`dd-fast-${item.id}`">
                       <button
                         type="button"
-                        @click="modelDraft.model_fast = m; closeDropdown('model_fast')"
-                        class="ed-dropdown-item font-mono text-[12.5px]"
-                        :class="modelDraft.model_fast === m ? 'is-selected' : ''"
+                        @click="modelDraft.model_fast = item.id; closeDropdown('model_fast')"
+                        class="ed-dropdown-item model-rich-option items-start"
+                        :class="modelDraft.model_fast === item.id ? 'is-selected' : ''"
                       >
-                        <span class="truncate" x-text="m"></span>
+                        <div class="min-w-0 flex-1 space-y-1">
+                          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                              <span
+                                class="text-[13.5px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                                x-text="item.display_name"
+                              ></span>
+                              <span
+                                class="font-mono text-[12px] text-[#9ca3af] break-all"
+                                x-text="item.id"
+                              ></span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1 shrink-0">
+                              <span
+                                x-show="item.context_badge"
+                                class="model-spec-badge"
+                                x-text="item.context_badge"
+                              ></span>
+                              <span
+                                x-show="item.tier_badge"
+                                class="model-tier-badge"
+                                x-text="item.tier_badge"
+                              ></span>
+                            </div>
+                          </div>
+                          <p
+                            class="text-[12.5px] text-[#8b92a2] leading-snug whitespace-normal break-words"
+                            x-text="item.description"
+                          ></p>
+                        </div>
                         <span
-                          x-show="modelDraft.model_fast === m"
-                          class="ed-dropdown-check"
+                          x-show="modelDraft.model_fast === item.id"
+                          class="ed-dropdown-check mt-1"
                           >✓</span
                         >
                       </button>
@@ -4332,22 +4602,44 @@
                       x-show="isDropdownOpen('add_fallback')"
                       x-cloak
                       x-transition.opacity.duration.100ms
-                      class="ed-dropdown-menu absolute left-0 right-0 bottom-full mb-1 max-h-44 overflow-y-auto z-50"
+                      class="ed-dropdown-menu model-rich-menu absolute left-0 right-0 bottom-full mb-1.5 z-[70] space-y-0.5"
                     >
                       <template
-                        x-for="m in availableFallbackAdditions"
-                        :key="`dd-add-fb-${m}`"
+                        x-for="item in availableFallbackOptionItems"
+                        :key="`dd-add-fb-${item.id}`"
                       >
                         <button
                           type="button"
-                          @click="fallbackToAdd = m; closeDropdown('add_fallback')"
-                          class="ed-dropdown-item font-mono text-[12.5px]"
-                          :class="fallbackToAdd === m ? 'is-selected' : ''"
+                          @click="fallbackToAdd = item.id; closeDropdown('add_fallback')"
+                          class="ed-dropdown-item model-rich-option items-start"
+                          :class="fallbackToAdd === item.id ? 'is-selected' : ''"
                         >
-                          <span class="truncate" x-text="m"></span>
+                          <div class="min-w-0 flex-1 space-y-0.5">
+                            <div class="flex flex-wrap items-center justify-between gap-1.5">
+                              <div class="flex flex-wrap items-baseline gap-x-2 min-w-0">
+                                <span
+                                  class="text-[13px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                                  x-text="item.display_name"
+                                ></span>
+                                <span
+                                  class="font-mono text-[11.5px] text-[#9ca3af] break-all"
+                                  x-text="item.id"
+                                ></span>
+                              </div>
+                              <span
+                                x-show="item.context_badge"
+                                class="model-spec-badge"
+                                x-text="item.context_badge"
+                              ></span>
+                            </div>
+                            <p
+                              class="text-[12px] text-[#8b92a2] leading-snug whitespace-normal break-words"
+                              x-text="item.description"
+                            ></p>
+                          </div>
                           <span
-                            x-show="fallbackToAdd === m"
-                            class="ed-dropdown-check"
+                            x-show="fallbackToAdd === item.id"
+                            class="ed-dropdown-check mt-0.5"
                             >✓</span
                           >
                         </button>
@@ -4461,47 +4753,57 @@
                 : (nineRouterStatus.error || '9Router unreachable (will fall back to Gemini)')"
             ></div>
 
-            <!-- Hermes Model ID + Quick Presets -->
-            <div class="space-y-1.5">
+            <!-- Hermes Model ID + Annotated Quick Presets + Searchable Custom Dropdown -->
+            <div class="space-y-2 pt-0.5">
               <div class="flex items-center justify-between gap-2">
                 <label
                   for="popover-hermes-model-input"
-                  class="text-[12px] text-[#9ca3af]"
+                  class="text-[13px] font-semibold text-[#eceef2]"
                   >Hermes Model ID</label
                 >
-                <div class="flex items-center gap-1">
-                  <button
-                    type="button"
-                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-3-llama-3.1-70b'; modelDraft.use_9router_for_prose = true"
-                    class="btn-secondary px-2 py-0.5 rounded text-[11.5px] font-mono"
-                  >
-                    Hermes-3 70B
-                  </button>
-                  <button
-                    type="button"
-                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-3-llama-3.1-8b'; modelDraft.use_9router_for_prose = true"
-                    class="btn-secondary px-2 py-0.5 rounded text-[11.5px] font-mono"
-                  >
-                    Hermes-3 8B
-                  </button>
-                  <button
-                    type="button"
-                    @click="modelDraft.hermes_prose_model = 'nousresearch/hermes-4-70b'; modelDraft.use_9router_for_prose = true"
-                    class="btn-secondary px-2 py-0.5 rounded text-[11.5px] font-mono"
-                  >
-                    Hermes-4 70B
-                  </button>
-                </div>
+                <span
+                  class="text-[11.5px] font-mono text-[#8b92a2]"
+                  x-text="nineRouterModels.length > 0 ? `${nineRouterModels.length} model từ 9Router` : 'Chọn nhanh hoặc nhập tự do'"
+                ></span>
               </div>
 
+              <!-- 3 Annotated Quick Preset Buttons -->
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  @click="select9RouterModel('nousresearch/hermes-3-llama-3.1-70b')"
+                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
+                  :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-3-llama-3.1-70b' ? 'is-active' : ''"
+                >
+                  Hermes-3 70B · Khuyên dùng viết bài
+                </button>
+                <button
+                  type="button"
+                  @click="select9RouterModel('nousresearch/hermes-3-llama-3.1-8b')"
+                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
+                  :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-3-llama-3.1-8b' ? 'is-active' : ''"
+                >
+                  Hermes-3 8B · Nhanh / Local
+                </button>
+                <button
+                  type="button"
+                  @click="select9RouterModel('nousresearch/hermes-4-70b')"
+                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
+                  :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-4-70b' ? 'is-active' : ''"
+                >
+                  Hermes-4 70B · Lập luận sâu
+                </button>
+              </div>
+
+              <!-- Combined Free-Text Input + Searchable Custom Dropdown -->
               <div
-                x-show="nineRouterModels.length > 0"
+                id="nine-router-model-combobox"
                 class="relative"
                 @click.outside="closeDropdown('popover_9router')"
               >
                 <select
                   aria-label="Select model from 9Router"
-                  @change="if ($event.target.value) modelDraft.hermes_prose_model = $event.target.value"
+                  @change="if ($event.target.value) select9RouterModel($event.target.value)"
                   :value="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : ''"
                   class="hidden"
                   tabindex="-1"
@@ -4512,64 +4814,156 @@
                     <option :value="m" x-text="m"></option>
                   </template>
                 </select>
-                <button
-                  type="button"
-                  @click="toggleDropdown('popover_9router')"
-                  :aria-expanded="isDropdownOpen('popover_9router')"
-                  class="ed-dropdown-trigger px-2.5 py-1.5 text-[12.5px] font-mono"
-                  :class="isDropdownOpen('popover_9router') ? 'is-open' : ''"
-                >
-                  <span
-                    class="truncate"
-                    :class="nineRouterModels.includes(modelDraft.hermes_prose_model) ? 'text-[#eceef2]' : 'text-[#9ca3af]'"
-                    x-text="nineRouterModels.includes(modelDraft.hermes_prose_model) ? modelDraft.hermes_prose_model : 'Select from 9Router models...'"
-                  ></span>
-                  <svg
-                    class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
-                    :class="isDropdownOpen('popover_9router') ? 'rotate-180 text-[#eceef2]' : ''"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
+
+                <div class="flex items-stretch gap-1.5">
+                  <input
+                    id="popover-hermes-model-input"
+                    type="text"
+                    x-model="modelDraft.hermes_prose_model"
+                    placeholder="nousresearch/hermes-3-llama-3.1-70b"
+                    class="ed-input flex-1 min-w-0 rounded px-3 py-2 text-[13px] font-mono"
+                  />
+                  <button
+                    id="popover-9router-dropdown-btn"
+                    type="button"
+                    @click="open9RouterDropdown()"
+                    :aria-expanded="isDropdownOpen('popover_9router')"
+                    class="ed-dropdown-trigger w-auto px-3 py-2 text-[12.5px] font-medium shrink-0"
+                    :class="isDropdownOpen('popover_9router') ? 'is-open' : ''"
+                    title="Mở danh sách model tìm kiếm được từ 9Router"
                   >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M19 9l-7 7-7-7"
-                    />
-                  </svg>
-                </button>
+                    <span
+                      x-text="nineRouterModels.length > 0 ? `Danh sách (${nineRouterModels.length})` : 'Chọn model'"
+                    ></span>
+                    <svg
+                      class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
+                      :class="isDropdownOpen('popover_9router') ? 'rotate-180 text-[#eceef2]' : ''"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M19 9l-7 7-7-7"
+                      />
+                    </svg>
+                  </button>
+                </div>
+
+                <!-- Searchable Multi-line 9Router Custom Dropdown Menu -->
                 <div
+                  id="popover-9router-menu"
                   x-show="isDropdownOpen('popover_9router')"
                   x-cloak
                   x-transition.opacity.duration.100ms
-                  class="ed-dropdown-menu absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto z-50"
+                  class="ed-dropdown-menu model-rich-menu absolute left-0 right-0 bottom-full mb-1.5 z-[70] flex flex-col"
                 >
-                  <template x-for="m in nineRouterModels" :key="`dd-popover-nr-${m}`">
-                    <button
-                      type="button"
-                      @click="modelDraft.hermes_prose_model = m; closeDropdown('popover_9router')"
-                      class="ed-dropdown-item font-mono text-[12.5px]"
-                      :class="modelDraft.hermes_prose_model === m ? 'is-selected' : ''"
+                  <div class="p-1.5 border-b border-[#2b2f38] bg-[#20232b] sticky top-0 z-10">
+                    <input
+                      id="nine-router-search-input"
+                      type="search"
+                      x-model="nineRouterSearch"
+                      placeholder="Tìm model theo tên, ID, nhà cung cấp (Hermes, 70B, Claude, Groq...)"
+                      class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px]"
+                    />
+                  </div>
+                  <div class="overflow-y-auto max-h-[230px] p-1 space-y-0.5">
+                    <div
+                      x-show="filteredNineRouterModelItems.length === 0"
+                      class="px-3 py-3 text-center text-[12.5px] text-[#8b92a2]"
                     >
-                      <span class="truncate" x-text="m"></span>
-                      <span
-                        x-show="modelDraft.hermes_prose_model === m"
-                        class="ed-dropdown-check"
-                        >✓</span
+                      Không tìm thấy model phù hợp với từ khóa.
+                    </div>
+                    <template
+                      x-for="item in filteredNineRouterModelItems"
+                      :key="`dd-popover-nr-${item.id}`"
+                    >
+                      <button
+                        type="button"
+                        @click="select9RouterModel(item.id)"
+                        class="ed-dropdown-item model-rich-option items-start"
+                        :class="modelDraft.hermes_prose_model === item.id ? 'is-selected' : ''"
                       >
-                    </button>
-                  </template>
+                        <div class="min-w-0 flex-1 space-y-1">
+                          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                              <span
+                                class="text-[13.5px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                                x-text="item.display_name"
+                              ></span>
+                              <span
+                                class="font-mono text-[12px] text-[#9ca3af] break-all"
+                                x-text="item.id"
+                              ></span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1 shrink-0">
+                              <span
+                                x-show="item.provider"
+                                class="model-provider-badge"
+                                x-text="item.provider"
+                              ></span>
+                              <span
+                                x-show="item.context_badge"
+                                class="model-spec-badge"
+                                x-text="item.context_badge"
+                              ></span>
+                              <span
+                                x-show="item.tier_badge"
+                                class="model-tier-badge"
+                                x-text="item.tier_badge"
+                              ></span>
+                            </div>
+                          </div>
+                          <p
+                            class="text-[12.5px] text-[#8b92a2] leading-snug whitespace-normal break-words"
+                            x-text="item.description"
+                          ></p>
+                        </div>
+                        <span
+                          x-show="modelDraft.hermes_prose_model === item.id"
+                          class="ed-dropdown-check mt-1"
+                          >✓</span
+                        >
+                      </button>
+                    </template>
+                  </div>
                 </div>
               </div>
 
-              <input
-                id="popover-hermes-model-input"
-                type="text"
-                x-model="modelDraft.hermes_prose_model"
-                placeholder="nousresearch/hermes-3-llama-3.1-70b"
-                class="ed-input w-full rounded px-2.5 py-1.5 text-[13px] font-mono"
-              />
+              <!-- Active Hermes Model Metadata Summary -->
+              <div
+                x-show="modelDraft.hermes_prose_model"
+                class="rounded bg-[#1b1d24] border border-[#242830] px-2.5 py-2 space-y-1"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <span
+                    class="text-[12.5px] font-semibold text-[#eceef2] whitespace-normal break-words"
+                    x-text="get9RouterModelMeta(modelDraft.hermes_prose_model).display_name"
+                  ></span>
+                  <div class="flex flex-wrap items-center gap-1 shrink-0">
+                    <span
+                      class="model-provider-badge"
+                      x-text="get9RouterModelMeta(modelDraft.hermes_prose_model).provider"
+                    ></span>
+                    <span
+                      x-show="get9RouterModelMeta(modelDraft.hermes_prose_model).context_badge"
+                      class="model-spec-badge"
+                      x-text="get9RouterModelMeta(modelDraft.hermes_prose_model).context_badge"
+                    ></span>
+                    <span
+                      x-show="get9RouterModelMeta(modelDraft.hermes_prose_model).tier_badge"
+                      class="model-tier-badge"
+                      x-text="get9RouterModelMeta(modelDraft.hermes_prose_model).tier_badge"
+                    ></span>
+                  </div>
+                </div>
+                <p
+                  class="text-[12px] text-[#8b92a2] leading-snug whitespace-normal break-words"
+                  x-text="get9RouterModelMeta(modelDraft.hermes_prose_model).description"
+                ></p>
+              </div>
             </div>
           </div>
 

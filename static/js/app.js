@@ -314,6 +314,8 @@ function scholarApp() {
     },
     // 9Router (Hermes Prose Engine) live model discovery state
     nineRouterModels: [],
+    nineRouterModelDetails: [],
+    nineRouterSearch: "",
     isLoading9RouterModels: false,
     nineRouterStatus: {
       checked: false,
@@ -321,6 +323,7 @@ function scholarApp() {
       error: "",
       base_url: "",
     },
+    showHeaderModelTooltip: false,
     drafts: [],
     criticLogs: [],
     logs: [],
@@ -646,6 +649,8 @@ function scholarApp() {
     },
 
     async openModelSettingsModal() {
+      this.showHeaderModelTooltip = false;
+      this.nineRouterSearch = "";
       await this.loadApiKeyStatus(false);
       this.syncModelDraftFromConfig();
       this.apiKeyForm.gemini_api_keys = "";
@@ -702,6 +707,10 @@ function scholarApp() {
         }
         const data = await res.json();
         this.nineRouterModels = Array.isArray(data.models) ? data.models : [];
+        this.nineRouterModelDetails = Array.isArray(data.model_details)
+          ? data.model_details
+          : [];
+        this.nineRouterSearch = "";
         this.nineRouterStatus = {
           checked: true,
           connected: Boolean(data.connected),
@@ -714,6 +723,9 @@ function scholarApp() {
             "success",
             3000,
           );
+          if (this.nineRouterModels.length > 0 && this.showApiKeyModal) {
+            this.openDropdown = "popover_9router";
+          }
         } else {
           this.showToast(
             data.error || "Unable to connect to 9Router.",
@@ -724,6 +736,7 @@ function scholarApp() {
       } catch (err) {
         console.warn("Unable to fetch 9Router models:", err);
         this.nineRouterModels = [];
+        this.nineRouterModelDetails = [];
         this.nineRouterStatus = {
           checked: true,
           connected: false,
@@ -980,8 +993,9 @@ function scholarApp() {
         this.typstAvailable = Boolean(data.typst_available);
         this.typstInstallInstructions = data.typst_install_instructions || "";
         this.isRunning =
-          Boolean(data.running) ||
-          RUNNING_STAGES.has(data.project?.stage || "");
+          data.running !== undefined
+            ? Boolean(data.running)
+            : RUNNING_STAGES.has(data.project?.stage || "");
         this.auditSummary = data.audit_summary || {
           citations_verified: 0,
           citations_total: 0,
@@ -1394,6 +1408,13 @@ function scholarApp() {
       }
       const text = String(rawMsg || "").trim();
       if (!text) return true;
+      if (
+        /(stage\s*[1-6]\s*·|chuyển dự phòng|dừng tại\s+stage|tiến độ đã lưu|cross-provider failover|9router fallback)/i.test(
+          text,
+        )
+      ) {
+        return false;
+      }
       const noisyPattern =
         /(traceback|stack\s*trace|deterministic=|issues=\d+|tokens_in|tokens_out|cached_tokens|cache_hit|prompt_cache|sha-?256|\[debug\]|\[trace\]|\[retry\]|backoff|retrying|attempt\s+\d+\/\d+|http\s+[45]\d\d|rate\s*limit|sleeping\s+\d|tool_call|agentloop|checkpoint\s+saved|json\s+schema|parsed\s+\d+\s+tokens|^\s*\{.*\}\s*$)/i;
       return noisyPattern.test(text);
@@ -4027,6 +4048,277 @@ function scholarApp() {
       return this.modelSelectOptions.filter((m) => !active.has(m));
     },
 
+    prettifyModelName(modelId) {
+      const raw = String(modelId || "").trim();
+      if (!raw) return "";
+      let slug = raw.includes("/") ? raw.split("/").pop() : raw;
+      let tagSuffix = "";
+      if (slug.includes(":")) {
+        const [base, tag] = slug.split(":", 2);
+        slug = base;
+        if (tag && tag.trim()) {
+          tagSuffix = ` (${tag.trim()[0].toUpperCase()}${tag.trim().slice(1)})`;
+        }
+      }
+      const upperTokens = new Set(["gpt", "ai", "vl", "r1", "v2", "v3", "v4", "oss"]);
+      const normalized = slug.replace(/flash[-_]lite/gi, "Flash-Lite");
+      const parts = normalized.split(/[-_]+/).filter(Boolean);
+      const formatted = parts.map((part) => {
+        const low = part.toLowerCase();
+        if (part === "Flash-Lite") return "Flash-Lite";
+        if (low === "deepseek") return "DeepSeek";
+        if (low === "gpt") return "GPT";
+        if (low === "4o") return "4o";
+        if (upperTokens.has(low)) return low.toUpperCase();
+        if (/^\d+(?:\.\d+)?b$/.test(low)) return low.toUpperCase();
+        if (/^\d+(?:\.\d+)*$/.test(low)) return part;
+        return part[0].toUpperCase() + part.slice(1);
+      });
+      return (
+        formatted
+          .join(" ")
+          .replace(/\bGPT (\d)/g, "GPT-$1")
+          .replace(/\bFlash Lite\b/g, "Flash-Lite") + tagSuffix
+      );
+    },
+
+    buildFallbackModelMeta(modelId, source = "gemini") {
+      const id = String(modelId || "").trim();
+      const low = id.toLowerCase();
+      const displayName = this.prettifyModelName(id) || id;
+      const paramMatch = id.match(/(?:^|[-_/])(\d+(?:\.\d+)?)[bB](?:$|[-_/:])/);
+      const paramSize = paramMatch ? `${paramMatch[1].toUpperCase()}B` : "";
+
+      if (source === "gemini" || low.startsWith("gemini")) {
+        let tierBadge = "General · Gemini";
+        let description =
+          "Model đa năng Google Gemini hỗ trợ phân tích tài liệu và lập luận học thuật.";
+        let contextBadge = low.includes("hydrogen") ? "2M ctx" : "1M ctx";
+        if (low.includes("lite") || low.includes("8b")) {
+          tierBadge = "Ultra-Fast · Low Latency";
+          description =
+            "Siêu nhẹ, độ trễ thấp và tiết kiệm hạn mức; tối ưu phân loại nhanh, kiểm tra trích dẫn và rút trích skill tự động.";
+        } else if (
+          low.includes("pro") ||
+          low.includes("hydrogen") ||
+          low.includes("ultra") ||
+          low.includes("thinking")
+        ) {
+          tierBadge = "Deep Reasoning · Large Context";
+          description =
+            "Suy luận sâu và ngữ cảnh cực lớn; phù hợp lập dàn ý 2 pha, tổng hợp tài liệu dày và phân tích kinh tế phức tạp.";
+        } else if (low.includes("flash")) {
+          tierBadge = "Balanced · High Quota";
+          description =
+            "Tốc độ nhanh, đọc bảng PDF tốt, phù hợp chạy code định lượng và xử lý lô tài liệu.";
+        }
+        if ((low.includes("preview") || low.includes("exp")) && !tierBadge.includes("Preview")) {
+          tierBadge = `${tierBadge} · Preview`;
+        }
+        return {
+          id,
+          name: id,
+          display_name: displayName,
+          provider: "Google Gemini",
+          tier_badge: tierBadge,
+          context_badge: contextBadge,
+          description,
+          param_size: paramSize,
+        };
+      }
+
+      // 9Router / OpenAI-compatible fallback metadata
+      let provider = "9Router";
+      if (low.includes("nousresearch") || low.includes("hermes")) provider = "NousResearch";
+      else if (low.includes("groq")) provider = "Groq";
+      else if (low.includes("openrouter")) provider = "OpenRouter";
+      else if (low.includes("anthropic") || low.includes("claude")) provider = "Anthropic";
+      else if (low.includes("openai") || low.includes("gpt-")) provider = "OpenAI";
+      else if (low.includes("meta") || low.includes("llama")) provider = "Meta Llama";
+      else if (low.includes("qwen")) provider = "Qwen";
+      else if (low.includes("deepseek")) provider = "DeepSeek";
+      else if (low.includes("mistral")) provider = "Mistral AI";
+
+      let contextBadge = "";
+      if (low.includes("claude")) contextBadge = "200K ctx";
+      else if (
+        low.includes("hermes") ||
+        low.includes("llama-3") ||
+        low.includes("qwen") ||
+        low.includes("gpt-4") ||
+        low.includes("deepseek")
+      ) {
+        contextBadge = "128K ctx";
+      }
+
+      let tierBadge = paramSize ? `${paramSize} · Prose Ready` : "Prose Ready";
+      let description =
+        "Model khả dụng qua 9Router; phù hợp viết văn xuôi kinh tế học thuật hoặc dự phòng linh hoạt.";
+      if (low.includes("hermes")) {
+        if (low.includes("hermes-4") || low.includes("hermes4")) {
+          tierBadge = paramSize ? `${paramSize} · Deep Prose` : "Deep Prose";
+          description =
+            "Lập luận phản biện chiều sâu (Bull-vs-Bear) và viết văn xuôi học thuật kinh tế mạch lạc, tuân thủ chặt dàn ý.";
+        } else if (low.includes("70b") || low.includes("405b")) {
+          tierBadge = paramSize ? `${paramSize} · Recommended Prose` : "Recommended Prose";
+          description =
+            "Khuyên dùng viết văn xuôi học thuật kinh tế, giọng văn tự nhiên (anti-AI) và lập luận phản biện chiều sâu.";
+        } else if (low.includes("8b") || low.includes("7b") || low.includes("lite")) {
+          tierBadge = paramSize ? `${paramSize} · Fast / Local` : "Fast / Local";
+          description =
+            "Siêu nhẹ, độ trễ thấp; phù hợp chạy local, chỉnh sửa nhanh đoạn văn hoặc xử lý tác vụ biên tập ngắn.";
+        }
+      } else if (
+        low.includes("405b") ||
+        low.includes("70b") ||
+        low.includes("72b") ||
+        low.includes("sonnet") ||
+        low.includes("opus")
+      ) {
+        tierBadge = paramSize ? `${paramSize} · Academic Prose` : "Pro · Academic Prose";
+        description =
+          "Viết văn xuôi học thuật kinh tế và lập luận phản biện chiều sâu, phù hợp đảm nhiệm vai trò Prose Writer.";
+      } else if (
+        low.includes("lite") ||
+        low.includes("8b") ||
+        low.includes("7b") ||
+        low.includes("mini") ||
+        low.includes("haiku")
+      ) {
+        tierBadge = paramSize ? `${paramSize} · Low Latency` : "Light · Low Latency";
+        description =
+          "Siêu nhẹ, độ trễ thấp; phù hợp phản hồi nhanh, biên tập cục bộ hoặc dự phòng tiết kiệm chi phí.";
+      }
+
+      return {
+        id,
+        name: id,
+        display_name: displayName,
+        provider,
+        tier_badge: tierBadge,
+        context_badge: contextBadge,
+        description,
+        param_size: paramSize,
+      };
+    },
+
+    getGeminiModelMeta(modelId) {
+      const id = String(modelId || "").trim();
+      if (!id) {
+        return {
+          id: "",
+          display_name: "Select Gemini model...",
+          provider: "Google Gemini",
+          tier_badge: "",
+          context_badge: "",
+          description: "",
+        };
+      }
+      const found = (this.modelDetails || []).find(
+        (item) => (item?.id || item?.name) === id,
+      );
+      if (found && found.display_name && found.description) {
+        return found;
+      }
+      return this.buildFallbackModelMeta(id, "gemini");
+    },
+
+    get9RouterModelMeta(modelId) {
+      const id = String(modelId || "").trim();
+      if (!id) {
+        return {
+          id: "",
+          display_name: "Chọn hoặc nhập Model ID...",
+          provider: "9Router",
+          tier_badge: "",
+          context_badge: "",
+          description: "",
+        };
+      }
+      const found = (this.nineRouterModelDetails || []).find(
+        (item) => (item?.id || item?.name) === id,
+      );
+      if (found && found.display_name && found.description) {
+        return found;
+      }
+      return this.buildFallbackModelMeta(id, "9router");
+    },
+
+    get geminiModelOptionItems() {
+      return this.modelSelectOptions.map((id) => this.getGeminiModelMeta(id));
+    },
+
+    get availableFallbackOptionItems() {
+      return this.availableFallbackAdditions.map((id) =>
+        this.getGeminiModelMeta(id),
+      );
+    },
+
+    get nineRouterOptionItems() {
+      if (
+        Array.isArray(this.nineRouterModelDetails) &&
+        this.nineRouterModelDetails.length > 0
+      ) {
+        return this.nineRouterModelDetails;
+      }
+      if (
+        Array.isArray(this.nineRouterModels) &&
+        this.nineRouterModels.length > 0
+      ) {
+        return this.nineRouterModels.map((id) => this.get9RouterModelMeta(id));
+      }
+      return [
+        "nousresearch/hermes-3-llama-3.1-70b",
+        "nousresearch/hermes-3-llama-3.1-8b",
+        "nousresearch/hermes-4-70b",
+      ].map((id) => this.get9RouterModelMeta(id));
+    },
+
+    get filteredNineRouterModelItems() {
+      const q = String(this.nineRouterSearch || "").trim().toLowerCase();
+      const items = this.nineRouterOptionItems;
+      if (!q) return items;
+      return items.filter((item) => {
+        const hay = [
+          item.id,
+          item.display_name,
+          item.provider,
+          item.tier_badge,
+          item.context_badge,
+          item.description,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(q);
+      });
+    },
+
+    open9RouterDropdown() {
+      if (this.openDropdown === "popover_9router") {
+        this.closeDropdown("popover_9router");
+        return;
+      }
+      this.openDropdown = "popover_9router";
+      this.$nextTick(() => {
+        const menu = document.getElementById("popover-9router-menu");
+        if (menu && typeof menu.scrollIntoView === "function") {
+          menu.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+        const inp = document.getElementById("nine-router-search-input");
+        if (inp) inp.focus({ preventScroll: true });
+      });
+    },
+
+    select9RouterModel(modelId) {
+      const clean = String(modelId || "").trim();
+      if (!clean) return;
+      this.modelDraft.hermes_prose_model = clean;
+      this.modelDraft.use_9router_for_prose = true;
+      this.nineRouterSearch = "";
+      this.closeDropdown("popover_9router");
+    },
+
     get hasUnsavedModelChanges() {
       if (this.modelDraft.model_fast !== this.modelConfig.model_fast) {
         return true;
@@ -4608,6 +4900,69 @@ function scholarApp() {
     // -----------------------------------------------------------------
     // Editorial Header, Source Metadata & Profile Spec Card Helpers
     // -----------------------------------------------------------------
+
+    get headerModelAssignment() {
+      const use9Router =
+        Boolean(this.modelConfig.use_9router_for_prose) &&
+        this.modelConfig.prose_writer_active_provider === "9router";
+      const isOpenAiCompat =
+        !use9Router &&
+        this.modelConfig.prose_writer_active_provider === "openai_compat" &&
+        Boolean(this.modelConfig.model_prose_writer);
+
+      const proseId = use9Router
+        ? this.modelConfig.hermes_prose_model ||
+          "nousresearch/hermes-3-llama-3.1-70b"
+        : isOpenAiCompat
+          ? this.modelConfig.model_prose_writer
+          : this.modelConfig.model_prose_writer ||
+            this.modelConfig.model_smart ||
+            "gemini-2.5-flash";
+      const proseMeta = use9Router || isOpenAiCompat
+        ? this.get9RouterModelMeta(proseId)
+        : this.getGeminiModelMeta(proseId);
+      const proseVia = use9Router
+        ? "qua 9Router"
+        : isOpenAiCompat
+          ? "OpenAI-compat"
+          : "Fallback Gemini";
+
+      const dataId =
+        this.modelConfig.model_data_code ||
+        this.modelConfig.model_fast ||
+        "gemini-2.5-flash";
+      const dataMeta = this.getGeminiModelMeta(dataId);
+
+      const smartId = this.modelConfig.model_smart || "gemini-2.5-flash";
+      const smartMeta = this.getGeminiModelMeta(smartId);
+
+      const fastId = this.modelConfig.model_fast || "gemini-2.5-flash";
+      const fastMeta = this.getGeminiModelMeta(fastId);
+
+      return {
+        prose: {
+          id: proseId,
+          displayName: proseMeta.display_name || proseId,
+          via: proseVia,
+          is9Router: use9Router,
+        },
+        dataQuant: {
+          id: dataId,
+          displayName: dataMeta.display_name || dataId,
+        },
+        smart: {
+          id: smartId,
+          displayName: smartMeta.display_name || smartId,
+        },
+        fast: {
+          id: fastId,
+          displayName: fastMeta.display_name || fastId,
+        },
+        tooltipTitle: this.apiKeyStatus.configured
+          ? `Prose Writer: ${proseMeta.display_name} (${proseId}, ${proseVia}) | Data & Quant: ${dataMeta.display_name} (${dataId}) | Fallback / Fast: ${smartMeta.display_name} / ${fastMeta.display_name}`
+          : "API keys not configured · Click to set up models & keys",
+      };
+    },
 
     get primaryHeaderModelName() {
       if (

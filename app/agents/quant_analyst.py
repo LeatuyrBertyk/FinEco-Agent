@@ -9,6 +9,7 @@ in `assets/generated/`, and persists verified numbers to `state/quant_results.js
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import logging
 import os
@@ -686,11 +687,11 @@ class QuantAnalystAgent:
         workspace: WorkspacePaths,
     ) -> QuantAnalysisResult | None:
         """Run Stage 2 quantitative analysis if the project has `.csv` or `.xlsx` files."""
-        files = discover_tabular_files(workspace)
+        files = await asyncio.to_thread(discover_tabular_files, workspace)
         if not files:
             return None
 
-        dataset_profiles = inspect_tabular_datasets(files)
+        dataset_profiles = await asyncio.to_thread(inspect_tabular_datasets, files)
         if not dataset_profiles:
             return None
 
@@ -725,7 +726,8 @@ class QuantAnalystAgent:
             analysis_plan = script_resp.analysis_plan.strip()
             script_code = script_resp.script_code.strip()
 
-            ok, err_msg = execute_quant_script_subprocess(
+            ok, err_msg = await asyncio.to_thread(
+                execute_quant_script_subprocess,
                 script_code=script_code,
                 workspace=workspace,
                 data_files=data_files,
@@ -755,7 +757,8 @@ class QuantAnalystAgent:
                 if repaired_resp.analysis_plan.strip():
                     analysis_plan = repaired_resp.analysis_plan.strip()
                 script_code = repaired_resp.script_code.strip()
-                ok, err_msg = execute_quant_script_subprocess(
+                ok, err_msg = await asyncio.to_thread(
+                    execute_quant_script_subprocess,
                     script_code=script_code,
                     workspace=workspace,
                     data_files=data_files,
@@ -780,7 +783,8 @@ class QuantAnalystAgent:
         fallback_charts: list[Path] = []
         if not script_executed:
             used_fallback = True
-            raw_payload, fallback_charts = _run_deterministic_fallback_quant(
+            raw_payload, fallback_charts = await asyncio.to_thread(
+                _run_deterministic_fallback_quant,
                 files=files,
                 workspace=workspace,
                 project=project,

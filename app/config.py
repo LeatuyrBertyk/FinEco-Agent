@@ -901,6 +901,10 @@ class WorkspacePaths:
         return self.state / "research_notes.json"
 
     @property
+    def stage3_checkpoint_json(self) -> Path:
+        return self.state / "stage3_checkpoint.json"
+
+    @property
     def outline_json(self) -> Path:
         return self.state / "outline.json"
 

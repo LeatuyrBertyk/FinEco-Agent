@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import html
 import hashlib
 import io
@@ -1677,7 +1678,8 @@ async def execute_visual_plan(
             chart_filename = (
                 f"chart_{idx + 1:02d}_{slugify(item.purpose, max_length=32)}.png"
             )
-            chart_outcome = generate_matplotlib_chart(
+            chart_outcome = await asyncio.to_thread(
+                generate_matplotlib_chart,
                 script_code=script,
                 workspace=workspace,
                 output_filename=chart_filename,
@@ -1702,7 +1704,8 @@ async def execute_visual_plan(
             diag_filename = (
                 f"diagram_{idx + 1:02d}_{slugify(item.purpose, max_length=32)}.{diagram_format}"
             )
-            diag_outcome = render_mermaid_diagram(
+            diag_outcome = await asyncio.to_thread(
+                render_mermaid_diagram,
                 mermaid_source=mmd_src,
                 workspace=workspace,
                 output_filename=diag_filename,
@@ -1728,7 +1731,8 @@ async def execute_visual_plan(
             diag_filename = (
                 f"diagram_{idx + 1:02d}_{slugify(item.purpose, max_length=32)}.{diagram_format}"
             )
-            diag_outcome = render_graphviz_diagram(
+            diag_outcome = await asyncio.to_thread(
+                render_graphviz_diagram,
                 dot_source=dot_src,
                 workspace=workspace,
                 output_filename=diag_filename,
@@ -1749,7 +1753,8 @@ async def execute_visual_plan(
     # are generated automatically into `assets/generated/` even if Stage 2 omitted explicit scripts.
     if workspace.tabular_summaries_json.is_file():
         existing_gen_paths = {a.relative_path for a in result.generated}
-        auto_charts = generate_economic_charts_from_tabular_summaries(
+        auto_charts = await asyncio.to_thread(
+            generate_economic_charts_from_tabular_summaries,
             workspace=workspace,
             project_id=project_id,
             max_charts=3,

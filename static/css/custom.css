@@ -808,3 +808,111 @@ textarea.split-editor-textarea:focus {
   border-radius: 6px;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
 }
+
+/* =========================================================================
+ * Rich Multi-Line Model Selectors, Badges & Header Routing Tooltip (Flat Slate)
+ * ========================================================================= */
+
+.model-role-row {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background-color: #191b20;
+  border: 1px solid #242830;
+}
+
+.model-rich-trigger {
+  min-height: 42px;
+  align-items: center;
+  gap: 10px;
+}
+
+.model-rich-menu {
+  width: 100%;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+#popover-9router-menu.model-rich-menu {
+  padding: 0;
+  overflow: hidden;
+  max-height: 286px;
+}
+
+.model-rich-option {
+  padding: 9px 11px;
+  border: 1px solid transparent;
+}
+
+.model-rich-option.is-selected {
+  background-color: #282d38;
+  border-color: #3a4152;
+}
+
+.model-spec-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: #171a21;
+  border: 1px solid #323744;
+  color: #cbd5e1;
+  font-family:
+    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.model-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: #232732;
+  border: 1px solid #353b4a;
+  color: #b4bccb;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.model-provider-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: #1f2430;
+  border: 1px solid #364156;
+  color: #9bb5ff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.hermes-preset-btn {
+  background-color: #202227;
+  border-color: #30343d;
+  color: #d1d5db;
+}
+
+.hermes-preset-btn:hover {
+  background-color: #282c34;
+  border-color: #3c4250;
+  color: #eceef2;
+}
+
+.hermes-preset-btn.is-active {
+  background-color: #252a36;
+  border-color: #6b8afd;
+  color: #eceef2;
+}
+
+.header-model-tooltip {
+  background-color: #20232b;
+  border: 1px solid #323744;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+}

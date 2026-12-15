@@ -47,6 +47,7 @@ from app.agents.critic import DEFAULT_MIN_RUBRIC_SCORE, load_critic_logs
 from app.agents.outliner import load_outline, save_outline
 from app.agents.planner import load_execution_plan
 from app.agents.quant_analyst import load_quant_results
+from app.agents.researcher import load_stage3_checkpoint
 from app.agents.writer import (
     count_words,
     load_draft_section,
@@ -131,6 +132,7 @@ from app.services.llm_client import (
     LLMClient,
     LLMConfigurationError,
     call_llm_text,
+    enrich_model_metadata,
     strip_think_tags,
 )
 from app.services.memory_manager import MemoryManager
@@ -169,6 +171,7 @@ logger = logging.getLogger(__name__)
 FileKind = Literal["pdf", "pptx", "md", "txt", "xlsx", "csv", "other"]
 ExportFormat = Literal["pdf", "md", "bib", "zip", "tex", "latex_zip", "docx"]
 SUPPORTED_EXPORT_FORMATS = {"pdf", "md", "bib", "zip", "tex", "latex_zip", "docx"}
+SSE_HEARTBEAT_INTERVAL_SECONDS = 10.0
 
 _BIBTEX_ENTRY_START_RE = re.compile(r"@([A-Za-z]+)\s*\{\s*([^,\s{}]+)\s*,")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -1099,6 +1102,7 @@ def _collect_project_state_snapshot(
         pending_approvals_count=len(pending_approvals),
     )
 
+    stage3_ckpt = load_stage3_checkpoint(workspace)
     return {
         "project": project.model_dump(mode="json"),
         "profile": profile.model_dump(mode="json"),
@@ -1106,6 +1110,16 @@ def _collect_project_state_snapshot(
         "execution_plan": (
             execution_plan.model_dump(mode="json")
             if execution_plan is not None
+            else None
+        ),
+        "stage3_checkpoint": (
+            {
+                "processed_candidates": stage3_ckpt.processed_candidates,
+                "total_candidates": stage3_ckpt.total_candidates,
+                "completed": stage3_ckpt.completed,
+                "updated_at": stage3_ckpt.updated_at,
+            }
+            if stage3_ckpt is not None
             else None
         ),
         "research_notes": [n.model_dump(mode="json") for n in research_notes],
@@ -1514,6 +1528,46 @@ def create_app(
                     project_id,
                     exc,
                 )
+                try:
+                    current_proj = database.get_project(project_id)
+                    if (
+                        current_proj is not None
+                        and current_proj.stage != StageStatus.FAILED
+                    ):
+                        failed_at = current_proj.stage
+                        database.update_project_stage(
+                            project_id,
+                            StageStatus.FAILED,
+                            failed_stage=failed_at,
+                        )
+                        vi_msg = (
+                            f"Pipeline dừng bất ngờ tại {failed_at.value} do lỗi: {exc}. "
+                            'Bấm nút "Resume" trên thanh Header để tiếp tục từ checkpoint gần nhất.'
+                        )
+                        active_orchestrator.event_bus.publish(
+                            project_id,
+                            "log_message",
+                            {
+                                "message": vi_msg,
+                                "level": "error",
+                                "stage": failed_at.value,
+                            },
+                        )
+                        active_orchestrator.event_bus.publish(
+                            project_id,
+                            "error",
+                            {
+                                "stage": StageStatus.FAILED.value,
+                                "failed_stage": failed_at.value,
+                                "message": str(exc),
+                                "vietnamese_message": vi_msg,
+                            },
+                        )
+                except Exception:
+                    logger.exception(
+                        "Failed ensuring FAILED state cleanup for project %s.",
+                        project_id,
+                    )
                 return None
             finally:
                 current = running_tasks.get(project_id)
@@ -1675,22 +1729,43 @@ def create_app(
                 if isinstance(entry, str):
                     mid = entry.strip()
                     owned_by = ""
+                    raw_display = None
+                    raw_desc = None
+                    raw_ctx = None
                 elif isinstance(entry, dict):
                     mid = str(entry.get("id") or entry.get("name") or "").strip()
-                    owned_by = str(entry.get("owned_by") or "").strip()
+                    owned_by = str(
+                        entry.get("owned_by")
+                        or entry.get("provider")
+                        or entry.get("vendor")
+                        or ""
+                    ).strip()
+                    raw_display = entry.get("display_name") or entry.get("displayName")
+                    if not raw_display and entry.get("name") and str(entry.get("name")).strip().lower() != mid.lower():
+                        raw_display = entry.get("name")
+                    raw_desc = entry.get("description")
+                    raw_ctx = (
+                        entry.get("context_length")
+                        or entry.get("context_window")
+                        or entry.get("input_token_limit")
+                        or entry.get("inputTokenLimit")
+                        or entry.get("max_context_length")
+                    )
                 else:
                     continue
                 if not mid or mid in seen:
                     continue
                 seen.add(mid)
-                details.append(
-                    {
-                        "id": mid,
-                        "name": mid,
-                        "owned_by": owned_by,
-                        "is_hermes": "hermes" in mid.lower(),
-                    }
+                enriched = enrich_model_metadata(
+                    mid,
+                    display_name=str(raw_display) if raw_display else None,
+                    api_description=str(raw_desc) if raw_desc else None,
+                    context_length=raw_ctx,
+                    owned_by=owned_by,
                 )
+                enriched["owned_by"] = owned_by
+                enriched["is_hermes"] = "hermes" in mid.lower()
+                details.append(enriched)
 
             # Prioritize models containing `hermes` at the top while keeping deterministic order.
             details.sort(key=lambda item: (0 if item["is_hermes"] else 1, item["id"].lower()))
@@ -3316,11 +3391,20 @@ def create_app(
                     yield ": replay-complete\n\n"
                     return
 
+                heartbeat_interval = float(
+                    getattr(
+                        application.state,
+                        "sse_heartbeat_interval_seconds",
+                        SSE_HEARTBEAT_INTERVAL_SECONDS,
+                    )
+                )
                 while True:
                     if await request.is_disconnected():
                         break
                     try:
-                        event = await asyncio.wait_for(queue.get(), timeout=15.0)
+                        event = await asyncio.wait_for(
+                            queue.get(), timeout=heartbeat_interval
+                        )
                     except asyncio.TimeoutError:
                         yield ": keepalive\n\n"
                         continue

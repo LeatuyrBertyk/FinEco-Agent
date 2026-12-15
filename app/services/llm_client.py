@@ -37,9 +37,12 @@ T = TypeVar("T", bound=BaseModel)
 ThinkingLevelName = Literal["LOW", "MEDIUM", "HIGH"]
 
 RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
-OVERLOAD_HTTP_STATUS_CODES = frozenset({429, 503})
+OVERLOAD_HTTP_STATUS_CODES = frozenset({429, 503, 504})
 MODEL_LIST_CACHE_TTL_SECONDS = 600.0
-DEFAULT_KEY_COOLDOWN_SECONDS = 60.0
+DEFAULT_KEY_COOLDOWN_SECONDS = 30.0
+DEFAULT_HTTPX_TIMEOUT = httpx.Timeout(connect=10.0, read=55.0, write=15.0, pool=10.0)
+FAILOVER_MAX_RETRIES = 2
+FAILOVER_BACKOFF_SCHEDULE: tuple[float, ...] = (2.0, 5.0)
 
 PROSE_WRITER_SCHEMA_NAMES = frozenset(
     {
@@ -54,6 +57,9 @@ DATA_CODE_SCHEMA_NAMES = frozenset(
         "QuantScriptPayload",
         "ExecutionPlan",
         "Outline",
+        "ChapterSkeletonPlan",
+        "ChapterDecompositionPayload",
+        "BatchSourceVerificationPayload",
     }
 )
 
@@ -135,7 +141,7 @@ DEFAULT_SCHEMA_MAX_RETRIES = 3
 DEFAULT_SCHEMA_BASE_DELAY_SECONDS = 1.0
 DEFAULT_SCHEMA_MAX_DELAY_SECONDS = 10.0
 
-DEFAULT_TIMEOUT_SECONDS = 120.0
+DEFAULT_TIMEOUT_SECONDS = 70.0
 
 # Legacy constants preserved for backward compatibility
 DEFAULT_MAX_RETRIES = DEFAULT_SCHEMA_MAX_RETRIES
@@ -816,12 +822,33 @@ def _is_text_generation_gemini_model(
     return True
 
 
+def _is_timeout_exception(exc: Exception) -> bool:
+    """Return True for asyncio, built-in, or httpx timeout errors."""
+    return isinstance(exc, (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException))
+
+
 def _is_transient_exception(exc: Exception) -> bool:
     """Return True for transient network, timeout, rate-limit, or server overload errors."""
     if isinstance(exc, LLMConfigurationError) or _is_model_unavailable_exception(exc):
         return False
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError, OSError)):
+    if isinstance(
+        exc,
+        (
+            TimeoutError,
+            asyncio.TimeoutError,
+            ConnectionError,
+            OSError,
+            httpx.TimeoutException,
+            httpx.ConnectError,
+            httpx.NetworkError,
+            httpx.RemoteProtocolError,
+            LLMTransientError,
+        ),
+    ):
         return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        status_code = exc.response.status_code if exc.response is not None else None
+        return status_code is None or status_code in RETRYABLE_HTTP_STATUS_CODES
     if isinstance(exc, genai_errors.APIError):
         code = getattr(exc, "code", None)
         return code is None or int(code) in RETRYABLE_HTTP_STATUS_CODES
@@ -829,9 +856,12 @@ def _is_transient_exception(exc: Exception) -> bool:
 
 
 def _is_overload_exception(exc: Exception) -> bool:
-    """Return True specifically for 503 UNAVAILABLE or 429 RESOURCE_EXHAUSTED overload errors."""
+    """Return True specifically for 429/503/504 overload errors."""
     if _is_model_unavailable_exception(exc):
         return False
+    if isinstance(exc, httpx.HTTPStatusError):
+        status_code = exc.response.status_code if exc.response is not None else None
+        return status_code is not None and status_code in OVERLOAD_HTTP_STATUS_CODES
     if isinstance(exc, genai_errors.APIError):
         code = getattr(exc, "code", None)
         if code is not None:
@@ -839,9 +869,17 @@ def _is_overload_exception(exc: Exception) -> bool:
         msg = str(exc).upper()
         return any(
             token in msg
-            for token in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")
+            for token in ("503", "504", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "GATEWAY")
         )
+    if isinstance(exc, LLMTransientError):
+        msg = str(exc).upper()
+        return any(token in msg for token in ("429", "503", "504", "TIMEOUT", "OVERLOAD"))
     return False
+
+
+def _is_failover_trigger_exception(exc: Exception) -> bool:
+    """Return True when 429, 503, 504, or Timeout should trigger key cooldown/rotation and cross-provider failover."""
+    return _is_overload_exception(exc) or _is_timeout_exception(exc)
 
 
 def _is_schema_exception(exc: Exception) -> bool:
@@ -874,13 +912,350 @@ def _read_model_field(entry: Any, key: str, default: Any = None) -> Any:
     return getattr(entry, key, default)
 
 
+def _read_model_field_any(entry: Any, keys: Sequence[str], default: Any = None) -> Any:
+    for key in keys:
+        val = _read_model_field(entry, key, None)
+        if val is not None and val != "":
+            return val
+    return default
+
+
 def _extract_supported_actions(entry: Any) -> list[str]:
-    raw_actions = _read_model_field(entry, "supported_actions", None)
-    if raw_actions is None:
-        raw_actions = _read_model_field(entry, "supported_generation_methods", None)
+    raw_actions = _read_model_field_any(
+        entry,
+        ("supported_actions", "supportedActions", "supported_generation_methods", "supportedGenerationMethods"),
+        None,
+    )
     if raw_actions is None:
         return []
     return [str(action).strip() for action in raw_actions if str(action).strip()]
+
+
+_MODEL_PARAM_SIZE_RE = re.compile(r"(?:^|[-_/])(\d+(?:\.\d+)?)[bB](?:$|[-_/:])")
+
+_PROVIDER_ALIAS_MAP: dict[str, str] = {
+    "nousresearch": "NousResearch",
+    "nous": "NousResearch",
+    "openrouter": "OpenRouter",
+    "groq": "Groq",
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "meta-llama": "Meta Llama",
+    "meta": "Meta Llama",
+    "qwen": "Qwen",
+    "alibaba": "Qwen",
+    "deepseek": "DeepSeek",
+    "mistralai": "Mistral AI",
+    "mistral": "Mistral AI",
+    "google": "Google Gemini",
+    "x-ai": "xAI",
+    "xai": "xAI",
+    "cohere": "Cohere",
+    "ollama": "Ollama",
+    "together": "Together AI",
+    "fireworks": "Fireworks AI",
+    "perplexity": "Perplexity",
+}
+
+_UPPERCASE_MODEL_TOKENS = frozenset(
+    {"gpt", "ai", "vl", "r1", "v2", "v3", "v4", "oss", "tts", "it", "fp8", "gguf"}
+)
+
+
+def _format_context_badge(token_limit: Any, model_id: str) -> str:
+    """Format token context window limit (e.g. `1048576 -> '1M ctx'`, `131072 -> '128K ctx'`)."""
+    limit_int: int | None = None
+    if token_limit is not None:
+        try:
+            parsed = int(token_limit)
+            if parsed > 0:
+                limit_int = parsed
+        except (TypeError, ValueError):
+            limit_int = None
+
+    if limit_int is not None:
+        if limit_int >= 1_000_000:
+            millions = limit_int / 1_000_000.0
+            rounded_int = round(millions)
+            if abs(millions - rounded_int) <= 0.12:
+                return f"{rounded_int}M ctx"
+            return f"{millions:.1f}M ctx"
+        if limit_int >= 1_000:
+            # Map common binary powers (131072 -> 128K, 65536 -> 64K, 32768 -> 32K, 16384 -> 16K, 8192 -> 8K)
+            for binary_val, label in (
+                (262_144, "256K ctx"),
+                (131_072, "128K ctx"),
+                (65_536, "64K ctx"),
+                (32_768, "32K ctx"),
+                (16_384, "16K ctx"),
+                (8_192, "8K ctx"),
+            ):
+                if abs(limit_int - binary_val) <= 512:
+                    return label
+            return f"{round(limit_int / 1000)}K ctx"
+        return f"{limit_int} ctx"
+
+    lower = model_id.lower()
+    if lower.startswith("gemini"):
+        if "hydrogen" in lower or "gemini-1.5-pro" in lower:
+            return "2M ctx"
+        return "1M ctx"
+    if any(tok in lower for tok in ("claude-3", "claude-4", "claude-sonnet", "claude-opus", "claude-haiku")):
+        return "200K ctx"
+    if any(
+        tok in lower
+        for tok in (
+            "hermes-3",
+            "hermes-4",
+            "llama-3.1",
+            "llama-3.2",
+            "llama-3.3",
+            "qwen-2.5",
+            "qwen2.5",
+            "qwen3",
+            "gpt-4o",
+            "gpt-4.1",
+            "deepseek",
+            "mistral",
+            "mixtral",
+        )
+    ):
+        return "128K ctx"
+    return ""
+
+
+def _prettify_model_display_name(model_id: str, raw_display_name: str | None = None) -> str:
+    """Return a clean human-readable model display name."""
+    cleaned_raw = str(raw_display_name or "").strip()
+    if cleaned_raw and cleaned_raw.lower() != model_id.strip().lower():
+        return cleaned_raw
+
+    slug = model_id.strip()
+    if "/" in slug:
+        slug = slug.split("/")[-1]
+
+    tag_suffix = ""
+    if ":" in slug:
+        slug, tag = slug.split(":", 1)
+        tag = tag.strip()
+        if tag:
+            tag_suffix = f" ({tag.capitalize()})"
+
+    # Special case: preserve `Flash-Lite` hyphenation nicely
+    slug_norm = re.sub(r"flash[-_]lite", "Flash-Lite", slug, flags=re.IGNORECASE)
+    parts = [p for p in re.split(r"[-_]+", slug_norm) if p]
+    formatted: list[str] = []
+    for part in parts:
+        low = part.lower()
+        if part == "Flash-Lite":
+            formatted.append("Flash-Lite")
+        elif low == "deepseek":
+            formatted.append("DeepSeek")
+        elif low == "gpt":
+            formatted.append("GPT")
+        elif low == "4o":
+            formatted.append("4o")
+        elif low in _UPPERCASE_MODEL_TOKENS:
+            formatted.append(low.upper())
+        elif re.fullmatch(r"\d+(?:\.\d+)?b", low):
+            formatted.append(low.upper())
+        elif re.fullmatch(r"\d+(?:\.\d+)*", low):
+            formatted.append(part)
+        else:
+            formatted.append(part[0].upper() + part[1:])
+    pretty = " ".join(formatted).strip() or model_id
+    # Rejoin `GPT 4o` -> `GPT-4o`, `GPT 4.1` -> `GPT-4.1`
+    pretty = re.sub(r"\bGPT (\d)", r"GPT-\1", pretty)
+    # Rejoin `Flash Lite` -> `Flash-Lite` if split
+    pretty = re.sub(r"\bFlash Lite\b", "Flash-Lite", pretty)
+    return f"{pretty}{tag_suffix}"
+
+
+def _resolve_model_provider(
+    model_id: str,
+    *,
+    provider: str = "",
+    owned_by: str | None = None,
+) -> str:
+    """Infer clean provider label (`Google Gemini`, `NousResearch`, `OpenRouter`, `Groq`, etc.)."""
+    explicit = str(provider or "").strip()
+    if explicit:
+        return explicit
+
+    lower_id = model_id.strip().lower()
+    if lower_id.startswith("gemini"):
+        return "Google Gemini"
+
+    segments = [seg.strip().lower() for seg in lower_id.split("/") if seg.strip()]
+    if len(segments) >= 2:
+        for seg in segments[:-1]:
+            if seg in _PROVIDER_ALIAS_MAP:
+                return _PROVIDER_ALIAS_MAP[seg]
+
+    owner_low = str(owned_by or "").strip().lower()
+    if owner_low:
+        for alias, label in _PROVIDER_ALIAS_MAP.items():
+            if alias == owner_low or alias in owner_low:
+                return label
+
+    if "hermes" in lower_id:
+        return "NousResearch"
+    if "groq" in lower_id:
+        return "Groq"
+    if "openrouter" in lower_id:
+        return "OpenRouter"
+    if "claude" in lower_id:
+        return "Anthropic"
+    if any(tok in lower_id for tok in ("gpt-", "gpt4", "o1-", "o3-")):
+        return "OpenAI"
+    if "llama" in lower_id:
+        return "Meta Llama"
+    if "qwen" in lower_id:
+        return "Qwen"
+    if "deepseek" in lower_id:
+        return "DeepSeek"
+    if "mistral" in lower_id or "mixtral" in lower_id:
+        return "Mistral AI"
+    if "gemma" in lower_id:
+        return "Google"
+
+    if owner_low:
+        return str(owned_by).strip().title()
+    if len(segments) >= 2:
+        return segments[0].replace("-", " ").title()
+    return "9Router"
+
+
+def enrich_model_metadata(
+    model_id: str,
+    *,
+    provider: str = "",
+    display_name: str | None = None,
+    api_description: str | None = None,
+    input_token_limit: Any = None,
+    output_token_limit: Any = None,
+    owned_by: str | None = None,
+    context_length: Any = None,
+) -> dict[str, Any]:
+    """Build rich metadata (`display_name`, `provider`, `tier_badge`, `context_badge`, `description`) for Gemini & 9Router models."""
+    clean_id = normalize_model_name(model_id) if "/" not in model_id or model_id.lower().startswith("models/") else model_id.strip()
+    lower_id = clean_id.lower()
+    resolved_provider = _resolve_model_provider(clean_id, provider=provider, owned_by=owned_by)
+    pretty_name = _prettify_model_display_name(clean_id, raw_display_name=display_name)
+    effective_ctx = input_token_limit if input_token_limit is not None else context_length
+    context_badge = _format_context_badge(effective_ctx, clean_id)
+
+    param_match = _MODEL_PARAM_SIZE_RE.search(clean_id)
+    param_size = f"{param_match.group(1).upper()}B" if param_match else ""
+
+    is_gemini = resolved_provider == "Google Gemini" or lower_id.startswith("gemini")
+    is_preview = any(tok in lower_id for tok in ("preview", "exp", "experimental"))
+
+    if is_gemini:
+        if "lite" in lower_id or "8b" in lower_id:
+            tier_badge = "Ultra-Fast · Low Latency"
+            description = (
+                "Siêu nhẹ, độ trễ thấp và tiết kiệm hạn mức; tối ưu phân loại nhanh, "
+                "kiểm tra trích dẫn và rút trích skill tự động."
+            )
+        elif any(tok in lower_id for tok in ("pro", "hydrogen", "ultra", "thinking")):
+            tier_badge = "Deep Reasoning · Large Context"
+            description = (
+                "Suy luận sâu và ngữ cảnh cực lớn; phù hợp lập dàn ý 2 pha, "
+                "tổng hợp tài liệu dày và phân tích kinh tế phức tạp."
+            )
+        elif "flash" in lower_id:
+            tier_badge = "Balanced · High Quota"
+            description = (
+                "Tốc độ nhanh, đọc bảng PDF tốt, phù hợp chạy code định lượng và xử lý lô tài liệu."
+            )
+        else:
+            tier_badge = "General · Gemini"
+            raw_desc = str(api_description or "").strip()
+            description = (
+                raw_desc
+                if raw_desc and len(raw_desc) <= 160
+                else "Model đa năng Google Gemini hỗ trợ phân tích tài liệu và lập luận học thuật."
+            )
+        if is_preview and "preview" not in tier_badge.lower():
+            tier_badge = f"{tier_badge} · Preview"
+    else:
+        is_hermes = "hermes" in lower_id
+        is_large_prose = any(tok in lower_id for tok in ("405b", "70b", "72b", "123b"))
+        is_light = any(tok in lower_id for tok in ("lite", "8b", "7b", "3b", "mini", "nano", "haiku"))
+        is_deep_reasoning = any(tok in lower_id for tok in ("pro", "hydrogen", "reason", "r1", "o1", "o3"))
+        is_mid_balanced = any(tok in lower_id for tok in ("flash", "32b", "27b", "24b", "14b"))
+        is_flagship_prose = any(tok in lower_id for tok in ("sonnet", "opus", "gpt-4o", "gpt-4.1")) and not is_light
+
+        if is_hermes:
+            if "hermes-4" in lower_id or "hermes4" in lower_id:
+                tier_badge = f"{param_size} · Deep Prose" if param_size else "Deep Prose"
+                description = (
+                    "Lập luận phản biện chiều sâu (Bull-vs-Bear) và viết văn xuôi học thuật kinh tế "
+                    "mạch lạc, tuân thủ chặt cấu trúc dàn ý."
+                )
+            elif is_large_prose:
+                tier_badge = f"{param_size} · Recommended Prose" if param_size else "Recommended Prose"
+                description = (
+                    "Khuyên dùng viết văn xuôi học thuật kinh tế, giọng văn tự nhiên (anti-AI) "
+                    "và lập luận phản biện chiều sâu."
+                )
+            elif is_light:
+                tier_badge = f"{param_size} · Fast / Local" if param_size else "Fast / Local"
+                description = (
+                    "Siêu nhẹ, độ trễ thấp; phù hợp chạy local, chỉnh sửa nhanh đoạn văn "
+                    "hoặc xử lý tác vụ biên tập ngắn."
+                )
+            else:
+                tier_badge = f"{param_size} · Prose Engine" if param_size else "Prose Engine"
+                description = (
+                    "Model họ Hermes chuyên viết văn xuôi kinh tế học thuật và tinh chỉnh diễn đạt qua 9Router."
+                )
+        elif is_large_prose or is_flagship_prose:
+            tier_badge = f"{param_size} · Academic Prose" if param_size else "Pro · Academic Prose"
+            description = (
+                "Viết văn xuôi học thuật kinh tế và lập luận phản biện chiều sâu, "
+                "phù hợp đảm nhiệm vai trò Prose Writer."
+            )
+        elif is_light:
+            tier_badge = f"{param_size} · Low Latency" if param_size else "Light · Low Latency"
+            description = (
+                "Siêu nhẹ, độ trễ thấp; phù hợp phản hồi nhanh, biên tập cục bộ hoặc dự phòng tiết kiệm chi phí."
+            )
+        elif is_deep_reasoning:
+            tier_badge = f"{param_size} · Deep Reasoning" if param_size else "Deep Reasoning"
+            description = (
+                "Suy luận sâu và xử lý lập luận kinh tế phức tạp, phù hợp lập dàn ý và phản biện."
+            )
+        elif is_mid_balanced:
+            tier_badge = f"{param_size} · Balanced" if param_size else "Balanced"
+            description = (
+                "Cân bằng tốc độ và chất lượng diễn đạt học thuật, phù hợp viết nháp kinh tế và dự phòng."
+            )
+        else:
+            tier_badge = f"{param_size} · Prose Ready" if param_size else "Prose Ready"
+            description = (
+                "Model khả dụng qua 9Router; phù hợp viết văn xuôi kinh tế học thuật hoặc dự phòng linh hoạt."
+            )
+
+    result: dict[str, Any] = {
+        "id": clean_id,
+        "name": clean_id,
+        "display_name": pretty_name,
+        "provider": resolved_provider,
+        "tier_badge": tier_badge,
+        "context_badge": context_badge,
+        "description": description,
+    }
+    if param_size:
+        result["param_size"] = param_size
+    if api_description:
+        result["api_description"] = str(api_description).strip()
+    if input_token_limit is not None:
+        result["input_token_limit"] = input_token_limit
+    if output_token_limit is not None:
+        result["output_token_limit"] = output_token_limit
+    return result
 
 
 class LLMClient:
@@ -907,6 +1282,7 @@ class LLMClient:
         min_request_interval_sec: float | None = None,
         key_cooldown_seconds: float = DEFAULT_KEY_COOLDOWN_SECONDS,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        httpx_timeout: httpx.Timeout | None = None,
         jitter: bool = True,
         sleep_fn: SleepFn | None = None,
         pace_sleep_fn: SleepFn | None = None,
@@ -986,6 +1362,16 @@ class LLMClient:
             self.schema_base_delay_seconds, float(schema_max_delay_seconds)
         )
         self.timeout_seconds = max(1.0, float(timeout_seconds))
+        self.httpx_timeout: httpx.Timeout = httpx_timeout or httpx.Timeout(
+            connect=min(10.0, self.timeout_seconds),
+            read=min(55.0, self.timeout_seconds),
+            write=min(15.0, self.timeout_seconds),
+            pool=min(10.0, self.timeout_seconds),
+        )
+        self._explicit_backoff_schedule = (
+            transient_backoff_schedule != DEFAULT_TRANSIENT_BACKOFF_SCHEDULE
+            or base_delay_seconds is not None
+        )
         self.jitter = jitter
         self._sleep: SleepFn = sleep_fn or asyncio.sleep
         self._pace_sleep: SleepFn = pace_sleep_fn or sleep_fn or asyncio.sleep
@@ -1041,6 +1427,27 @@ class LLMClient:
             self._client is not None
             and self._openai_http_client is None
             and "openai_compat_api_key" not in self.settings.model_fields_set
+        ):
+            return False
+        return True
+
+    def _can_use_9router_cross_failover(self) -> bool:
+        """Return True when Gemini peak-hour 429/503/504/Timeout calls can fail over to 9Router (`hermes_prose_model`)."""
+        if (
+            self.settings._is_explicitly_unconfigured_gemini_only()
+            and not self.settings.has_explicit_9router_config
+        ):
+            return False
+        if not bool(self.settings.use_9router_for_prose) and not self.settings.has_explicit_9router_config:
+            return False
+        if not self.settings.resolved_nine_router_base_url or not self.settings.resolved_hermes_prose_model:
+            return False
+        if self.settings.has_openai_compat_fallback and not self.settings.has_explicit_9router_config:
+            return False
+        if (
+            self._client is not None
+            and self._openai_http_client is None
+            and not self.settings.has_explicit_9router_config
         ):
             return False
         return True
@@ -1171,7 +1578,22 @@ class LLMClient:
         if cached is not None:
             return cached
 
-        factory = self._client_factory or (lambda key: genai.Client(api_key=key))
+        def _default_genai_factory(key: str) -> Any:
+            http_options_cls = getattr(genai_types, "HttpOptions", None)
+            if http_options_cls is not None:
+                try:
+                    return genai.Client(
+                        api_key=key,
+                        http_options=http_options_cls(
+                            client_args={"timeout": self.httpx_timeout},
+                            async_client_args={"timeout": self.httpx_timeout},
+                        ),
+                    )
+                except Exception:
+                    pass
+            return genai.Client(api_key=key)
+
+        factory = self._client_factory or _default_genai_factory
         created = factory(api_key)
         self._clients_by_key[api_key] = created
         return created
@@ -1203,7 +1625,7 @@ class LLMClient:
                 self._current_key_index = candidate_idx
                 msg = (
                     f"Gemini API key #{failed_idx + 1} ({_mask_api_key(keys[failed_idx])}) "
-                    f"returned 429/503 on '{active_model}' ({exc}); "
+                    f"returned 429/503/504/Timeout on '{active_model}' ({exc}); "
                     f"placing key in {self.key_cooldown_seconds:.0f}s cooldown and rotating immediately "
                     f"to key #{candidate_idx + 1} ({_mask_api_key(keys[candidate_idx])})."
                 )
@@ -1408,7 +1830,9 @@ class LLMClient:
                 continue
             seen.add(clean_name)
 
-            output_limit = _read_model_field(entry, "output_token_limit", None)
+            output_limit = _read_model_field_any(
+                entry, ("output_token_limit", "outputTokenLimit"), None
+            )
             if not _is_text_generation_gemini_model(
                 clean_name, output_token_limit=output_limit
             ):
@@ -1418,21 +1842,25 @@ class LLMClient:
             if clean_name in self._unusable_models:
                 continue
 
-            display_name = _read_model_field(entry, "display_name", None) or clean_name
-            description = _read_model_field(entry, "description", None) or ""
-            candidates.append(
-                {
-                    "id": clean_name,
-                    "name": clean_name,
-                    "display_name": str(display_name),
-                    "description": str(description),
-                    "input_token_limit": _read_model_field(
-                        entry, "input_token_limit", None
-                    ),
-                    "output_token_limit": output_limit,
-                    "supported_actions": actions,
-                }
+            display_name = _read_model_field_any(
+                entry, ("display_name", "displayName"), None
             )
+            api_description = _read_model_field(entry, "description", None) or ""
+            input_limit = _read_model_field_any(
+                entry, ("input_token_limit", "inputTokenLimit"), None
+            )
+            enriched = enrich_model_metadata(
+                clean_name,
+                provider="Google Gemini",
+                display_name=str(display_name) if display_name is not None else None,
+                api_description=str(api_description),
+                input_token_limit=input_limit,
+                output_token_limit=output_limit,
+            )
+            enriched["input_token_limit"] = input_limit
+            enriched["output_token_limit"] = output_limit
+            enriched["supported_actions"] = actions
+            candidates.append(enriched)
 
         candidates.sort(key=lambda item: _model_sort_key(item["name"]))
 
@@ -1582,6 +2010,7 @@ class LLMClient:
         model: str | None = None,
         is_primary: bool = False,
         is_9router: bool = False,
+        is_cross_failover: bool = False,
     ) -> str:
         """Call an OpenAI-compatible `/chat/completions` endpoint via `httpx` (9Router Hermes, Prose Writer, or Gemini fallback)."""
         resolved_api_key = (
@@ -1664,7 +2093,13 @@ class LLMClient:
             "Content-Type": "application/json",
         }
 
-        if is_9router:
+        if is_cross_failover and is_9router:
+            route_notice = (
+                f"Gemini quá tải/timeout giờ cao điểm; tự động chuyển dự phòng sang 9Router ({model})."
+            )
+            logger.warning("%s", route_notice)
+            self._emit_retry_log(route_notice, level="warning")
+        elif is_9router:
             route_notice = (
                 f"Routing prose task via 9Router ({base_url}, model '{model}')."
             )
@@ -1678,7 +2113,7 @@ class LLMClient:
             self._emit_retry_log(route_notice, level="info")
         else:
             fallback_notice = (
-                f"All Gemini API keys and MODEL_FALLBACKS failed with 429/503; "
+                f"All Gemini API keys and MODEL_FALLBACKS failed with 429/503/504/Timeout; "
                 f"falling back to OpenAI-compatible provider ({base_url}, model '{model}')."
             )
             logger.warning("%s", fallback_notice)
@@ -1691,8 +2126,11 @@ class LLMClient:
                     self._openai_http_client.post(endpoint, json=body, headers=headers),
                     timeout=self.timeout_seconds,
                 )
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as http_client:
-                return await http_client.post(endpoint, json=body, headers=headers)
+            async with httpx.AsyncClient(timeout=self.httpx_timeout) as http_client:
+                return await asyncio.wait_for(
+                    http_client.post(endpoint, json=body, headers=headers),
+                    timeout=self.timeout_seconds,
+                )
 
         response = await _post(payload)
         if response.status_code in {400, 422} and "response_format" in payload:
@@ -1749,14 +2187,19 @@ class LLMClient:
         fn: Callable[[str], Awaitable[Any]],
         *,
         openai_fallback_fn: Callable[[], Awaitable[Any]] | None = None,
+        nine_router_fallback_fn: Callable[[], Awaitable[Any]] | None = None,
     ) -> Any:
-        """Run an async LLM operation with instant 404 skip, multi-key 429/503 rotation, model fallback, and OpenAI-compatible fallback."""
+        """Run an async LLM operation with instant 404 skip, multi-key 429/503/504/Timeout rotation, short backoff, model fallback, and cross-provider failover."""
         normalized_primary = normalize_model_name(primary_model)
         active_model = normalized_primary
         fallback_candidates = self.settings.get_fallback_models(
             current_model=normalized_primary
         )
         all_models = [normalized_primary, *fallback_candidates]
+
+        cross_9router_ready = (
+            nine_router_fallback_fn is not None and self._can_use_9router_cross_failover()
+        )
 
         failed_models: set[str] = set()
         skipped_unavailable_models: set[str] = set()
@@ -1772,6 +2215,10 @@ class LLMClient:
         def _effective_transient_max_attempts() -> int:
             if self._explicit_transient_max_attempts:
                 return self.transient_max_attempts
+            if cross_9router_ready:
+                # Step 2: retry up to 2 times (3 attempts total) with short backoff (2s, 5s)
+                # before failing over to 9Router during peak-hour congestion.
+                return FAILOVER_MAX_RETRIES + 1
             eligible_count = sum(
                 1 for name in all_models if name not in skipped_unavailable_models
             )
@@ -1780,10 +2227,38 @@ class LLMClient:
                 eligible_count * self.fallback_after_failures,
             )
 
+        def _compute_active_transient_delay(
+            retry_index: int, total_attempt_index: int
+        ) -> float:
+            if cross_9router_ready and not self._explicit_backoff_schedule:
+                idx = min(retry_index, len(FAILOVER_BACKOFF_SCHEDULE) - 1)
+                return self._apply_jitter(FAILOVER_BACKOFF_SCHEDULE[idx])
+            return self._compute_transient_backoff(retry_index, total_attempt_index)
+
+        async def _try_cross_provider_failover(last_exc: Exception) -> Any | None:
+            if cross_9router_ready and nine_router_fallback_fn is not None:
+                try:
+                    return await nine_router_fallback_fn()
+                except Exception as nr_exc:
+                    msg = (
+                        f"Chuyển dự phòng sang 9Router cũng gặp lỗi ({type(nr_exc).__name__}: {nr_exc})."
+                    )
+                    logger.warning("%s", msg)
+                    self._emit_retry_log(msg, level="warning")
+                    if openai_fallback_fn is not None and self._can_use_openai_compat_fallback():
+                        return await openai_fallback_fn()
+                    raise LLMTransientError(
+                        f"{operation_name} failed on Gemini ({last_exc}) and 9Router failover ({nr_exc})"
+                    ) from nr_exc
+            if openai_fallback_fn is not None and self._can_use_openai_compat_fallback():
+                return await openai_fallback_fn()
+            return None
+
         transient_failures = 0
         schema_failures = 0
         consecutive_overload_failures = 0
         had_overload_failure = False
+        had_failover_trigger = False
         total_attempts = 0
         configured_key_count = (
             1
@@ -1839,13 +2314,17 @@ class LLMClient:
                         f"{operation_label} failed: {msg}"
                     ) from exc
 
-                # 2) Transient overload (503/429) or network/timeout errors:
-                #    Rotate Gemini API keys immediately on 429/503; slide through MODEL_FALLBACKS;
-                #    finally fall back to OpenAI-compatible provider if configured.
+                # 2) Transient overload (429/503/504) or network/timeout errors:
+                #    Step 1: 30s cooldown & rotate GEMINI_API_KEYS immediately on 429/503/504/Timeout.
+                #    Step 2: Retry with backoff + jitter (2s, 5s when cross-provider failover active).
+                #    Step 3: Cross-provider failover to 9Router (hermes_prose_model) or OpenAI-compatible fallback.
                 if _is_transient_exception(exc):
                     is_overload = _is_overload_exception(exc)
+                    is_failover_trigger = _is_failover_trigger_exception(exc)
                     if is_overload:
                         had_overload_failure = True
+                    if is_failover_trigger:
+                        had_failover_trigger = True
                         tried_for_model = tried_keys_by_model.setdefault(
                             active_model, set()
                         )
@@ -1870,7 +2349,7 @@ class LLMClient:
                                     self._key_cooldown_until.clear()
                                     self._current_key_index = 0
                                     msg = (
-                                        f"All {configured_key_count} Gemini API keys returned 429/503 on "
+                                        f"All {configured_key_count} Gemini API keys returned 429/503/504/Timeout on "
                                         f"'{active_model}'; switching immediately to fallback model '{next_model}'."
                                     )
                                     logger.warning("%s", msg)
@@ -1879,11 +2358,9 @@ class LLMClient:
                                     consecutive_overload_failures = 0
                                     continue
 
-                                if (
-                                    openai_fallback_fn is not None
-                                    and self._can_use_openai_compat_fallback()
-                                ):
-                                    return await openai_fallback_fn()
+                                failover_res = await _try_cross_provider_failover(exc)
+                                if failover_res is not None:
+                                    return failover_res
 
                     transient_failures += 1
                     if is_overload:
@@ -1893,7 +2370,11 @@ class LLMClient:
 
                     effective_max_attempts = _effective_transient_max_attempts()
                     if transient_failures >= effective_max_attempts:
-                        if (
+                        if had_failover_trigger:
+                            failover_res = await _try_cross_provider_failover(exc)
+                            if failover_res is not None:
+                                return failover_res
+                        elif (
                             had_overload_failure
                             and openai_fallback_fn is not None
                             and self._can_use_openai_compat_fallback()
@@ -1912,14 +2393,12 @@ class LLMClient:
                             switched_from = active_model
                             active_model = next_model
                             consecutive_overload_failures = 0
-                        elif (
-                            openai_fallback_fn is not None
-                            and self._can_use_openai_compat_fallback()
-                        ):
-                            # All models in primary + MODEL_FALLBACKS exhausted with 429/503.
-                            return await openai_fallback_fn()
+                        else:
+                            failover_res = await _try_cross_provider_failover(exc)
+                            if failover_res is not None:
+                                return failover_res
 
-                    delay = self._compute_transient_backoff(
+                    delay = _compute_active_transient_delay(
                         transient_failures - 1, total_attempts - 1
                     )
                     if switched_from is not None:
@@ -2041,6 +2520,44 @@ class LLMClient:
                 )
                 return _parse_json_into_schema(repaired_text, response_schema)
 
+        async def _nine_router_fallback() -> T:
+            nr_model = self.settings.resolved_hermes_prose_model
+            raw_text = await self._invoke_openai_compat_chat(
+                contents=contents,
+                system_instruction=system_instruction,
+                response_schema=response_schema,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                base_url=self.settings.resolved_nine_router_base_url,
+                api_key=self.settings.resolved_nine_router_api_key,
+                model=nr_model,
+                is_primary=False,
+                is_9router=True,
+                is_cross_failover=True,
+            )
+            try:
+                return _parse_json_into_schema(raw_text, response_schema)
+            except LLMStructuredOutputError as exc:
+                hint = _format_validation_error_hint(exc, response_schema)
+                repaired_text = await self._invoke_openai_compat_chat(
+                    contents=_append_schema_repair_feedback(
+                        contents,
+                        error_hint=hint,
+                        schema_name=response_schema.__name__,
+                    ),
+                    system_instruction=system_instruction,
+                    response_schema=response_schema,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                    base_url=self.settings.resolved_nine_router_base_url,
+                    api_key=self.settings.resolved_nine_router_api_key,
+                    model=nr_model,
+                    is_primary=False,
+                    is_9router=True,
+                    is_cross_failover=True,
+                )
+                return _parse_json_into_schema(repaired_text, response_schema)
+
         if provider == "9router":
             try:
                 raw_text = await self._invoke_openai_compat_chat(
@@ -2086,8 +2603,8 @@ class LLMClient:
                     fallback_gemini = self.settings.resolved_model_data_code
                     msg = (
                         f"[9Router Fallback] 9Router ({self.settings.resolved_nine_router_base_url}, "
-                        f"model '{routed_model}') failed ({type(exc).__name__}: {exc}); "
-                        f"falling back to Gemini ({fallback_gemini})."
+                        f"model '{routed_model}') gặp lỗi ({type(exc).__name__}: {exc}); "
+                        f"tự động chuyển dự phòng sang Gemini ({fallback_gemini})."
                     )
                     logger.warning("%s", msg)
                     self._emit_retry_log(msg, level="warning")
@@ -2096,6 +2613,7 @@ class LLMClient:
                         fallback_gemini,
                         _call,
                         openai_fallback_fn=None,
+                        nine_router_fallback_fn=None,
                     )
                 raise
 
@@ -2158,6 +2676,7 @@ class LLMClient:
             routed_model,
             _call,
             openai_fallback_fn=_openai_fallback,
+            nine_router_fallback_fn=_nine_router_fallback,
         )
 
     async def generate_text(
@@ -2210,6 +2729,21 @@ class LLMClient:
                 max_output_tokens=max_output_tokens,
             )
 
+        async def _nine_router_text_fallback() -> str:
+            return await self._invoke_openai_compat_chat(
+                contents=contents,
+                system_instruction=system_instruction,
+                response_schema=None,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                base_url=self.settings.resolved_nine_router_base_url,
+                api_key=self.settings.resolved_nine_router_api_key,
+                model=self.settings.resolved_hermes_prose_model,
+                is_primary=False,
+                is_9router=True,
+                is_cross_failover=True,
+            )
+
         if provider == "9router":
             try:
                 return await self._invoke_openai_compat_chat(
@@ -2229,8 +2763,8 @@ class LLMClient:
                     fallback_gemini = self.settings.resolved_model_data_code
                     msg = (
                         f"[9Router Fallback] 9Router ({self.settings.resolved_nine_router_base_url}, "
-                        f"model '{routed_model}') failed ({type(exc).__name__}: {exc}); "
-                        f"falling back to Gemini ({fallback_gemini})."
+                        f"model '{routed_model}') gặp lỗi ({type(exc).__name__}: {exc}); "
+                        f"tự động chuyển dự phòng sang Gemini ({fallback_gemini})."
                     )
                     logger.warning("%s", msg)
                     self._emit_retry_log(msg, level="warning")
@@ -2239,6 +2773,7 @@ class LLMClient:
                         fallback_gemini,
                         _call,
                         openai_fallback_fn=None,
+                        nine_router_fallback_fn=None,
                     )
                 raise
 
@@ -2276,4 +2811,5 @@ class LLMClient:
             routed_model,
             _call,
             openai_fallback_fn=_openai_fallback,
+            nine_router_fallback_fn=_nine_router_text_fallback,
         )

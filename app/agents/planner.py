@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -241,12 +242,21 @@ class PlannerAgent:
                 "using exact column names and values from the Tabular Summaries above."
             )
 
+        if project.target_word_count > 15000:
+            query_budget_hint = "12-16 focused queries (strict maximum 16)"
+        elif project.target_word_count > 10000:
+            query_budget_hint = "8-12 focused queries (strict maximum 12)"
+        elif project.target_word_count > 5000:
+            query_budget_hint = "6-10 focused queries"
+        else:
+            query_budget_hint = "2-5 queries"
+
         parts.extend(
             [
                 "",
                 "# Planning Instructions",
                 "1. Identify `core_concepts_from_slides` anchored strictly to exact `source_file` and `location_label` values listed above.",
-                "2. Propose focused, English academic search strings in `external_research_queries` (2-5 queries) suitable for Crossref, Semantic Scholar, and arXiv to satisfy peer-reviewed evidence and recent-year requirements.",
+                f"2. Propose focused, English academic search strings in `external_research_queries` ({query_budget_hint}) suitable for Crossref, Semantic Scholar, and arXiv to satisfy peer-reviewed evidence and recent-year requirements.",
                 visual_guidance,
                 "4. Never suggest inline Mermaid diagrams; every figure must be a static pre-rendered image.",
             ]
@@ -262,11 +272,13 @@ class PlannerAgent:
         db: Database,
     ) -> ExecutionPlan:
         """Run Stage 2 Planning and persist `state/execution_plan.json`."""
-        local_chunks = db.list_project_chunks(project.id)
-        asset_catalog = load_asset_catalog(workspace, project_id=project.id)
-        extra_notes = _read_optional_input_notes(workspace)
-        tabular_summaries = load_tabular_summaries(workspace)
-        extracted_tables = load_extracted_tables(workspace)
+        local_chunks = await asyncio.to_thread(db.list_project_chunks, project.id)
+        asset_catalog = await asyncio.to_thread(
+            load_asset_catalog, workspace, project_id=project.id
+        )
+        extra_notes = await asyncio.to_thread(_read_optional_input_notes, workspace)
+        tabular_summaries = await asyncio.to_thread(load_tabular_summaries, workspace)
+        extracted_tables = await asyncio.to_thread(load_extracted_tables, workspace)
 
         prompt = self.build_prompt(
             project=project,

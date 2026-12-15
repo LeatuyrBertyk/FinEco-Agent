@@ -858,11 +858,12 @@ def test_resume_api_from_stage5_failed_sec01_skips_stages_1_to_4_and_ui_wiring(
         assert state_data["project"]["stage"] == "FAILED"
         assert state_data["project"]["failed_stage"] == "DRAFTING"
 
-        # 2) UI assets include Resume Pipeline wiring and `failed_stage` stepper handling
+        # 2) UI assets include Resume action wiring and `failed_stage` stepper handling
         index_html = client.get("/").text
         app_js = client.get("/static/js/app.js").text
-        assert "Resume Pipeline" in index_html
+        assert "header-primary-run-btn" in index_html
         assert "resumePipeline()" in index_html
+        assert "Resume" in app_js
         assert "/resume" in app_js
         assert "failed_stage" in app_js
 

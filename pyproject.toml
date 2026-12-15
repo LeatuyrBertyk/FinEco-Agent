@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fineco-agent"
 version = "1.0.0"
-description = "FinEco-Agent (FinEcon ScholarAgent) — Local-First AI + Harness Academic Authoring Workbench for Finance & Economics"
+description = "FinEco Agent — Local-First AI + Harness Academic Authoring Workbench for Finance & Economics"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

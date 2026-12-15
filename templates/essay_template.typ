@@ -1,4 +1,4 @@
-// ScholarAgent Local — Academic Essay Typst Template
+// FinEco Agent — Academic Essay Typst Template
 // UTF-8 & Vietnamese-safe typography with DejaVu Serif / Fira Sans fallback stack.
 // Expects compilation with `--root <workspace_root>` so `../references.bib` and `../assets/...` resolve cleanly.
 

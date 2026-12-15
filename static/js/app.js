@@ -1,5 +1,5 @@
 /**
- * ScholarAgent Local — Alpine.js + HTMX + EventSource SSE Frontend Controller
+ * FinEco Agent — Alpine.js + HTMX + EventSource SSE Frontend Controller
  */
 
 const PIPELINE_STEPS = [
@@ -36,13 +36,13 @@ const RUNNING_STAGES = new Set([
   "EXPORTING",
 ]);
 
-const PANE_STORAGE_KEY = "scholaragent_pane_widths";
-const DEFAULT_PANE_WIDTHS = { left: 276, center: 500 };
+const PANE_STORAGE_KEY = "fineco_agent_pane_widths_v2";
+const DEFAULT_PANE_WIDTHS = { left: 292, center: 520 };
 const PANE_LIMITS = {
-  leftMin: 240,
-  leftMax: 420,
+  leftMin: 260,
+  leftMax: 440,
   centerMin: 360,
-  centerMax: 720,
+  centerMax: 740,
   rightMin: 320,
 };
 
@@ -370,6 +370,7 @@ function scholarApp() {
     showProfileAdvanced: false,
     sidebarCollapsed: false,
     logsExpanded: false,
+    showRawLogs: false,
     expandedSections: {},
     expandedBibtex: {},
     lightboxAsset: null,
@@ -1158,17 +1159,140 @@ function scholarApp() {
       );
     },
 
+    formatSectionLabel(sectionId) {
+      const raw = String(sectionId || "").trim();
+      if (!raw) return "chương";
+      const match = raw.match(/(\d+)/);
+      if (match) {
+        return `mục ${parseInt(match[1], 10)}`;
+      }
+      const sec = (this.drafts || []).find((d) => d.section_id === raw);
+      if (sec?.title) return sec.title;
+      return raw;
+    },
+
+    isNoisyLogMessage(rawMsg, eventType, payload) {
+      if (eventType === "error" || eventType === "awaiting_approval" || eventType === "pdf_compiled") {
+        return false;
+      }
+      if (eventType === "critic_result" || eventType === "stage_started") {
+        return false;
+      }
+      if (eventType === "section_updated") {
+        const st = String(payload?.status || "").toLowerCase();
+        // Avoid duplicating noisy intermediate revising/updated ticks when critic_result already logs scores
+        return st !== "approved" && st !== "failed" && st !== "drafting";
+      }
+      const text = String(rawMsg || "").trim();
+      if (!text) return true;
+      const noisyPattern =
+        /(traceback|stack\s*trace|deterministic=|issues=\d+|tokens_in|tokens_out|cached_tokens|cache_hit|prompt_cache|sha-?256|\[debug\]|\[trace\]|\[retry\]|backoff|retrying|attempt\s+\d+\/\d+|http\s+[45]\d\d|rate\s*limit|sleeping\s+\d|tool_call|agentloop|checkpoint\s+saved|json\s+schema|parsed\s+\d+\s+tokens|^\s*\{.*\}\s*$)/i;
+      return noisyPattern.test(text);
+    },
+
+    summarizeActivityMessage(eventType, payload, rawMsg) {
+      if (eventType === "stage_started") {
+        const stage = String(payload?.stage || "").toUpperCase();
+        const stageLabels = {
+          INPUT: "Đã khởi tạo không gian làm việc",
+          INGESTING: "Đang phân tích và lập chỉ mục tài liệu nguồn",
+          PLANNING: "Đang lập kế hoạch nghiên cứu và phân tích định lượng",
+          RESEARCH: "Đang tìm kiếm và xác thực tài liệu tham khảo",
+          AWAITING_OUTLINE_APPROVAL: "Đã hoàn tất dàn ý, đang chờ phê duyệt",
+          DRAFTING: "Đang biên soạn nội dung các mục",
+          EXPORTING: "Đang tổng hợp và biên dịch tài liệu",
+          EXPORTED: "Hoàn tất biên soạn và xuất bản tài liệu",
+        };
+        return stageLabels[stage] || "Đang chuyển sang bước xử lý tiếp theo";
+      }
+      if (eventType === "section_updated") {
+        const secLabel = this.formatSectionLabel(payload?.section_id);
+        const st = String(payload?.status || "").toLowerCase();
+        const score = payload?.rubric_score;
+        if (st === "approved") {
+          return score !== undefined && score !== null
+            ? `Đã hoàn thiện ${secLabel} (${score}/100 điểm)`
+            : `Đã hoàn thiện ${secLabel}`;
+        }
+        if (st === "drafting") {
+          return `Đang soạn thảo ${secLabel}`;
+        }
+        if (st === "revising") {
+          return `Đang hiệu chỉnh ${secLabel} (lần ${payload?.iteration || 1})`;
+        }
+        if (st === "failed") {
+          return `Chưa đạt ngưỡng kiểm duyệt cho ${secLabel}`;
+        }
+        return `Đã cập nhật ${secLabel}`;
+      }
+      if (eventType === "critic_result") {
+        const secLabel = this.formatSectionLabel(payload?.section_id);
+        const score = payload?.rubric_score;
+        const passed = Boolean(payload?.deterministic_passed) && Number(score) >= 85;
+        if (score !== undefined && score !== null) {
+          return passed
+            ? `Đã kiểm duyệt ${secLabel} (${score}/100 điểm)`
+            : `Kiểm duyệt ${secLabel} đạt ${score}/100 điểm, cần chỉnh sửa`;
+        }
+        return `Đã kiểm duyệt ${secLabel}`;
+      }
+      if (eventType === "awaiting_approval") {
+        const count = Number(payload?.section_count) || 0;
+        return count > 0
+          ? `Đã tạo dàn ý (${count} mục), đang chờ phê duyệt`
+          : "Đã tạo dàn ý, đang chờ phê duyệt";
+      }
+      if (eventType === "pdf_compiled") {
+        return payload?.pdf_compiled
+          ? "Hoàn tất biên soạn và xuất file PDF"
+          : "Hoàn tất biên soạn và xuất file Markdown";
+      }
+      if (eventType === "error") {
+        const firstLine = String(rawMsg || "Đã xảy ra lỗi trong quá trình xử lý")
+          .split(/\r?\n/)[0]
+          .replace(/^(error|exception|pipelineerror)\s*:\s*/i, "")
+          .trim();
+        const clipped =
+          firstLine.length > 110 ? `${firstLine.slice(0, 107)}...` : firstLine;
+        return clipped.toLowerCase().startsWith("lỗi")
+          ? clipped
+          : `Lỗi: ${clipped}`;
+      }
+      const cleaned = this.formatLogText(
+        String(rawMsg || "")
+          .split(/\r?\n/)[0]
+          .replace(/^\[[^\]]+\]\s*/, "")
+          .trim(),
+      );
+      if (!cleaned) return "";
+      return cleaned.length > 120 ? `${cleaned.slice(0, 117)}...` : cleaned;
+    },
+
     formatEventLog(eventType, payload, timestamp, id) {
       const ts = timestamp ? new Date(timestamp) : new Date();
-      const timeStr = Number.isNaN(ts.getTime())
-        ? ""
-        : ts.toLocaleTimeString([], { hour12: false });
+      const validTs = !Number.isNaN(ts.getTime());
+      const timeStr = validTs
+        ? ts.toLocaleTimeString([], { hour12: false })
+        : "";
+      const shortTime = validTs
+        ? ts.toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          })
+        : "--:--";
 
       let level = payload?.level || "info";
       let msg = payload?.message || "";
       if (eventType === "stage_started") {
+        if (String(payload?.stage || "").toUpperCase() === "EXPORTED") {
+          level = "success";
+        }
         msg = msg || `Entered stage ${payload?.stage || ""}`;
       } else if (eventType === "section_updated") {
+        if (payload?.status === "approved") level = "success";
+        else if (payload?.status === "failed") level = "error";
+        else if (payload?.status === "revising") level = "warning";
         msg = `Section ${payload?.section_id}: ${payload?.status || "updated"} (iter ${payload?.iteration || 1}${payload?.rubric_score !== undefined ? `, rubric ${payload.rubric_score}%` : ""})`;
       } else if (eventType === "critic_result") {
         level =
@@ -1177,7 +1301,7 @@ function scholarApp() {
             : "warning";
         msg = `Critic [${payload?.section_id} #${payload?.iteration}]: score=${payload?.rubric_score}/100, deterministic=${payload?.deterministic_passed ? "PASS" : "FAIL"}, issues=${(payload?.issues || []).length}`;
       } else if (eventType === "awaiting_approval") {
-        level = "success";
+        level = "warning";
         msg = `HITL Gate paused: outline "${payload?.title || ""}" (${payload?.section_count || 0} sections) awaiting approval.`;
       } else if (eventType === "pdf_compiled") {
         level = payload?.pdf_compiled ? "success" : "warning";
@@ -1189,17 +1313,45 @@ function scholarApp() {
         msg = payload?.message || "Pipeline error.";
       }
 
+      const isVerbose = this.isNoisyLogMessage(msg, eventType, payload);
+      const summary = this.summarizeActivityMessage(eventType, payload, msg);
+
       return {
         uid: `${id || 0}-${Math.random().toString(36).slice(2, 7)}`,
         time: timeStr,
+        shortTime,
         eventType,
         stage: payload?.failed_stage || payload?.stage || "",
         level,
         message: msg,
+        summary,
+        isVerbose,
       };
     },
 
+    get activityLogs() {
+      const result = [];
+      for (const entry of this.logs) {
+        if (entry.isVerbose || !entry.summary) continue;
+        const prev = result[result.length - 1];
+        if (prev && prev.summary === entry.summary && prev.shortTime === entry.shortTime) {
+          continue;
+        }
+        result.push(entry);
+      }
+      return result;
+    },
+
+    get visibleLogs() {
+      return this.showRawLogs ? this.logs : this.activityLogs;
+    },
+
     get latestLog() {
+      if (this.showRawLogs) {
+        return this.logs.length > 0 ? this.logs[this.logs.length - 1] : null;
+      }
+      const clean = this.activityLogs;
+      if (clean.length > 0) return clean[clean.length - 1];
       return this.logs.length > 0 ? this.logs[this.logs.length - 1] : null;
     },
 
@@ -2855,7 +3007,7 @@ function scholarApp() {
           total,
           label: "Export",
           state: "completed",
-          text: `Stage 6/${total} · Export ✓`,
+          text: `Stage 6/${total} · Export`,
         };
       }
       if (stage === "FAILED") {
@@ -2867,20 +3019,84 @@ function scholarApp() {
           total,
           label: step.label,
           state: "error",
-          text: `Stage ${step.num}/${total} · ${step.label} (Failed)`,
+          text: `Stage ${step.num}/${total} · ${step.label}`,
         };
       }
       const idx = Math.max(0, Math.min(total - 1, STAGE_STEP_INDEX[stage] ?? 0));
       const step = this.steps[idx];
       const state = this.getStepState(idx);
-      const suffix = state === "paused" ? " · Review" : "";
       return {
         stepNum: step.num,
         total,
         label: step.label,
         state,
-        text: `Stage ${step.num}/${total} · ${step.label}${suffix}`,
+        text: `Stage ${step.num}/${total} · ${step.label}`,
       };
+    },
+
+    get primaryPipelineAction() {
+      const stage = this.activeProject?.stage || "INPUT";
+      if (this.isRunning) {
+        return {
+          label: "Running",
+          mode: "running",
+          title: `Đang chạy (${stage})`,
+        };
+      }
+      if (stage === "AWAITING_OUTLINE_APPROVAL") {
+        return {
+          label: "Resume",
+          mode: "review",
+          title: "Duyệt dàn ý để tiếp tục quy trình",
+        };
+      }
+      if (stage === "FAILED") {
+        return {
+          label: "Resume",
+          mode: "resume",
+          title: "Tiếp tục chạy từ checkpoint gần nhất",
+        };
+      }
+      if (stage === "EXPORTED") {
+        return {
+          label: "Rerun",
+          mode: "rerun",
+          title: "Chạy lại toàn bộ quy trình",
+        };
+      }
+      return {
+        label: "Run",
+        mode: "run",
+        title: "Chạy quy trình biên soạn",
+      };
+    },
+
+    handlePrimaryPipelineAction() {
+      if (!this.activeProject || this.isRunning) return;
+      const mode = this.primaryPipelineAction.mode;
+      if (mode === "review") {
+        this.activeTab = "outline";
+        return;
+      }
+      if (mode === "resume") {
+        this.resumePipeline();
+        return;
+      }
+      if (mode === "rerun") {
+        this.runPipeline(true);
+        return;
+      }
+      this.runPipeline(false);
+    },
+
+    get recentSourceFiles() {
+      const files = this.activeProject?.files || [];
+      if (files.length <= 3) return [...files].reverse();
+      return files.slice(-3).reverse();
+    },
+
+    openSourcesTab() {
+      this.activeTab = "citations";
     },
 
     get profileStyleSummary() {

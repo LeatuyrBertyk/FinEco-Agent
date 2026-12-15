@@ -150,7 +150,7 @@ class LLMStructuredOutputError(LLMError):
 
 @runtime_checkable
 class LLMClientProtocol(Protocol):
-    """Minimal async interface required by all ScholarAgent agents."""
+    """Minimal async interface required by all FinEco Agent agents."""
 
     def resolve_model(self, tier: ModelTier) -> str:
         """Return the concrete Gemini model name configured for `tier`."""

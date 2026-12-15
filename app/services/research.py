@@ -25,7 +25,7 @@ CROSSREF_API_URL = "https://api.crossref.org/works"
 SEMANTIC_SCHOLAR_API_URL = "https://api.semanticscholar.org/graph/v1/paper/search"
 ARXIV_API_URL = "https://export.arxiv.org/api/query"
 
-DEFAULT_USER_AGENT = "ScholarAgentLocal/0.2 (Local-First Academic Essay Pipeline)"
+DEFAULT_USER_AGENT = "FinEcoAgent/1.0 (Local-First Academic Essay Pipeline)"
 DEFAULT_TIMEOUT_SECONDS = 15.0
 
 _TITLE_STOPWORDS = frozenset(

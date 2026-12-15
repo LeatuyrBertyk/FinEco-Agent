@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 WIKIMEDIA_API_URL = "https://commons.wikimedia.org/w/api.php"
 DEFAULT_USER_AGENT = (
-    "ScholarAgentLocal/0.2 (https://localhost; local-first academic essay tool)"
+    "FinEcoAgent/1.0 (https://localhost; local-first academic essay tool)"
 )
 DEFAULT_HTTP_TIMEOUT = 15.0
 DEFAULT_MATPLOTLIB_TIMEOUT = 15

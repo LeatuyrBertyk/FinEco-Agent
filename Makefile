@@ -8,15 +8,15 @@ MCP_PORT ?= 8765
 .PHONY: help venv install dev run test eval mcp-stdio mcp-http check-syntax clean
 
 help:
-	@echo "FinEco-Agent — Available Commands:"
+	@echo "FinEco Agent — Available Commands:"
 	@echo "  make venv          Create a fresh Python virtual environment in .venv"
 	@echo "  make install       Install dependencies into .venv (or active Python)"
 	@echo "  make dev           Start FastAPI web UI with auto-reload (http://$(HOST):$(PORT))"
 	@echo "  make run           Start FastAPI web UI in production mode"
 	@echo "  make test          Run full pytest verification suite"
 	@echo "  make eval          Run offline Agentic Harness eval suite (k=3 vs baseline)"
-	@echo "  make mcp-stdio     Run FinEcon MCP Server over stdio transport"
-	@echo "  make mcp-http      Run FinEcon MCP Server over streamable_http (port $(MCP_PORT))"
+	@echo "  make mcp-stdio     Run FinEco Agent MCP Server over stdio transport"
+	@echo "  make mcp-http      Run FinEco Agent MCP Server over streamable_http (port $(MCP_PORT))"
 	@echo "  make check-syntax  Compile-check all Python modules"
 	@echo "  make clean         Remove Python bytecode and pytest caches"
 

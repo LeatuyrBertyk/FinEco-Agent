@@ -1,1 +1,1 @@
-"""Offline Evaluation & Regression Harness for FinEcon Scholar Agentic Engineering."""
+"""Offline Evaluation & Regression Harness for FinEco Agent."""

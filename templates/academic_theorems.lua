@@ -1,4 +1,4 @@
--- Pandoc Lua filter for ScholarAgent Local
+-- Pandoc Lua filter for FinEco Agent
 -- Bridges Academic Markdown fenced theorem divs, cross-references (@sec-/@fig-/@tbl-/@thm-),
 -- and citations across LaTeX (XeLaTeX/BibLaTeX), Typst, and DOCX outputs.
 

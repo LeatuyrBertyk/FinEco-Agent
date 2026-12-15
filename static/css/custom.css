@@ -1,5 +1,5 @@
-/* FinEcon Scholar — Slate Charcoal Editorial Research Workstation
- * Unified low-contrast fatigue-free dark palette with muted status semantics
+/* FinEco Agent — Slate Charcoal Editorial Research Workstation
+ * Unified flat low-contrast dark palette with elevated typography (+2px to +3px)
  */
 
 :root {
@@ -20,10 +20,14 @@
   --border-input: #30343d;
   --border-strong: #3c4250;
 
-  /* Typography */
+  /* Typography Scale (+2px to +3px for comfortable readability) */
   --text-primary: #eceef2;
   --text-secondary: #9ca3af;
   --text-muted: #6b7280;
+  --font-size-meta: 13px;
+  --font-size-label: 13px;
+  --font-size-body: 14px;
+  --font-size-title: 15px;
 
   /* Primary Actions & Subtle Indicators */
   --accent-primary: #e5e7eb;
@@ -63,6 +67,8 @@ html,
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
   font-family:
     "Inter",
     ui-sans-serif,
@@ -74,6 +80,14 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.section-label {
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.35;
 }
 
 code,
@@ -131,7 +145,6 @@ textarea:focus,
 .ed-input:focus {
   outline: none;
   border-color: var(--accent-indicator);
-  box-shadow: 0 0 0 1px rgba(107, 138, 253, 0.2);
 }
 
 input::placeholder,
@@ -380,7 +393,7 @@ body.is-resizing-panes iframe {
   pointer-events: none !important;
 }
 
-/* Drag & Drop Upload Zone */
+/* Drag & Drop Compact Upload Bar (~44px height) */
 .dropzone-idle {
   border: 1px dashed var(--border-strong);
   background-color: var(--bg-inset);
@@ -399,7 +412,33 @@ body.is-resizing-panes iframe {
   background-color: var(--bg-hover);
 }
 
-/* Live Log Console */
+.source-upload-bar {
+  height: 44px;
+  min-height: 44px;
+}
+
+/* Flat 6-Step Mini Stage Progress Bar (Header Pill) */
+.stage-seg-done {
+  background-color: var(--status-ok-text);
+}
+
+.stage-seg-active {
+  background-color: var(--accent-indicator);
+}
+
+.stage-seg-paused {
+  background-color: var(--status-warn-text);
+}
+
+.stage-seg-err {
+  background-color: var(--status-err-text);
+}
+
+.stage-seg-idle {
+  background-color: var(--border-strong);
+}
+
+/* Live Activity Log Console */
 .sse-console {
   background-color: var(--bg-console);
 }

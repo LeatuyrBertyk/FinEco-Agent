@@ -29,7 +29,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Inches, Pt, RGBColor
 from pydantic import BaseModel, Field
 
-from app.config import Settings, WorkspacePaths, get_settings
+from app.config import APP_NAME, Settings, WorkspacePaths, get_settings
 from app.schemas.profile import ProfessorProfile
 from app.schemas.project import Project
 from app.services.research import parse_bibtex_entries
@@ -1001,7 +1001,7 @@ def export_latex(
                 "-M",
                 f"header_title={title_text}",
                 "-M",
-                "author=ScholarAgent Local",
+                f"author={APP_NAME}",
                 "-M",
                 f"date={date_str}",
                 "-M",
@@ -1063,7 +1063,7 @@ def export_latex(
                 "header_title": escape_latex_text(title_text),
                 "title": escape_latex_text(title_text),
                 "subtitle": escape_latex_text(subtitle_text),
-                "author": "ScholarAgent Local",
+                "author": APP_NAME,
                 "date": date_str,
                 "body": body_tex.rstrip(),
                 "has_bibliography": has_bib,
@@ -1514,6 +1514,8 @@ def _export_docx_python_fallback(
     """Build `output/final_essay.docx` directly via `python-docx` when Pandoc is unavailable."""
     warnings: list[str] = []
     doc = Document(str(reference_doc_path))
+    doc.core_properties.author = APP_NAME
+    doc.core_properties.title = project.title
 
     # Remove empty starter paragraphs if any
     for para in list(doc.paragraphs):
@@ -1901,6 +1903,8 @@ def export_docx(
                 f"--from={PANDOC_MARKDOWN_FROM_FORMAT}",
                 f"--reference-doc={ref_doc}",
                 f"--resource-path={resource_path}",
+                "-M",
+                f"author={APP_NAME}",
                 "-M",
                 f"lang={project.language}",
                 "-M",

@@ -780,7 +780,7 @@ class ToolRegistry:
 
 
 # ---------------------------------------------------------------------------
-# Built-In FinEcon Scholar Tool Schemas (4-part Contract, Levels 0-3)
+# Built-In FinEco Agent Tool Schemas (4-part Contract, Levels 0-3)
 # ---------------------------------------------------------------------------
 
 
@@ -944,7 +944,7 @@ def execute_code_mode_quant(
 
 
 # ---------------------------------------------------------------------------
-# Default FinEcon Scholar Toolset Builder
+# Default FinEco Agent Toolset Builder
 # ---------------------------------------------------------------------------
 
 
@@ -962,7 +962,7 @@ def build_finecon_tool_registry(
     trace_logger: TraceLogger | None = None,
     run_id: str = "",
 ) -> ToolRegistry:
-    """Create a fully wired `ToolRegistry` containing all FinEcon Scholar Level 0-3 tools."""
+    """Create a fully wired `ToolRegistry` containing all FinEco Agent Level 0-3 tools."""
     registry = ToolRegistry(
         db=db,
         project_id=project_id,

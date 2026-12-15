@@ -1,1 +1,1 @@
-"""ScholarAgent Local application package."""
+"""FinEco Agent application package."""

@@ -1,4 +1,4 @@
-# AGENTS.md — FinEco-Agent (`Agent = Model + Harness`) Invariant Conventions
+# AGENTS.md — FinEco Agent (`Agent = Model + Harness`) Invariant Conventions
 
 This file defines non-negotiable architectural invariants loaded into the Static Prefix of `PromptCacheBuilder` (`app/services/memory_manager.py`). Keep it concise and deterministic (no timestamps, UUIDs, or secrets).
 

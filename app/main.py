@@ -1,4 +1,4 @@
-"""FastAPI entry point for ScholarAgent Local: 3-Column Dark Slate Web UI, REST API, and SSE streaming."""
+"""FastAPI entry point for FinEco Agent: 3-Column Dark Slate Web UI, REST API, and SSE streaming."""
 
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ from app.agents.planner import load_execution_plan
 from app.agents.quant_analyst import load_quant_results
 from app.agents.writer import count_words, load_draft_section, save_draft_section
 from app.config import (
+    APP_NAME,
     DomainMode,
     Settings,
     WorkspacePaths,
@@ -1179,7 +1180,7 @@ def create_app(
             running_tasks.clear()
 
     application = FastAPI(
-        title="FinEcon ScholarAgent",
+        title=APP_NAME,
         version="1.0.0",
         description="Multi-Agent Finance, Banking, Economics & Business research report platform with Multi-LLM routing, coordinate PDF tables, econometric Python execution, and Bull-vs-Bear debate.",
         lifespan=lifespan,
@@ -1357,7 +1358,7 @@ def create_app(
             request,
             "index.html",
             {
-                "app_title": "FinEcon ScholarAgent",
+                "app_title": APP_NAME,
                 "model_fast": model_cfg["model_fast"],
                 "model_smart": model_cfg["model_smart"],
                 "model_fallbacks": model_cfg["model_fallbacks"],
@@ -3110,13 +3111,13 @@ app = create_app()
 
 
 def main() -> None:
-    """CLI entrypoint for launching the FinEco-Agent FastAPI server."""
+    """CLI entrypoint for launching the FinEco Agent FastAPI server."""
     import argparse
     import uvicorn
 
     settings = get_settings()
     parser = argparse.ArgumentParser(
-        description="FinEco-Agent (FinEcon ScholarAgent) Web Server"
+        description="FinEco Agent Web Server"
     )
     parser.add_argument(
         "--host",

@@ -606,13 +606,18 @@ def test_finecon_presets_branding_multi_llm_api_and_deterministic_guards(
     app = create_app(settings=settings, db=db)
     client = TestClient(app)
 
-    # Homepage branding & upload categories
+    # Homepage branding, compact source upload bar, Activity Log & upload categories
     home = client.get("/")
     assert home.status_code == 200
-    assert "FinEcon ScholarAgent" in home.text
+    assert "FinEco Agent" in home.text
+    assert "FinEcon Scholar" not in home.text
     assert "Data/Code Model (Gemini)" in home.text
     assert "Prose Writer Model" in home.text
     assert "Báo cáo tài chính / Báo cáo vĩ mô" in home.text
+    assert "Thêm nguồn (PDF, CSV, XLSX)" in home.text
+    assert "header-primary-run-btn" in home.text
+    assert "Activity Log" in home.text
+    assert "activity-log-raw-toggle" in home.text
 
     # Persist Multi-LLM router config to SQLite via PUT /api/settings/models
     put_resp = client.put(

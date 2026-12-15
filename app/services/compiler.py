@@ -15,7 +15,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from app.config import Settings, WorkspacePaths, get_settings
+from app.config import APP_NAME, Settings, WorkspacePaths, get_settings
 from app.schemas.pipeline import DraftSection, Outline, ResearchNote
 from app.schemas.profile import ProfessorProfile
 from app.schemas.project import Project
@@ -1172,7 +1172,7 @@ def render_typst_document(
     bib_style = CITATION_STYLE_MAP.get(profile.citation_style, "apa")
     bib_title = "Tài liệu tham khảo" if is_vi else "References"
     figure_supplement = "Hình" if is_vi else "Figure"
-    author_name = "ScholarAgent Local"
+    author_name = APP_NAME
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     meta_line = f"{profile.profile_name} · {profile.citation_style} · {date_str}"
 

@@ -1,4 +1,4 @@
-"""MCP Server exposing FinEcon Scholar local research, financial tables, and citation verification tools.
+"""MCP Server exposing FinEco Agent local research, financial tables, and citation verification tools.
 
 Supports both `stdio` and `streamable_http` transports:
 - Uses `FastMCP` (`mcp.server.fastmcp`) automatically when the `mcp` Python SDK is installed.
@@ -87,15 +87,15 @@ class MCPToolAllowlist:
 
 
 class MCPSearchLocalArgs(SearchLocalSourcesArgs):
-    project_id: str = Field(min_length=1, max_length=64, description="FinEcon Scholar project ID.")
+    project_id: str = Field(min_length=1, max_length=64, description="FinEco Agent project ID.")
 
 
 class MCPQueryTablesArgs(QueryFinancialTablesArgs):
-    project_id: str = Field(min_length=1, max_length=64, description="FinEcon Scholar project ID.")
+    project_id: str = Field(min_length=1, max_length=64, description="FinEco Agent project ID.")
 
 
 class MCPVerifyCitationArgs(VerifyCitationArgs):
-    project_id: str = Field(min_length=1, max_length=64, description="FinEcon Scholar project ID.")
+    project_id: str = Field(min_length=1, max_length=64, description="FinEco Agent project ID.")
 
 
 def build_mcp_registry(
@@ -200,7 +200,7 @@ def build_mcp_registry(
         ToolSpec(
             name="search_local_sources",
             description=(
-                "Searches a FinEcon Scholar project's indexed PDFs, slides, and notes using Hybrid RAG or BM25 full-text search. "
+                "Searches a FinEco Agent project's indexed PDFs, slides, and notes using Hybrid RAG or BM25 full-text search. "
                 "Do NOT use this tool for tabular balance-sheet lookups or BibTeX validation; use query_financial_tables or verify_citation instead. "
                 "Returns a JSON payload containing ranked snippets, source metadata, and abstention status (Side-Effect Level 0: local read)."
             ),
@@ -213,7 +213,7 @@ def build_mcp_registry(
         ToolSpec(
             name="query_financial_tables",
             description=(
-                "Queries extracted financial statement PDF tables and Excel/CSV summary statistics for a FinEcon Scholar project. "
+                "Queries extracted financial statement PDF tables and Excel/CSV summary statistics for a FinEco Agent project. "
                 "Do NOT use this tool for narrative prose lookup or citation checks; use search_local_sources or verify_citation instead. "
                 "Returns a JSON list of matching tables with numeric metrics and Markdown previews (Side-Effect Level 0: local read)."
             ),
@@ -226,7 +226,7 @@ def build_mcp_registry(
         ToolSpec(
             name="verify_citation",
             description=(
-                "Verifies whether a BibTeX citation key exists in a FinEcon Scholar project's references.bib file. "
+                "Verifies whether a BibTeX citation key exists in a FinEco Agent project's references.bib file. "
                 "Do NOT use this tool to retrieve source text passages or financial tables; use search_local_sources or query_financial_tables instead. "
                 "Returns a JSON object indicating existence and canonical citation token (Side-Effect Level 0: local read)."
             ),
@@ -470,7 +470,7 @@ class FinEconMCPServer:
 
     def create_http_app(self) -> FastAPI:
         """Create a Streamable HTTP MCP ASGI app (`POST /mcp`, `GET /mcp/pins`)."""
-        app = FastAPI(title="FinEcon Scholar MCP Server", version=MCP_SERVER_VERSION)
+        app = FastAPI(title="FinEco Agent MCP Server", version=MCP_SERVER_VERSION)
 
         @app.get("/mcp/pins")
         async def get_tool_pins() -> JSONResponse:
@@ -665,7 +665,7 @@ class PinnedMCPClient:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="FinEcon Scholar MCP Server")
+    parser = argparse.ArgumentParser(description="FinEco Agent MCP Server")
     parser.add_argument(
         "--transport",
         choices=("stdio", "streamable_http"),

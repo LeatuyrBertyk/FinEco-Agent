@@ -55,7 +55,7 @@ from app.services.validators import (
 logger = logging.getLogger(__name__)
 
 SECTION_WRITER_SYSTEM_RULES = (
-    "You are SectionWriterAgent, the SOLE authorized writer for FinEcon Scholar (`One-Writer Principle`).\n"
+    "You are SectionWriterAgent, the SOLE authorized writer for FinEco Agent (`One-Writer Principle`).\n"
     "Operate as a bounded ReAct agent with Progressive Disclosure:\n"
     "1. Call `search_local_sources` or `query_financial_tables` BEFORE introducing any empirical figure.\n"
     "2. Call `load_skill` on demand when you need the 26-pattern Humanizer or FinEcon authoring workflow.\n"

@@ -1,6 +1,6 @@
 """Offline Eval & Regression Runner (`python -m evals.run_eval --k 3 --baseline evals/baseline.json`).
 
-Executes all 10 standardized cases in `evals/cases.json` against the real FinEcon Scholar
+Executes all 10 standardized cases in `evals/cases.json` against the real FinEco Agent
 Agentic Harness (`HybridRAGEngine`, `ToolRegistry`, `AgentLoop`, `MemoryManager`,
 `SecurityGuard`, `ProgrammaticVerifier`, `TraceLogger`) in deterministic offline/mock mode,
 computes aggregate KPIs (`Recall@3`, `Citation Accuracy`, `Abstention Rate`, `Trajectory Pass`,
@@ -320,7 +320,7 @@ async def run_single_case_trial(
 
     loop_res = await loop.run(
         goal=case["query"],
-        system_rules="FinEcon Scholar Offline Eval Harness.",
+        system_rules="FinEco Agent Offline Eval Harness.",
         agents_md_text=skills.load_agents_md(),
         model_step_fn=_offline_model_step,
         case_id=case_id,
@@ -562,7 +562,7 @@ def format_eval_report(summary: dict[str, Any]) -> str:
     m = summary["metrics"]
     k = summary["k"]
     lines = [
-        f"=== FinEcon Scholar Agentic Eval Report (cases={summary['total_cases']}, k={k}) ===",
+        f"=== FinEco Agent Eval Report (cases={summary['total_cases']}, k={k}) ===",
         f"{'Metric':<22} | {'Current':>12} | {'Baseline':>12} | {'Status':<10}",
         "-" * 66,
     ]
@@ -629,7 +629,7 @@ def format_eval_report(summary: dict[str, Any]) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="FinEcon Scholar Offline Eval & Regression Runner")
+    parser = argparse.ArgumentParser(description="FinEco Agent Offline Eval & Regression Runner")
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES_PATH)
     parser.add_argument("--k", type=int, default=1, help="Number of repeated trials per case (for pass^k).")
     parser.add_argument("--baseline", type=Path, default=None, help="Optional baseline JSON for regression check.")

@@ -14,6 +14,7 @@ from pydantic import AliasChoices, Field, PrivateAttr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+APP_NAME = "FinEco Agent"
 
 ModelTier = Literal["fast", "smart", "data_code", "prose_writer"]
 TaskRole = Literal["data_code", "prose_writer"]

@@ -993,7 +993,7 @@ class OutlinerAgent:
 
         if on_progress is not None:
             on_progress(
-                f"Stage 4 · Kích hoạt dàn ý 2 pha cho bài dài {project.target_word_count:,} từ (Pha 1: Khung chương)."
+                f"Stage 4 · Starting two-phase outline for {project.target_word_count:,}-word essay (Phase 1: Chapter skeleton)."
             )
 
         # Phase 1: Compact Chapter Skeleton (7-10 chapters totaling 105% words)
@@ -1045,7 +1045,7 @@ class OutlinerAgent:
 
         if on_progress is not None:
             on_progress(
-                f"Stage 4 · Pha 1 hoàn tất ({len(chapters)} chương, tổng {sum(exact_budgets):,} từ). Bắt đầu Pha 2 phân rã tiểu mục..."
+                f"Stage 4 · Phase 1 complete ({len(chapters)} chapters, {sum(exact_budgets):,} target words). Starting Phase 2 decomposition..."
             )
 
         # Phase 2: Bounded concurrent decomposition (`Semaphore(2)`) keeping every JSON < 1,500 tokens
@@ -1101,7 +1101,7 @@ class OutlinerAgent:
                     completed_count += 1
                     if on_progress is not None:
                         on_progress(
-                            f"Stage 4 · Đã phân rã tiểu mục chương {completed_count}/{len(chapters)} ({chapter.id})"
+                            f"Stage 4 · Decomposed chapter {completed_count}/{len(chapters)} ({chapter.id})"
                         )
                 return idx, section
 

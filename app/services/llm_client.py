@@ -1153,89 +1153,59 @@ def enrich_model_metadata(
 
     if is_gemini:
         if "lite" in lower_id or "8b" in lower_id:
-            tier_badge = "Ultra-Fast · Low Latency"
+            tier_badge = "Ultra-Fast · Lightweight"
             description = (
-                "Siêu nhẹ, độ trễ thấp và tiết kiệm hạn mức; tối ưu phân loại nhanh, "
-                "kiểm tra trích dẫn và rút trích skill tự động."
+                "Low-latency model suited for fast verification, citation checks, and local execution."
             )
         elif any(tok in lower_id for tok in ("pro", "hydrogen", "ultra", "thinking")):
-            tier_badge = "Deep Reasoning · Large Context"
+            tier_badge = "Deep Reasoning · Pro"
             description = (
-                "Suy luận sâu và ngữ cảnh cực lớn; phù hợp lập dàn ý 2 pha, "
-                "tổng hợp tài liệu dày và phân tích kinh tế phức tạp."
+                "High-capacity reasoning and large context window for complex outlining and synthesis."
             )
         elif "flash" in lower_id:
             tier_badge = "Balanced · High Quota"
             description = (
-                "Tốc độ nhanh, đọc bảng PDF tốt, phù hợp chạy code định lượng và xử lý lô tài liệu."
+                "Fast throughput and strong table parsing, ideal for PDF extraction and Python quant scripts."
             )
         else:
             tier_badge = "General · Gemini"
-            raw_desc = str(api_description or "").strip()
             description = (
-                raw_desc
-                if raw_desc and len(raw_desc) <= 160
-                else "Model đa năng Google Gemini hỗ trợ phân tích tài liệu và lập luận học thuật."
+                "General-purpose model available via configured API endpoint."
             )
         if is_preview and "preview" not in tier_badge.lower():
             tier_badge = f"{tier_badge} · Preview"
     else:
-        is_hermes = "hermes" in lower_id
-        is_large_prose = any(tok in lower_id for tok in ("405b", "70b", "72b", "123b"))
-        is_light = any(tok in lower_id for tok in ("lite", "8b", "7b", "3b", "mini", "nano", "haiku"))
+        is_light = any(tok in lower_id for tok in ("flash-lite", "lite", "8b", "7b", "3b", "mini", "nano", "haiku"))
+        is_prose_debate = any(
+            tok in lower_id for tok in ("hermes", "70b", "405b", "72b", "123b", "sonnet", "opus")
+        )
         is_deep_reasoning = any(tok in lower_id for tok in ("pro", "hydrogen", "reason", "r1", "o1", "o3"))
-        is_mid_balanced = any(tok in lower_id for tok in ("flash", "32b", "27b", "24b", "14b"))
-        is_flagship_prose = any(tok in lower_id for tok in ("sonnet", "opus", "gpt-4o", "gpt-4.1")) and not is_light
+        is_flash = "flash" in lower_id and not is_light
 
-        if is_hermes:
-            if "hermes-4" in lower_id or "hermes4" in lower_id:
-                tier_badge = f"{param_size} · Deep Prose" if param_size else "Deep Prose"
-                description = (
-                    "Lập luận phản biện chiều sâu (Bull-vs-Bear) và viết văn xuôi học thuật kinh tế "
-                    "mạch lạc, tuân thủ chặt cấu trúc dàn ý."
-                )
-            elif is_large_prose:
-                tier_badge = f"{param_size} · Recommended Prose" if param_size else "Recommended Prose"
-                description = (
-                    "Khuyên dùng viết văn xuôi học thuật kinh tế, giọng văn tự nhiên (anti-AI) "
-                    "và lập luận phản biện chiều sâu."
-                )
-            elif is_light:
-                tier_badge = f"{param_size} · Fast / Local" if param_size else "Fast / Local"
-                description = (
-                    "Siêu nhẹ, độ trễ thấp; phù hợp chạy local, chỉnh sửa nhanh đoạn văn "
-                    "hoặc xử lý tác vụ biên tập ngắn."
-                )
-            else:
-                tier_badge = f"{param_size} · Prose Engine" if param_size else "Prose Engine"
-                description = (
-                    "Model họ Hermes chuyên viết văn xuôi kinh tế học thuật và tinh chỉnh diễn đạt qua 9Router."
-                )
-        elif is_large_prose or is_flagship_prose:
-            tier_badge = f"{param_size} · Academic Prose" if param_size else "Pro · Academic Prose"
+        if is_light:
+            tier_badge = "Ultra-Fast · Lightweight"
             description = (
-                "Viết văn xuôi học thuật kinh tế và lập luận phản biện chiều sâu, "
-                "phù hợp đảm nhiệm vai trò Prose Writer."
+                "Low-latency model suited for fast verification, citation checks, and local execution."
             )
-        elif is_light:
-            tier_badge = f"{param_size} · Low Latency" if param_size else "Light · Low Latency"
+        elif is_prose_debate:
+            tier_badge = "Prose & Debate"
             description = (
-                "Siêu nhẹ, độ trễ thấp; phù hợp phản hồi nhanh, biên tập cục bộ hoặc dự phòng tiết kiệm chi phí."
+                "Instruction-tuned prose engine for natural academic writing and dialectical counter-arguments."
             )
         elif is_deep_reasoning:
-            tier_badge = f"{param_size} · Deep Reasoning" if param_size else "Deep Reasoning"
+            tier_badge = "Deep Reasoning · Pro"
             description = (
-                "Suy luận sâu và xử lý lập luận kinh tế phức tạp, phù hợp lập dàn ý và phản biện."
+                "High-capacity reasoning and large context window for complex outlining and synthesis."
             )
-        elif is_mid_balanced:
-            tier_badge = f"{param_size} · Balanced" if param_size else "Balanced"
+        elif is_flash:
+            tier_badge = "Balanced · High Quota"
             description = (
-                "Cân bằng tốc độ và chất lượng diễn đạt học thuật, phù hợp viết nháp kinh tế và dự phòng."
+                "Fast throughput and strong table parsing, ideal for PDF extraction and Python quant scripts."
             )
         else:
-            tier_badge = f"{param_size} · Prose Ready" if param_size else "Prose Ready"
+            tier_badge = f"{param_size} · General" if param_size else "General"
             description = (
-                "Model khả dụng qua 9Router; phù hợp viết văn xuôi kinh tế học thuật hoặc dự phòng linh hoạt."
+                "General-purpose model available via configured API endpoint."
             )
 
     result: dict[str, Any] = {
@@ -2095,7 +2065,7 @@ class LLMClient:
 
         if is_cross_failover and is_9router:
             route_notice = (
-                f"Gemini quá tải/timeout giờ cao điểm; tự động chuyển dự phòng sang 9Router ({model})."
+                f"Gemini overloaded/timed out; automatically failing over to 9Router ({model})."
             )
             logger.warning("%s", route_notice)
             self._emit_retry_log(route_notice, level="warning")
@@ -2241,7 +2211,7 @@ class LLMClient:
                     return await nine_router_fallback_fn()
                 except Exception as nr_exc:
                     msg = (
-                        f"Chuyển dự phòng sang 9Router cũng gặp lỗi ({type(nr_exc).__name__}: {nr_exc})."
+                        f"9Router failover failed ({type(nr_exc).__name__}: {nr_exc})."
                     )
                     logger.warning("%s", msg)
                     self._emit_retry_log(msg, level="warning")
@@ -2603,8 +2573,8 @@ class LLMClient:
                     fallback_gemini = self.settings.resolved_model_data_code
                     msg = (
                         f"[9Router Fallback] 9Router ({self.settings.resolved_nine_router_base_url}, "
-                        f"model '{routed_model}') gặp lỗi ({type(exc).__name__}: {exc}); "
-                        f"tự động chuyển dự phòng sang Gemini ({fallback_gemini})."
+                        f"model '{routed_model}') failed ({type(exc).__name__}: {exc}); "
+                        f"automatically falling back to Gemini ({fallback_gemini})."
                     )
                     logger.warning("%s", msg)
                     self._emit_retry_log(msg, level="warning")
@@ -2763,8 +2733,8 @@ class LLMClient:
                     fallback_gemini = self.settings.resolved_model_data_code
                     msg = (
                         f"[9Router Fallback] 9Router ({self.settings.resolved_nine_router_base_url}, "
-                        f"model '{routed_model}') gặp lỗi ({type(exc).__name__}: {exc}); "
-                        f"tự động chuyển dự phòng sang Gemini ({fallback_gemini})."
+                        f"model '{routed_model}') failed ({type(exc).__name__}: {exc}); "
+                        f"automatically falling back to Gemini ({fallback_gemini})."
                     )
                     logger.warning("%s", msg)
                     self._emit_retry_log(msg, level="warning")

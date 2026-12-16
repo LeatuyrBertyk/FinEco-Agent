@@ -44,7 +44,7 @@
     </script>
 
     <!-- Editorial Minimalist Workstation Styles -->
-    <link rel="stylesheet" href="/static/css/custom.css?v=slate8" />
+    <link rel="stylesheet" href="/static/css/custom.css?v=slate9" />
 
     <!-- Initial Runtime Model Config (hydrated from SQLite app_settings / .env) -->
     <script>
@@ -66,7 +66,7 @@
 
     <!-- HTMX & Alpine.js (CDN, Zero Build Step) -->
     <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
-    <script src="/static/js/app.js?v=slate8" defer></script>
+    <script src="/static/js/app.js?v=slate9" defer></script>
     <script
       src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"
       defer
@@ -247,7 +247,7 @@
               class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[#2b2f38]"
             >
               <span class="prompt-context-label">
-                Phân công Model đang hoạt động
+                Active Model Assignment
               </span>
               <span
                 class="text-[11px] font-mono px-1.5 py-0.5 rounded border"
@@ -303,7 +303,7 @@
               </div>
             </dl>
             <div class="mt-2 pt-1.5 border-t border-[#242830] text-[11.5px] text-[#6b7280]">
-              Nhấn để cấu hình model và API keys
+              Click to configure models and API keys
             </div>
           </div>
         </div>
@@ -4098,7 +4098,7 @@
                     >Data &amp; Quant</label
                   >
                   <span class="text-[12px] text-[#8b92a2] leading-snug">
-                    Đọc bảng BCTC/PDF dày, trích xuất số liệu &amp; chạy code Python
+                    Financial table parsing, dense PDF extraction &amp; Python quant execution
                   </span>
                 </div>
                 <div
@@ -4225,7 +4225,7 @@
                     >Smart (Fallback)</label
                   >
                   <span class="text-[12px] text-[#8b92a2] leading-snug">
-                    Lập dàn ý 2 pha, suy luận phức tạp &amp; dự phòng khi model chính quá tải
+                    Two-phase outlining, complex reasoning &amp; automatic failover
                   </span>
                 </div>
                 <div
@@ -4352,7 +4352,7 @@
                     >Fast</label
                   >
                   <span class="text-[12px] text-[#8b92a2] leading-snug">
-                    Phân loại nhanh, kiểm tra trích dẫn &amp; rút trích skill tự động
+                    Fast classification, citation checks &amp; automated skill extraction
                   </span>
                 </div>
                 <div
@@ -4692,7 +4692,7 @@
               </label>
             </div>
             <p class="text-[12.5px] text-[#9ca3af] leading-snug">
-              Prose Writer Model · auto-falls back to Gemini on error.
+              Primary prose &amp; debate writer; auto-falls back to Gemini on error.
             </p>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -4763,7 +4763,7 @@
                 >
                 <span
                   class="text-[11.5px] font-mono text-[#8b92a2]"
-                  x-text="nineRouterModels.length > 0 ? `${nineRouterModels.length} model từ 9Router` : 'Chọn nhanh hoặc nhập tự do'"
+                  x-text="nineRouterModels.length > 0 ? `${nineRouterModels.length} model(s) from 9Router` : 'Quick select or enter custom ID'"
                 ></span>
               </div>
 
@@ -4772,26 +4772,29 @@
                 <button
                   type="button"
                   @click="select9RouterModel('nousresearch/hermes-3-llama-3.1-70b')"
+                  title="Hermes-3 70B · Recommended for prose"
                   class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
                   :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-3-llama-3.1-70b' ? 'is-active' : ''"
                 >
-                  Hermes-3 70B · Khuyên dùng viết bài
+                  Hermes-3 70B · Recommended for prose
                 </button>
                 <button
                   type="button"
                   @click="select9RouterModel('nousresearch/hermes-3-llama-3.1-8b')"
+                  title="Hermes-3 8B · Fast / Local"
                   class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
                   :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-3-llama-3.1-8b' ? 'is-active' : ''"
                 >
-                  Hermes-3 8B · Nhanh / Local
+                  Hermes-3 8B · Fast / Local
                 </button>
                 <button
                   type="button"
                   @click="select9RouterModel('nousresearch/hermes-4-70b')"
+                  title="Hermes-4 70B · Deep reasoning"
                   class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
                   :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-4-70b' ? 'is-active' : ''"
                 >
-                  Hermes-4 70B · Lập luận sâu
+                  Hermes-4 70B · Deep reasoning
                 </button>
               </div>
 
@@ -4830,10 +4833,10 @@
                     :aria-expanded="isDropdownOpen('popover_9router')"
                     class="ed-dropdown-trigger w-auto px-3 py-2 text-[12.5px] font-medium shrink-0"
                     :class="isDropdownOpen('popover_9router') ? 'is-open' : ''"
-                    title="Mở danh sách model tìm kiếm được từ 9Router"
+                    title="Browse searchable models from 9Router"
                   >
                     <span
-                      x-text="nineRouterModels.length > 0 ? `Danh sách (${nineRouterModels.length})` : 'Chọn model'"
+                      x-text="nineRouterModels.length > 0 ? `Models (${nineRouterModels.length})` : 'Select model'"
                     ></span>
                     <svg
                       class="w-3.5 h-3.5 text-[#8b92a2] transition-transform shrink-0"
@@ -4865,7 +4868,7 @@
                       id="nine-router-search-input"
                       type="search"
                       x-model="nineRouterSearch"
-                      placeholder="Tìm model theo tên, ID, nhà cung cấp (Hermes, 70B, Claude, Groq...)"
+                      placeholder="Search by name, ID, or provider (Hermes, 70B, Claude, Groq...)"
                       class="ed-input w-full rounded px-2.5 py-1.5 text-[12.5px]"
                     />
                   </div>
@@ -4874,7 +4877,7 @@
                       x-show="filteredNineRouterModelItems.length === 0"
                       class="px-3 py-3 text-center text-[12.5px] text-[#8b92a2]"
                     >
-                      Không tìm thấy model phù hợp với từ khóa.
+                      No models matched your search.
                     </div>
                     <template
                       x-for="item in filteredNineRouterModelItems"
@@ -5853,7 +5856,7 @@
               </div>
             </div>
 
-            <!-- Normalize Text (1-click deterministic cleanup) -->
+            <!-- Normalize Format (1-click deterministic cleanup) -->
             <button
               id="split-editor-normalize-btn"
               type="button"
@@ -5863,7 +5866,7 @@
               title="Apply Sentence case headings, split overused semicolons, and replace long dashes"
             >
               <span
-                x-text="splitEditor.isNormalizing ? 'Normalizing...' : 'Normalize Text'"
+                x-text="splitEditor.isNormalizing ? 'Normalizing...' : 'Normalize Format'"
               ></span>
             </button>
 
@@ -5876,7 +5879,7 @@
               :class="splitEditor.selection.text ? 'is-active' : ''"
               title="Highlight text in the editor to refine with Hermes"
             >
-              <span>AI Refine</span>
+              <span>AI Refine Selection</span>
               <span
                 x-show="splitEditor.selection.text"
                 class="px-1.5 py-0.2 rounded bg-[#6b8afd]/20 text-[#93c5fd] font-mono text-[11px]"

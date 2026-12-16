@@ -359,8 +359,8 @@ class ResearcherAgent:
         capped_queries = cap_research_queries(queries, target_word_count=effective_words)
         if len([q for q in queries if str(q or "").strip()]) > len(capped_queries):
             msg = (
-                f"Stage 3 · Đã giới hạn danh sách truy vấn tìm kiếm xuống {len(capped_queries)} "
-                f"truy vấn tối ưu cho quy mô {effective_words:,} từ."
+                f"Stage 3 · Capped search queries to {len(capped_queries)} "
+                f"optimized queries for {effective_words:,}-word target."
             )
             logger.info("%s", msg)
             if on_progress is not None:
@@ -380,7 +380,7 @@ class ResearcherAgent:
             existing_notes = load_research_notes(workspace.research_notes_json)
             if on_progress is not None:
                 on_progress(
-                    f"Stage 3 · Khôi phục {len(existing_notes)} nguồn tài liệu đã xác thực từ checkpoint."
+                    f"Stage 3 · Restored {len(existing_notes)} verified academic sources from checkpoint."
                 )
             return ResearchResult(
                 queries=checkpoint.queries or capped_queries,
@@ -411,8 +411,8 @@ class ResearcherAgent:
             candidate_pool = list(checkpoint.candidates)
             if on_progress is not None:
                 on_progress(
-                    f"Stage 3 · Tiếp tục kiểm chứng từ checkpoint "
-                    f"({len(verified_fps)}/{len(candidate_pool)} nguồn tài liệu đã xử lý)."
+                    f"Stage 3 · Resuming verification from checkpoint "
+                    f"({len(verified_fps)}/{len(candidate_pool)} academic sources processed)."
                 )
         else:
             remaining_queries = [
@@ -557,7 +557,7 @@ class ResearcherAgent:
 
                     if on_progress is not None and total_candidates > 0:
                         on_progress(
-                            f"Stage 3 · Đã kiểm chứng {processed_counter}/{total_candidates} nguồn tài liệu"
+                            f"Stage 3 · Verified {processed_counter}/{total_candidates} academic sources"
                         )
 
         if batches:

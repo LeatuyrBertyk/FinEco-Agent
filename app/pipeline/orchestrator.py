@@ -524,16 +524,16 @@ class PipelineOrchestrator:
             payload.update(extra)
         return self.event_bus.publish(project_id, "stage_started", payload)
 
-    def _stage_vietnamese_label(self, stage: StageStatus) -> str:
+    def _stage_label(self, stage: StageStatus) -> str:
         mapping = {
-            StageStatus.INPUT: "Stage 1 (Nhập liệu)",
-            StageStatus.INGESTING: "Stage 1 (Nhập liệu & lập chỉ mục)",
-            StageStatus.PLANNING: "Stage 2 (Lập kế hoạch & phân tích định lượng)",
-            StageStatus.RESEARCH: "Stage 3 (Tìm kiếm & kiểm chứng tài liệu)",
-            StageStatus.AWAITING_OUTLINE_APPROVAL: "Stage 4 (Lập dàn ý)",
-            StageStatus.DRAFTING: "Stage 5 (Viết & phản biện bản thảo)",
-            StageStatus.EXPORTING: "Stage 6 (Biên dịch & xuất tài liệu)",
-            StageStatus.EXPORTED: "Stage 6 (Hoàn tất)",
+            StageStatus.INPUT: "Stage 1 (Input)",
+            StageStatus.INGESTING: "Stage 1 (Ingestion & Indexing)",
+            StageStatus.PLANNING: "Stage 2 (Planning & Quant Analysis)",
+            StageStatus.RESEARCH: "Stage 3 (Academic Research & Verification)",
+            StageStatus.AWAITING_OUTLINE_APPROVAL: "Stage 4 (Outlining)",
+            StageStatus.DRAFTING: "Stage 5 (Drafting & Critique)",
+            StageStatus.EXPORTING: "Stage 6 (Compilation & Export)",
+            StageStatus.EXPORTED: "Stage 6 (Completed)",
             StageStatus.FAILED: "Pipeline",
         }
         return mapping.get(stage, stage.value)
@@ -543,28 +543,28 @@ class PipelineOrchestrator:
         workspace: WorkspacePaths | None,
         failed_at: StageStatus,
     ) -> str:
-        """Summarize the latest persisted checkpoint artifacts on disk in Vietnamese."""
+        """Summarize the latest persisted checkpoint artifacts on disk."""
         if workspace is None:
-            return "chưa có checkpoint trên đĩa"
+            return "no disk checkpoint saved yet"
         parts: list[str] = []
         stage3_ckpt = load_stage3_checkpoint(workspace)
         if stage3_ckpt is not None and stage3_ckpt.total_candidates > 0:
             parts.append(
-                f"Stage 3 đã lưu {stage3_ckpt.processed_candidates}/{stage3_ckpt.total_candidates} nguồn tài liệu"
+                f"Stage 3 saved {stage3_ckpt.processed_candidates}/{stage3_ckpt.total_candidates} academic sources"
             )
         if workspace.drafts.is_dir():
             draft_files = list(workspace.drafts.glob("*.md"))
             if draft_files:
-                parts.append(f"Stage 5 đã lưu {len(draft_files)} chương bản thảo")
+                parts.append(f"Stage 5 saved {len(draft_files)} drafted section(s)")
         if not parts:
             if workspace.outline_json.is_file():
-                parts.append("đã lưu dàn ý Stage 4 (state/outline.json)")
+                parts.append("saved Stage 4 outline (state/outline.json)")
             elif workspace.research_notes_json.is_file():
-                parts.append("đã lưu kết quả nghiên cứu Stage 3")
+                parts.append("saved Stage 3 research results")
             elif workspace.execution_plan_json.is_file():
-                parts.append("đã lưu kế hoạch Stage 2 (state/execution_plan.json)")
+                parts.append("saved Stage 2 execution plan (state/execution_plan.json)")
             else:
-                parts.append(f"dừng trước khi hoàn tất {self._stage_vietnamese_label(failed_at)}")
+                parts.append(f"stopped before completing {self._stage_label(failed_at)}")
         return "; ".join(parts)
 
     def _handle_pipeline_failure(
@@ -575,7 +575,7 @@ class PipelineOrchestrator:
         failed_at: StageStatus,
         exc: Exception,
     ) -> None:
-        """Deterministically transition project to FAILED, log Vietnamese checkpoint summary, and unlock Resume."""
+        """Deterministically transition project to FAILED, log English checkpoint summary, and unlock Resume."""
         effective_failed = (
             failed_at if failed_at != StageStatus.FAILED else StageStatus.INPUT
         )
@@ -586,20 +586,20 @@ class PipelineOrchestrator:
         except Exception:
             logger.exception("Failed updating DB stage to FAILED for %s.", project_id)
 
-        stage_label = self._stage_vietnamese_label(effective_failed)
+        stage_label = self._stage_label(effective_failed)
         progress_summary = self._describe_saved_checkpoint_progress(
             workspace, effective_failed
         )
         short_err = " ".join(str(exc).splitlines()).strip()[:260] or type(exc).__name__
-        vi_message = (
-            f"Dừng tại {stage_label} do lỗi: {short_err}. "
-            f"Tiến độ đã lưu: {progress_summary}. "
-            'Bấm nút "Resume" trên thanh Header để tiếp tục ngay từ checkpoint gần nhất.'
+        status_message = (
+            f"Paused at {stage_label} due to error: {short_err}. "
+            f"Progress saved: {progress_summary}. "
+            'Click "Resume" in the header to continue from the latest checkpoint.'
         )
         try:
             self._log(
                 project_id,
-                vi_message,
+                status_message,
                 level="error",
                 stage=effective_failed,
             )
@@ -610,7 +610,7 @@ class PipelineOrchestrator:
                     "stage": StageStatus.FAILED.value,
                     "failed_stage": effective_failed.value,
                     "message": str(exc),
-                    "vietnamese_message": vi_message,
+                    "status_message": status_message,
                     "checkpoint_summary": progress_summary,
                 },
             )
@@ -704,7 +704,7 @@ class PipelineOrchestrator:
         self._transition(
             project.id,
             StageStatus.INGESTING,
-            "Stage 1: Ingesting uploaded PDFs, PPTX slides, Excel/CSV data, and indexing SQLite FTS5.",
+            "Stage 1 · Indexing uploaded sources and extracting tables",
         )
         result = await asyncio.to_thread(
             ingest_project,
@@ -743,7 +743,7 @@ class PipelineOrchestrator:
         self._transition(
             project.id,
             StageStatus.PLANNING,
-            "Stage 2: Running quantitative econometric analysis (if datasets exist) and building ExecutionPlan.",
+            "Stage 2 · Running quantitative analysis and building execution plan",
         )
         tabular_files = discover_tabular_files(workspace)
         if tabular_files:
@@ -807,7 +807,7 @@ class PipelineOrchestrator:
         self._transition(
             project.id,
             StageStatus.RESEARCH,
-            "Stage 3: Running parallel external citation research and visual asset gathering.",
+            "Stage 3 · Searching academic sources and gathering visuals",
         )
 
         async def _citation_branch() -> ResearchResult:
@@ -1011,7 +1011,7 @@ class PipelineOrchestrator:
                     active_stage_ref[0] = StageStatus.AWAITING_OUTLINE_APPROVAL
                     self._log(
                         project.id,
-                        "Stage 4: Generating and validating essay outline before HITL approval.",
+                        "Stage 4 · Generating and validating outline before approval",
                         stage=StageStatus.AWAITING_OUTLINE_APPROVAL,
                     )
                     outliner_kwargs: dict[str, Any] = {
@@ -1088,7 +1088,7 @@ class PipelineOrchestrator:
                     self._transition(
                         project.id,
                         StageStatus.AWAITING_OUTLINE_APPROVAL,
-                        "Stage 4 complete: Outline validated and awaiting user approval.",
+                        "Stage 4 · Outline validated and awaiting approval",
                         extra={"section_count": len(outline.sections)},
                     )
                     self.event_bus.publish(
@@ -1274,7 +1274,7 @@ class PipelineOrchestrator:
                     self._transition(
                         project.id,
                         StageStatus.DRAFTING,
-                        f"Stage 5: Drafting {len(outline.sections)} approved section(s) with Agentic Harness & Verifier.",
+                        f"Stage 5 · Drafting {len(outline.sections)} approved section(s)",
                     )
                     wf_state = WorkflowState.load_latest(self.db, project.id) or WorkflowState(
                         project_id=project.id,
@@ -1710,7 +1710,7 @@ class PipelineOrchestrator:
                     self._transition(
                         project.id,
                         StageStatus.EXPORTING,
-                        "Stage 6: Assembling final Markdown essay and running export compiler.",
+                        "Stage 6 · Compiling essay and generating exports",
                     )
 
                     pdf_compiled = False
@@ -1785,7 +1785,7 @@ class PipelineOrchestrator:
                     self._transition(
                         project.id,
                         StageStatus.EXPORTED,
-                        "Pipeline complete: Final essay exported.",
+                        "Stage 6 · Essay compiled and exported",
                         extra={"final_essay_md_path": str(final_md_path)},
                     )
 

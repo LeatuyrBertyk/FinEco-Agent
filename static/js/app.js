@@ -1409,7 +1409,7 @@ function scholarApp() {
       const text = String(rawMsg || "").trim();
       if (!text) return true;
       if (
-        /(stage\s*[1-6]\s*·|chuyển dự phòng|dừng tại\s+stage|tiến độ đã lưu|cross-provider failover|9router fallback)/i.test(
+        /(stage\s*[1-6]\s*·|paused at\s+stage|progress saved|failing over|falling back|cross-provider failover|9router fallback)/i.test(
           text,
         )
       ) {
@@ -1424,14 +1424,14 @@ function scholarApp() {
       if (eventType === "stage_started") {
         const stage = String(payload?.stage || "").toUpperCase();
         const stageLabels = {
-          INPUT: "Workspace initialized",
-          INGESTING: "Indexing and analyzing source files",
-          PLANNING: "Planning research and running quantitative analysis",
-          RESEARCH: "Searching and verifying academic references",
-          AWAITING_OUTLINE_APPROVAL: "Outline ready, awaiting approval",
-          DRAFTING: "Drafting essay sections",
-          EXPORTING: "Assembling and compiling document",
-          EXPORTED: "Document compiled and exported",
+          INPUT: "Stage 1 · Workspace initialized",
+          INGESTING: "Stage 1 · Indexing uploaded sources",
+          PLANNING: "Stage 2 · Planning research and quantitative analysis",
+          RESEARCH: "Stage 3 · Verifying academic references",
+          AWAITING_OUTLINE_APPROVAL: "Stage 4 · Outline ready, awaiting approval",
+          DRAFTING: "Stage 5 · Drafting essay sections",
+          EXPORTING: "Stage 6 · Compiling and exporting essay",
+          EXPORTED: "Stage 6 · Essay compiled and exported",
         };
         return stageLabels[stage] || "Moving to next pipeline stage";
       }
@@ -4092,25 +4092,25 @@ function scholarApp() {
       if (source === "gemini" || low.startsWith("gemini")) {
         let tierBadge = "General · Gemini";
         let description =
-          "Model đa năng Google Gemini hỗ trợ phân tích tài liệu và lập luận học thuật.";
+          "General-purpose model available via configured API endpoint.";
         let contextBadge = low.includes("hydrogen") ? "2M ctx" : "1M ctx";
         if (low.includes("lite") || low.includes("8b")) {
-          tierBadge = "Ultra-Fast · Low Latency";
+          tierBadge = "Ultra-Fast · Lightweight";
           description =
-            "Siêu nhẹ, độ trễ thấp và tiết kiệm hạn mức; tối ưu phân loại nhanh, kiểm tra trích dẫn và rút trích skill tự động.";
+            "Low-latency model suited for fast verification, citation checks, and local execution.";
         } else if (
           low.includes("pro") ||
           low.includes("hydrogen") ||
           low.includes("ultra") ||
           low.includes("thinking")
         ) {
-          tierBadge = "Deep Reasoning · Large Context";
+          tierBadge = "Deep Reasoning · Pro";
           description =
-            "Suy luận sâu và ngữ cảnh cực lớn; phù hợp lập dàn ý 2 pha, tổng hợp tài liệu dày và phân tích kinh tế phức tạp.";
+            "High-capacity reasoning and large context window for complex outlining and synthesis.";
         } else if (low.includes("flash")) {
           tierBadge = "Balanced · High Quota";
           description =
-            "Tốc độ nhanh, đọc bảng PDF tốt, phù hợp chạy code định lượng và xử lý lô tài liệu.";
+            "Fast throughput and strong table parsing, ideal for PDF extraction and Python quant scripts.";
         }
         if ((low.includes("preview") || low.includes("exp")) && !tierBadge.includes("Preview")) {
           tierBadge = `${tierBadge} · Preview`;
@@ -4151,43 +4151,51 @@ function scholarApp() {
         contextBadge = "128K ctx";
       }
 
-      let tierBadge = paramSize ? `${paramSize} · Prose Ready` : "Prose Ready";
-      let description =
-        "Model khả dụng qua 9Router; phù hợp viết văn xuôi kinh tế học thuật hoặc dự phòng linh hoạt.";
-      if (low.includes("hermes")) {
-        if (low.includes("hermes-4") || low.includes("hermes4")) {
-          tierBadge = paramSize ? `${paramSize} · Deep Prose` : "Deep Prose";
-          description =
-            "Lập luận phản biện chiều sâu (Bull-vs-Bear) và viết văn xuôi học thuật kinh tế mạch lạc, tuân thủ chặt dàn ý.";
-        } else if (low.includes("70b") || low.includes("405b")) {
-          tierBadge = paramSize ? `${paramSize} · Recommended Prose` : "Recommended Prose";
-          description =
-            "Khuyên dùng viết văn xuôi học thuật kinh tế, giọng văn tự nhiên (anti-AI) và lập luận phản biện chiều sâu.";
-        } else if (low.includes("8b") || low.includes("7b") || low.includes("lite")) {
-          tierBadge = paramSize ? `${paramSize} · Fast / Local` : "Fast / Local";
-          description =
-            "Siêu nhẹ, độ trễ thấp; phù hợp chạy local, chỉnh sửa nhanh đoạn văn hoặc xử lý tác vụ biên tập ngắn.";
-        }
-      } else if (
-        low.includes("405b") ||
-        low.includes("70b") ||
-        low.includes("72b") ||
-        low.includes("sonnet") ||
-        low.includes("opus")
-      ) {
-        tierBadge = paramSize ? `${paramSize} · Academic Prose` : "Pro · Academic Prose";
-        description =
-          "Viết văn xuôi học thuật kinh tế và lập luận phản biện chiều sâu, phù hợp đảm nhiệm vai trò Prose Writer.";
-      } else if (
+      const isLight =
+        low.includes("flash-lite") ||
         low.includes("lite") ||
         low.includes("8b") ||
         low.includes("7b") ||
+        low.includes("3b") ||
         low.includes("mini") ||
-        low.includes("haiku")
-      ) {
-        tierBadge = paramSize ? `${paramSize} · Low Latency` : "Light · Low Latency";
+        low.includes("nano") ||
+        low.includes("haiku");
+      const isProseDebate =
+        low.includes("hermes") ||
+        low.includes("70b") ||
+        low.includes("405b") ||
+        low.includes("72b") ||
+        low.includes("123b") ||
+        low.includes("sonnet") ||
+        low.includes("opus");
+      const isDeepReasoning =
+        low.includes("pro") ||
+        low.includes("hydrogen") ||
+        low.includes("reason") ||
+        low.includes("r1") ||
+        low.includes("o1") ||
+        low.includes("o3");
+      const isFlash = low.includes("flash") && !isLight;
+
+      let tierBadge = paramSize ? `${paramSize} · General` : "General";
+      let description =
+        "General-purpose model available via configured API endpoint.";
+      if (isLight) {
+        tierBadge = "Ultra-Fast · Lightweight";
         description =
-          "Siêu nhẹ, độ trễ thấp; phù hợp phản hồi nhanh, biên tập cục bộ hoặc dự phòng tiết kiệm chi phí.";
+          "Low-latency model suited for fast verification, citation checks, and local execution.";
+      } else if (isProseDebate) {
+        tierBadge = "Prose & Debate";
+        description =
+          "Instruction-tuned prose engine for natural academic writing and dialectical counter-arguments.";
+      } else if (isDeepReasoning) {
+        tierBadge = "Deep Reasoning · Pro";
+        description =
+          "High-capacity reasoning and large context window for complex outlining and synthesis.";
+      } else if (isFlash) {
+        tierBadge = "Balanced · High Quota";
+        description =
+          "Fast throughput and strong table parsing, ideal for PDF extraction and Python quant scripts.";
       }
 
       return {
@@ -4228,7 +4236,7 @@ function scholarApp() {
       if (!id) {
         return {
           id: "",
-          display_name: "Chọn hoặc nhập Model ID...",
+          display_name: "Select or enter Model ID...",
           provider: "9Router",
           tier_badge: "",
           context_badge: "",
@@ -4922,7 +4930,7 @@ function scholarApp() {
         ? this.get9RouterModelMeta(proseId)
         : this.getGeminiModelMeta(proseId);
       const proseVia = use9Router
-        ? "qua 9Router"
+        ? "via 9Router"
         : isOpenAiCompat
           ? "OpenAI-compat"
           : "Fallback Gemini";

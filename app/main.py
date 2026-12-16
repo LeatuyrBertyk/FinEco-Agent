@@ -1540,15 +1540,15 @@ def create_app(
                             StageStatus.FAILED,
                             failed_stage=failed_at,
                         )
-                        vi_msg = (
-                            f"Pipeline dừng bất ngờ tại {failed_at.value} do lỗi: {exc}. "
-                            'Bấm nút "Resume" trên thanh Header để tiếp tục từ checkpoint gần nhất.'
+                        err_msg = (
+                            f"Pipeline paused unexpectedly at {failed_at.value} due to error: {exc}. "
+                            'Click "Resume" in the header to continue from the latest checkpoint.'
                         )
                         active_orchestrator.event_bus.publish(
                             project_id,
                             "log_message",
                             {
-                                "message": vi_msg,
+                                "message": err_msg,
                                 "level": "error",
                                 "stage": failed_at.value,
                             },
@@ -1560,7 +1560,7 @@ def create_app(
                                 "stage": StageStatus.FAILED.value,
                                 "failed_stage": failed_at.value,
                                 "message": str(exc),
-                                "vietnamese_message": vi_msg,
+                                "status_message": err_msg,
                             },
                         )
                 except Exception:

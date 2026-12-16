@@ -241,7 +241,7 @@ async def test_llm_client_cross_provider_failover_gemini_to_9router_on_timeout_a
     assert recorded_sleeps == list(FAILOVER_BACKOFF_SCHEDULE)  # [2.0, 5.0]
     assert len(nine_router_calls) == 1
     assert nine_router_calls[0]["model"] == "nousresearch/hermes-3-llama-3.1-70b"
-    assert any("9Router" in msg and "chuyển dự phòng" in msg for _, msg in activity_logs)
+    assert any("9Router" in msg and "failing over" in msg.lower() for _, msg in activity_logs)
 
     # Case B: Multi-key GEMINI_API_KEYS rotates immediately with 30s cooldown before cross-provider failover
     multi_calls: list[tuple[str, str]] = []
@@ -358,7 +358,7 @@ async def test_llm_client_cross_provider_failover_9router_to_gemini_on_timeout_a
     assert "Gemini" in result.content_md
     assert gemini_models_called == ["gemini-2.5-flash"]
     assert any(
-        "9Router" in msg and "Gemini" in msg and "chuyển dự phòng" in msg
+        "9Router" in msg and "Gemini" in msg and "falling back" in msg.lower()
         for lvl, msg in activity_logs
         if lvl == "warning"
     )
@@ -535,7 +535,7 @@ async def test_outliner_activates_two_phase_mode_for_20000_word_essay(
     }
     for canon in profile.rubric_criteria:
         assert canon.criterion in covered_rubric
-    assert any("2 pha" in m for m in progress_msgs)
+    assert any("two-phase" in m.lower() for m in progress_msgs)
     assert workspace.outline_json.is_file()
 
 
@@ -746,14 +746,14 @@ async def test_stage3_midrun_failure_preserves_checkpoint_sets_failed_and_unlock
         assert ckpt.processed_candidates >= 5
         assert len(ckpt.verified_records) >= 5
 
-        # 4) Activity Log received batch progress + Vietnamese failure guidance mentioning Resume
+        # 4) Activity Log received batch progress + English failure guidance mentioning Resume
         log_messages = [
             ev.payload.get("message", "")
             for ev in emitted_events
             if ev.event_type == "log_message"
         ]
-        assert any("Stage 3 · Đã kiểm chứng" in m for m in log_messages)
-        assert any("Dừng tại Stage 3" in m and "Resume" in m for m in log_messages)
+        assert any("Stage 3 · Verified" in m for m in log_messages)
+        assert any("Paused at Stage 3" in m and "Resume" in m for m in log_messages)
         error_events = [ev for ev in emitted_events if ev.event_type == "error"]
         assert len(error_events) == 1
         assert error_events[0].payload["stage"] == "FAILED"

@@ -415,8 +415,8 @@ def test_editor_normalize_text_upload_figure_and_split_editor_ui_markup(tmp_path
         assert "split-editor-redo-btn" in html_doc
         assert "↶" in html_doc
         assert "↷" in html_doc
-        assert "Normalize Text" in html_doc
-        assert "AI Refine" in html_doc
+        assert "Normalize Format" in html_doc
+        assert "AI Refine Selection" in html_doc
         assert "Exit Editor" in html_doc
         assert "Thoát Edit" not in html_doc
         assert "linear-gradient" not in html_doc

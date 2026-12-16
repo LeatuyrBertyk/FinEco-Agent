@@ -121,6 +121,13 @@ LEVEL2_FORBIDDEN_CALLS: frozenset[str] = frozenset(
 )
 
 DEFAULT_RETRY_BACKOFF_SECONDS: tuple[float, ...] = (0.25, 0.5, 1.0)
+EXTERNAL_NETWORK_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "search_academic_papers",
+        "web_search",
+        "fetch_url",
+    }
+)
 
 
 class SideEffectLevel(int, Enum):
@@ -401,6 +408,7 @@ class ToolRegistry:
         security_guard: SecurityGuard | None = None,
         trace_logger: TraceLogger | None = None,
         retry_backoff_seconds: Sequence[float] = DEFAULT_RETRY_BACKOFF_SECONDS,
+        strict_local_only: bool = False,
     ) -> None:
         self._tools: dict[str, ToolSpec] = {}
         self._pinned_hashes: dict[str, str] = {}
@@ -411,6 +419,17 @@ class ToolRegistry:
         self.security_guard = security_guard
         self.trace_logger = trace_logger
         self.retry_backoff_seconds = tuple(retry_backoff_seconds)
+        self.strict_local_only = bool(strict_local_only)
+
+    def _is_external_search_tool(
+        self, tool_name: str, spec: ToolSpec | None = None
+    ) -> bool:
+        """Return True if a tool performs Level-1 external network/academic/web search."""
+        if tool_name in EXTERNAL_NETWORK_TOOL_NAMES:
+            return True
+        if spec is not None and spec.side_effect_level == SideEffectLevel.NETWORK_READ:
+            return True
+        return False
 
     def register(self, spec: ToolSpec, *, expected_pin: str | None = None) -> None:
         """Register a tool and pin its SHA-256 description/schema hash."""
@@ -424,6 +443,12 @@ class ToolRegistry:
 
     @property
     def allowlist(self) -> list[str]:
+        if self.strict_local_only:
+            return sorted(
+                name
+                for name, spec in self._tools.items()
+                if not self._is_external_search_tool(name, spec)
+            )
         return sorted(self._tools.keys())
 
     def get(self, name: str) -> ToolSpec | None:
@@ -448,7 +473,7 @@ class ToolRegistry:
 
     def export_prompt_schemas(self) -> list[dict[str, Any]]:
         """Return deterministically ordered tool schemas suitable for Static Prefix prompt caching."""
-        return [self._tools[name].to_prompt_schema() for name in sorted(self._tools.keys())]
+        return [self._tools[name].to_prompt_schema() for name in self.allowlist]
 
     async def execute(
         self,
@@ -460,6 +485,19 @@ class ToolRegistry:
         """Validate, authorize, execute with classified retry policy, taint-wrap, and trace a tool call."""
         started = time.perf_counter()
         args_dict = dict(raw_args or {})
+
+        # 0. Hard Least-Privilege Guard for Local Sources Only mode
+        if self.strict_local_only and self._is_external_search_tool(
+            tool_name, self._tools.get(tool_name)
+        ):
+            res = ToolResult(
+                ok=False,
+                error="External search is disabled in Local Sources Only mode",
+                hint="Use search_local_sources or query_financial_tables instead.",
+                error_category=ErrorCategory.SECURITY_BLOCKED,
+            )
+            self._emit_tool_trace(tool_name, args_dict, res, started)
+            return res
 
         # 1. Prevent Tool Hallucination: strict Allowlist check
         spec = self._tools.get(tool_name)
@@ -961,6 +999,7 @@ def build_finecon_tool_registry(
     security_guard: SecurityGuard | None = None,
     trace_logger: TraceLogger | None = None,
     run_id: str = "",
+    strict_local_only: bool = False,
 ) -> ToolRegistry:
     """Create a fully wired `ToolRegistry` containing all FinEco Agent Level 0-3 tools."""
     registry = ToolRegistry(
@@ -969,6 +1008,7 @@ def build_finecon_tool_registry(
         run_id=run_id,
         security_guard=security_guard,
         trace_logger=trace_logger,
+        strict_local_only=strict_local_only,
     )
 
     # 1. Level 0: search_local_sources
@@ -1192,21 +1232,22 @@ def build_finecon_tool_registry(
             papers = papers[: max(1, args.limit // 2)]
         return {"query": args.query, "count": len(papers), "papers": papers}
 
-    registry.register(
-        ToolSpec(
-            name="search_academic_papers",
-            description=(
-                "Queries allowlisted academic APIs (Crossref, Semantic Scholar, arXiv, OpenAlex) with a 10s timeout and size cap to discover peer-reviewed papers. "
-                "Do NOT use this tool for uploaded local course PDFs or internal financial spreadsheets; use search_local_sources or query_financial_tables instead. "
-                "Returns a JSON payload of normalized paper metadata wrapped as untrusted external data (Side-Effect Level 1: network read)."
-            ),
-            args_schema=SearchAcademicPapersArgs,
-            examples=[{"query": "monetary policy transmission Vietnam inflation", "limit": 4}],
-            side_effect_level=SideEffectLevel.NETWORK_READ,
-            handler=_handle_search_papers,
-            returns_untrusted_data=True,
+    if not strict_local_only:
+        registry.register(
+            ToolSpec(
+                name="search_academic_papers",
+                description=(
+                    "Queries allowlisted academic APIs (Crossref, Semantic Scholar, arXiv, OpenAlex) with a 10s timeout and size cap to discover peer-reviewed papers. "
+                    "Do NOT use this tool for uploaded local course PDFs or internal financial spreadsheets; use search_local_sources or query_financial_tables instead. "
+                    "Returns a JSON payload of normalized paper metadata wrapped as untrusted external data (Side-Effect Level 1: network read)."
+                ),
+                args_schema=SearchAcademicPapersArgs,
+                examples=[{"query": "monetary policy transmission Vietnam inflation", "limit": 4}],
+                side_effect_level=SideEffectLevel.NETWORK_READ,
+                handler=_handle_search_papers,
+                returns_untrusted_data=True,
+            )
         )
-    )
 
     # 6. Level 2: run_quant_code (Code Mode)
     def _handle_run_quant(args: BaseModel) -> dict[str, Any]:

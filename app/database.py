@@ -107,6 +107,7 @@ class Database:
             ("failed_stage", "TEXT DEFAULT NULL"),
             ("google_doc_id", "TEXT DEFAULT NULL"),
             ("google_doc_url", "TEXT DEFAULT NULL"),
+            ("strict_local_only", "INTEGER DEFAULT 0"),
         )
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
@@ -126,6 +127,7 @@ class Database:
                     target_word_count INTEGER NOT NULL DEFAULT 2500,
                     language TEXT NOT NULL DEFAULT 'vi',
                     custom_instructions TEXT NOT NULL DEFAULT '',
+                    strict_local_only INTEGER NOT NULL DEFAULT 0,
                     stage TEXT NOT NULL DEFAULT 'INPUT',
                     failed_stage TEXT DEFAULT NULL,
                     google_doc_id TEXT DEFAULT NULL,
@@ -492,9 +494,9 @@ class Database:
                 """
                 INSERT INTO projects (
                     id, slug, title, topic, initial_prompt, target_word_count, language,
-                    custom_instructions, stage, failed_stage, created_at, updated_at
+                    custom_instructions, strict_local_only, stage, failed_stage, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
@@ -505,6 +507,7 @@ class Database:
                     payload.target_word_count,
                     payload.language,
                     payload.custom_instructions,
+                    1 if payload.strict_local_only else 0,
                     StageStatus.INPUT.value,
                     None,
                     now,
@@ -526,6 +529,7 @@ class Database:
         target_word_count: int | None = None,
         language: str | None = None,
         custom_instructions: str | None = None,
+        strict_local_only: bool | None = None,
     ) -> Project | None:
         """Update editable project fields (persisting `topic` and `initial_prompt` in sync)."""
         updates: dict[str, Any] = {}
@@ -545,6 +549,8 @@ class Database:
             updates["language"] = language
         if custom_instructions is not None:
             updates["custom_instructions"] = custom_instructions
+        if strict_local_only is not None:
+            updates["strict_local_only"] = 1 if strict_local_only else 0
 
         with self.connect() as conn:
             existing = conn.execute(
@@ -688,6 +694,7 @@ class Database:
                 if language not in {"vi", "en"}:
                     language = "vi"
                 custom_instructions = str(meta.get("custom_instructions") or "")
+                strict_local_only = bool(meta.get("strict_local_only", False))
 
                 # Infer pipeline stage from actual artifacts on disk
                 output_dir = ws_dir / "output"
@@ -744,9 +751,9 @@ class Database:
                     """
                     INSERT INTO projects (
                         id, slug, title, topic, initial_prompt, target_word_count, language,
-                        custom_instructions, stage, failed_stage, created_at, updated_at
+                        custom_instructions, strict_local_only, stage, failed_stage, created_at, updated_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         project_id,
@@ -757,6 +764,7 @@ class Database:
                         target_words,
                         language,
                         custom_instructions,
+                        1 if strict_local_only else 0,
                         stage.value,
                         None,
                         created_at,
@@ -902,6 +910,11 @@ class Database:
             target_word_count=row["target_word_count"],
             language=row["language"],
             custom_instructions=row["custom_instructions"],
+            strict_local_only=(
+                bool(row["strict_local_only"])
+                if "strict_local_only" in row_keys and row["strict_local_only"] is not None
+                else False
+            ),
             stage=StageStatus(row["stage"]),
             failed_stage=failed_stage,
             google_doc_id=row["google_doc_id"] if "google_doc_id" in row_keys else None,

@@ -1991,6 +1991,7 @@ def create_app(
                 "target_word_count": project.target_word_count,
                 "language": project.language,
                 "custom_instructions": project.custom_instructions,
+                "strict_local_only": bool(project.strict_local_only),
                 "stage": project.stage.value,
             }
             (workspace.state / "project_meta.json").write_text(
@@ -2044,6 +2045,7 @@ def create_app(
             target_word_count=payload.target_word_count,
             language=payload.language,
             custom_instructions=payload.custom_instructions,
+            strict_local_only=payload.strict_local_only,
         )
         if updated is None:
             raise HTTPException(
@@ -2555,10 +2557,12 @@ def create_app(
 
         outline = load_outline(workspace)
         target_words = 0
+        section_role: str | None = None
         if outline is not None:
             for sec in outline.sections:
                 if sec.id == clean_sec_id:
                     target_words = int(sec.target_words or 0)
+                    section_role = getattr(sec, "section_role", None)
                     break
 
         verifier = ProgrammaticVerifier()
@@ -2569,6 +2573,8 @@ def create_app(
             workspace=workspace,
             require_retrieval_for_numbers=False,
             language=project.language,
+            section_role=section_role,
+            strict_local_only=bool(project.strict_local_only),
         )
         actual_words = verifier_report.prose_words
 
@@ -2938,6 +2944,42 @@ def create_app(
     # Pipeline Control: Stage 1–4 Run, Outline Gate, Stage 5–6 Resume
     # ------------------------------------------------------------------
 
+    def _enforce_strict_local_input_guard(
+        project: Project,
+        workspace: WorkspacePaths,
+    ) -> None:
+        """Input Guard: block running pipeline in Local Sources Only mode when no source files are uploaded."""
+        if not project.strict_local_only:
+            return
+        disk_files = (
+            [
+                p
+                for p in workspace.inputs.iterdir()
+                if p.is_file() and not p.name.startswith(".")
+            ]
+            if workspace.inputs.is_dir()
+            else []
+        )
+        source_count = max(len(project.files), len(disk_files))
+        if source_count == 0:
+            guard_msg = (
+                "Local-only mode requires at least one uploaded source file. "
+                "Upload a document or disable Local Sources Only."
+            )
+            active_orchestrator.event_bus.publish(
+                project.id,
+                "log_message",
+                {
+                    "message": guard_msg,
+                    "level": "error",
+                    "stage": project.stage.value,
+                },
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=guard_msg,
+            )
+
     @application.post("/api/projects/{project_id}/run")
     async def run_pipeline_to_outline_gate(
         project_id: str,
@@ -2945,6 +2987,7 @@ def create_app(
         background: bool = Query(default=True),
     ) -> JSONResponse:
         project, workspace = _require_project(project_id)
+        _enforce_strict_local_input_guard(project, workspace)
         force_restart = payload.force_restart if payload is not None else False
         resuming_drafting = (
             not force_restart
@@ -3052,6 +3095,7 @@ def create_app(
         background: bool = Query(default=True),
     ) -> JSONResponse:
         project, workspace = _require_project(project_id)
+        _enforce_strict_local_input_guard(project, workspace)
         force_restart = payload.force_restart if payload is not None else False
         target_stage = (
             StageStatus.INPUT

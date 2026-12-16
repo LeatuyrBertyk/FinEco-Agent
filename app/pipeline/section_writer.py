@@ -24,6 +24,7 @@ from app.agents.writer import (
     build_section_role_instructions,
     count_words,
     extract_rolling_summary,
+    load_strict_local_grounding_skill,
     sanitize_humanizer_tells,
 )
 from app.config import Settings, WorkspacePaths, get_settings
@@ -136,6 +137,7 @@ class SectionWriterAgent:
         security_guard: SecurityGuard,
         trace_logger: TraceLogger,
         run_id: str,
+        strict_local_only: bool = False,
     ) -> ToolRegistry:
         return build_finecon_tool_registry(
             db=self.db,
@@ -147,6 +149,7 @@ class SectionWriterAgent:
             security_guard=security_guard,
             trace_logger=trace_logger,
             run_id=run_id,
+            strict_local_only=strict_local_only,
         )
 
     async def research_and_draft_section(
@@ -194,6 +197,7 @@ class SectionWriterAgent:
             security_guard=active_security,
             trace_logger=active_trace,
             run_id=active_trace.run_id,
+            strict_local_only=bool(project.strict_local_only),
         )
 
         # Ensure a deterministic local source lookup happens in trace so D5 trajectory is grounded
@@ -218,9 +222,22 @@ class SectionWriterAgent:
 
         agents_md = self.skill_manager.load_agents_md()
         tier1_skills = self.skill_manager.render_tier1_index_prompt()
+        strict_local_block = ""
+        if project.strict_local_only:
+            try:
+                strict_doc = self.skill_manager.load_skill("strict-local-grounding")
+                strict_body = strict_doc.body.strip()
+            except Exception:
+                strict_body = load_strict_local_grounding_skill(self.settings)
+            if strict_body:
+                strict_local_block = (
+                    "\n\n# AUTO-LOADED SKILL: strict-local-grounding (LOCAL SOURCES ONLY MODE)\n"
+                    + strict_body
+                )
         combined_static_rules = (
             SECTION_WRITER_SYSTEM_RULES
             + ("\n\n" + tier1_skills if tier1_skills else "")
+            + strict_local_block
         )
 
         goal_text = (
@@ -237,7 +254,7 @@ class SectionWriterAgent:
             constraints = [
                 "Write strictly 1 concise paragraph of 180-250 words covering Context -> Objective -> Methodology & Data -> Main Findings & Implications.",
                 "Add a `**Từ khóa:**` (vi) or `**Keywords:**` (en) line below the paragraph with 4-5 specialized comma-separated domain terms.",
-                "STRICTLY ZERO `[@CiteKey]` citations inside Abstract.",
+                "Keep citations concise inside Abstract: 0-2 [@CiteKey] max (1-2 foundational citations at most; NEVER >= 3).",
                 "Zero long dashes (—/–) and no subheadings, tables, figures, or bullet lists.",
             ]
         else:
@@ -248,6 +265,14 @@ class SectionWriterAgent:
                 "Zero long dashes (—/–) and Vietnamese Sentence case headings preserving proper nouns/acronyms.",
                 "Abstain explicitly if local sources lack a requested number.",
             ]
+            if section_role in {"introduction", "conclusion"}:
+                constraints.append(
+                    f"Keep citations concise in `{section_role}`: 0-2 [@CiteKey] max (1-2 foundational citations at most; NEVER >= 3)."
+                )
+        if project.strict_local_only:
+            constraints.append(
+                "LOCAL SOURCES ONLY: Cite ONLY uploaded local source keys; external search is disabled and external citations are forbidden."
+            )
 
         loop_result: AgentLoopResult
         draft_md = ""

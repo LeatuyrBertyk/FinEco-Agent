@@ -371,7 +371,7 @@ class MockPipelineLLM:
                 "Ở góc độ phản biện, cách tiếp cận này phụ thuộc chặt chẽ vào kiến trúc SRAM của GPU thế hệ mới. "
                 f"{sec2_filler}\n\n"
                 "Những đánh đổi kỹ thuật cần lưu ý:\n\n"
-                "- Giảm độ trễ suy luận rõ rệt trên chuỗi dài [@Dao2022Flashattention].\n"
+                "- Giảm độ trễ suy luận rõ rệt trên chuỗi dài.\n"
                 "- Tăng độ phức tạp khi bảo trì nhân CUDA tùy biến.\n"
                 f"{figs_block}\n"
             )

@@ -2,10 +2,10 @@
 
 Verifies all programmatic DoD criteria deterministically without trusting model self-reports:
 - D0_academic_structure (Full Essay State): Verifies 5-tier academic paper structure:
-  (1) leading unnumbered Abstract (140-300 words, Keywords/Từ khóa line, zero `[@...]` citations),
-  (2) numbered section `1.` Introduction mentioning research objective/scope,
+  (1) leading unnumbered Abstract (140-300 words, Keywords/Từ khóa line, <= 2 `[@...]` citations),
+  (2) numbered section `1.` Introduction mentioning research objective/scope (<= 2 `[@...]` citations),
   (3) numbered section `2.` Theoretical Framework & Core Concepts,
-  (4) final numbered section `N.` Conclusion mentioning key findings, implications/recommendations, and limitations.
+  (4) final numbered section `N.` Conclusion mentioning key findings, implications/recommendations, and limitations (<= 2 `[@...]` citations).
 - D1 (State): Section prose word count lies strictly within `92%–112%` of target budget.
 - D2 (State): 100% of `[@CiteKey]` tokens exist in `references.bib` (zero raw filename citations).
 - D3 (State): 0 verbatim unquoted n-gram overlaps `>= 7` words against source texts; direct quote ratio `<= 12%`.
@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from app.config import WorkspacePaths
 from app.schemas.pipeline import Outline
+from app.services.ingestion import load_source_metadata
 from app.services.research import extract_bibtex_keys
 from app.services.security import detect_prompt_injection
 from app.services.trace import TraceLogger, TraceSpan, load_trace_spans
@@ -42,6 +43,10 @@ from app.services.validators import (
 # Deterministic thresholds
 DOD_ABSTRACT_MIN_WORDS = 140
 DOD_ABSTRACT_MAX_WORDS = 300
+DOD_FRAMING_SECTION_MAX_CITATIONS = 2
+FRAMING_CITATION_CAPPED_ROLES: frozenset[str] = frozenset(
+    {"abstract", "introduction", "conclusion"}
+)
 DOD_WORD_MIN_RATIO = 0.92
 DOD_WORD_MAX_RATIO = 1.12
 DOD_NGRAM_SIZE = 7
@@ -147,6 +152,35 @@ def _tokenize(text: str) -> list[str]:
     return [w.lower() for w in _WORD_RE.findall(text or "")]
 
 
+def count_section_citations(markdown_text: str) -> tuple[int, list[str]]:
+    """Count total non-cross-reference `[@CiteKey]` occurrences inside citation brackets."""
+    occurrences: list[str] = []
+    for br in _BRACKET_RE.findall(markdown_text or ""):
+        for key in _CITE_KEY_RE.findall(br):
+            if not key.lower().startswith(("sec-", "fig-", "tbl-", "thm-")):
+                occurrences.append(key)
+    return len(occurrences), occurrences
+
+
+def load_local_cite_keys(workspace: WorkspacePaths | None) -> set[str]:
+    """Load the set of BibTeX cite keys belonging strictly to uploaded local source files."""
+    if workspace is None:
+        return set()
+    meta_map = load_source_metadata(workspace)
+    return {
+        meta.cite_key.strip().lstrip("@")
+        for meta in meta_map.values()
+        if meta.cite_key and meta.cite_key.strip()
+    }
+
+
+def _framing_citation_cap_error(citation_count: int, section_role: str) -> str:
+    return (
+        f"Too many citations ({citation_count}) in {section_role} section. "
+        "Keep citations concise (1-2 max) in Abstract, Introduction, and Conclusion."
+    )
+
+
 def _parse_top_level_sections(markdown_text: str) -> list[tuple[str, str]]:
     """Parse ordered `(h2_heading_text, section_body)` pairs from a full Markdown essay (excluding H1 & References)."""
     lines = (markdown_text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -199,10 +233,10 @@ def check_d0_academic_structure(
     outline: Outline | None = None,
 ) -> DoDCheckItem:
     """D0 (Full-Essay State): Verify 5-tier academic research paper structure:
-    1. Leading unnumbered Abstract (140-300 prose words, `Từ khóa:`/`Keywords:` line, 0 `[@...]` citations).
-    2. Numbered section `1.` is Introduction mentioning research objective/scope.
+    1. Leading unnumbered Abstract (140-300 prose words, `Từ khóa:`/`Keywords:` line, 0-2 `[@...]` citations max).
+    2. Numbered section `1.` is Introduction mentioning research objective/scope (0-2 `[@...]` citations max).
     3. Numbered section `2.` is Theoretical Framework & Core Concepts.
-    4. Final numbered section `N.` is Conclusion mentioning key findings, implications/recommendations, and limitations.
+    4. Final numbered section `N.` is Conclusion mentioning key findings, implications/recommendations, and limitations (0-2 `[@...]` citations max).
     """
     sections = _parse_top_level_sections(full_markdown or "")
     errors: list[str] = []
@@ -212,6 +246,8 @@ def check_d0_academic_structure(
         "abstract_words": 0,
         "abstract_has_keywords": False,
         "abstract_citation_count": 0,
+        "introduction_citation_count": 0,
+        "conclusion_citation_count": 0,
         "has_intro_sec1": False,
         "has_theory_sec2": False,
         "has_conclusion_last": False,
@@ -226,7 +262,7 @@ def check_d0_academic_structure(
             metrics=metrics,
         )
 
-    # 1. Abstract at the beginning (unnumbered, 140-300 words, Keywords line, zero [@...] citations)
+    # 1. Abstract at the beginning (unnumbered, 140-300 words, Keywords line, <= 2 [@...] citations)
     first_heading, first_body = sections[0]
     has_abstract = bool(_ABSTRACT_HEADING_EXACT_RE.match(first_heading))
     metrics["has_abstract"] = has_abstract
@@ -246,18 +282,11 @@ def check_d0_academic_structure(
 
         abstract_prose = " ".join(prose_lines)
         abstract_words = count_prose_words(abstract_prose)
-        abstract_cites = _DIRECT_AT_CITE_RE.findall(first_body)
-        # Also detect [@...] inside multi-key brackets like [@A; @B]
-        for br in _BRACKET_RE.findall(first_body):
-            for key in _CITE_KEY_RE.findall(br):
-                if not key.lower().startswith(("sec-", "fig-", "tbl-", "thm-")):
-                    token = f"[@{key}]"
-                    if token not in abstract_cites:
-                        abstract_cites.append(token)
+        abstract_cite_count, _abstract_keys = count_section_citations(first_body)
 
         metrics["abstract_words"] = abstract_words
         metrics["abstract_has_keywords"] = kw_found
-        metrics["abstract_citation_count"] = len(abstract_cites)
+        metrics["abstract_citation_count"] = abstract_cite_count
 
         if not (DOD_ABSTRACT_MIN_WORDS <= abstract_words <= DOD_ABSTRACT_MAX_WORDS):
             errors.append(
@@ -267,9 +296,9 @@ def check_d0_academic_structure(
             errors.append(
                 "Abstract is missing a required `Từ khóa:` / `Keywords:` line."
             )
-        if abstract_cites:
+        if abstract_cite_count > DOD_FRAMING_SECTION_MAX_CITATIONS:
             errors.append(
-                f"Abstract MUST NOT contain citation tokens (`[@...]`), found: {abstract_cites[:4]}."
+                _framing_citation_cap_error(abstract_cite_count, "abstract")
             )
         numbered_sections = sections[1:]
     else:
@@ -289,7 +318,7 @@ def check_d0_academic_structure(
         else []
     )
 
-    # 2. Section `1.` Introduction
+    # 2. Section `1.` Introduction (citation cap <= 2)
     if not numbered_sections:
         errors.append("Missing numbered section `1.` (Introduction).")
     else:
@@ -302,6 +331,8 @@ def check_d0_academic_structure(
             or (len(outline_numbered_roles) >= 1 and outline_numbered_roles[0] == "introduction")
         )
         has_obj_or_scope = bool(_INTRO_OBJ_SCOPE_RE.search(sec1_body))
+        intro_cite_count, _ = count_section_citations(sec1_body)
+        metrics["introduction_citation_count"] = intro_cite_count
         if sec1_num is not None and sec1_num != 1:
             errors.append(f"First numbered section must start with `1.`, found '{sec1_heading}'.")
         if not is_intro_role:
@@ -312,7 +343,16 @@ def check_d0_academic_structure(
             errors.append(
                 "Section `1.` (Introduction) must explicitly state research objectives and/or scope."
             )
-        metrics["has_intro_sec1"] = (sec1_num in (None, 1)) and is_intro_role and has_obj_or_scope
+        if intro_cite_count > DOD_FRAMING_SECTION_MAX_CITATIONS:
+            errors.append(
+                _framing_citation_cap_error(intro_cite_count, "introduction")
+            )
+        metrics["has_intro_sec1"] = (
+            (sec1_num in (None, 1))
+            and is_intro_role
+            and has_obj_or_scope
+            and intro_cite_count <= DOD_FRAMING_SECTION_MAX_CITATIONS
+        )
 
     # 3. Section `2.` Theoretical Framework & Core Concepts
     if len(numbered_sections) < 2:
@@ -334,7 +374,7 @@ def check_d0_academic_structure(
             )
         metrics["has_theory_sec2"] = (sec2_num in (None, 2)) and is_theory_role
 
-    # 4. Final numbered section `N.` Conclusion & Policy Implications
+    # 4. Final numbered section `N.` Conclusion & Policy Implications (citation cap <= 2)
     if len(numbered_sections) < 3:
         errors.append(
             "Missing final numbered Conclusion section (`Kết luận và hàm ý chính sách` / `Conclusion and Policy Implications`)."
@@ -350,6 +390,8 @@ def check_d0_academic_structure(
         has_findings = bool(_CONCL_FINDINGS_RE.search(last_body))
         has_implications = bool(_CONCL_IMPLICATIONS_RE.search(last_body))
         has_limitations = bool(_CONCL_LIMITATIONS_RE.search(last_body))
+        concl_cite_count, _ = count_section_citations(last_body)
+        metrics["conclusion_citation_count"] = concl_cite_count
         if not is_concl_role:
             errors.append(
                 f"Final numbered section must be Conclusion (`Kết luận` / `Conclusion`), found '{last_heading}'."
@@ -360,14 +402,24 @@ def check_d0_academic_structure(
             errors.append("Conclusion section must provide policy implications or managerial recommendations.")
         if not has_limitations:
             errors.append("Conclusion section must discuss research limitations and/or future research directions.")
+        if concl_cite_count > DOD_FRAMING_SECTION_MAX_CITATIONS:
+            errors.append(
+                _framing_citation_cap_error(concl_cite_count, "conclusion")
+            )
         metrics["has_conclusion_last"] = (
-            is_concl_role and has_findings and has_implications and has_limitations
+            is_concl_role
+            and has_findings
+            and has_implications
+            and has_limitations
+            and concl_cite_count <= DOD_FRAMING_SECTION_MAX_CITATIONS
         )
 
     passed = len(errors) == 0
     details = (
-        f"Academic paper structure verified: Abstract ({metrics['abstract_words']} words, keywords, 0 citations) "
-        f"-> 1. Introduction -> 2. Theoretical Framework -> N. Conclusion."
+        f"Academic paper structure verified: Abstract ({metrics['abstract_words']} words, keywords, "
+        f"{metrics['abstract_citation_count']} citation(s)) "
+        f"-> 1. Introduction ({metrics['introduction_citation_count']} citation(s)) "
+        f"-> 2. Theoretical Framework -> N. Conclusion ({metrics['conclusion_citation_count']} citation(s))."
         if passed
         else "; ".join(errors)
     )
@@ -415,28 +467,65 @@ def check_d1_word_budget(markdown_text: str, target_words: int) -> DoDCheckItem:
     )
 
 
-def check_d2_citations(markdown_text: str, bibtex_text: str) -> DoDCheckItem:
-    """D2 (State): 100% of `[@CiteKey]` exist in `references.bib` and 0 raw filename citations."""
+def check_d2_citations(
+    markdown_text: str,
+    bibtex_text: str,
+    *,
+    section_role: str | None = None,
+    strict_local_only: bool = False,
+    local_cite_keys: Sequence[str] | set[str] | None = None,
+) -> DoDCheckItem:
+    """D2 (State): 100% of `[@CiteKey]` exist in `references.bib`, 0 raw filename citations,
+    framing section citation density cap (`<= 2` in abstract/introduction/conclusion), and
+    strict local-only source restriction when `strict_local_only=True`.
+    """
     valid_keys = extract_bibtex_keys(bibtex_text or "")
+    citation_count, all_occurrences = count_section_citations(markdown_text or "")
     cited: list[str] = []
-    for bracket in _BRACKET_RE.findall(markdown_text or ""):
-        for key in _CITE_KEY_RE.findall(bracket):
-            if not key.lower().startswith(("sec-", "fig-", "tbl-", "thm-")):
-                if key not in cited:
-                    cited.append(key)
+    for key in all_occurrences:
+        if key not in cited:
+            cited.append(key)
 
     missing = [k for k in cited if k not in valid_keys]
     raw_file_cites = _RAW_FILE_CITE_RE.findall(markdown_text or "")
     ratio = round((len(cited) - len(missing)) / len(cited), 4) if cited else 1.0
-    passed = (len(missing) == 0) and (len(raw_file_cites) == 0)
 
     msgs: list[str] = []
     if missing:
         msgs.append(f"Missing BibTeX keys: {missing}")
     if raw_file_cites:
         msgs.append(f"Raw local filename citations forbidden: {raw_file_cites}")
+
+    normalized_role = (section_role or "").strip().lower() or None
+    exceeded_framing_cap = False
+    if (
+        normalized_role in FRAMING_CITATION_CAPPED_ROLES
+        and citation_count > DOD_FRAMING_SECTION_MAX_CITATIONS
+    ):
+        exceeded_framing_cap = True
+        msgs.append(_framing_citation_cap_error(citation_count, normalized_role))
+
+    external_keys: list[str] = []
+    if strict_local_only:
+        allowed_local = {
+            str(k).strip().lstrip("@")
+            for k in (local_cite_keys or ())
+            if str(k).strip()
+        }
+        external_keys = [k for k in cited if k not in allowed_local]
+        if external_keys:
+            msgs.append(
+                f"External citation key(s) forbidden in Local Sources Only mode: {external_keys}"
+            )
+
+    passed = (
+        len(missing) == 0
+        and len(raw_file_cites) == 0
+        and not exceeded_framing_cap
+        and len(external_keys) == 0
+    )
     details = (
-        f"Citation Existence = {ratio * 100:.0f}% ({len(cited)} verified key(s))."
+        f"Citation Existence = {ratio * 100:.0f}% ({len(cited)} verified key(s), {citation_count} occurrence(s))."
         if passed
         else "; ".join(msgs)
     )
@@ -447,7 +536,11 @@ def check_d2_citations(markdown_text: str, bibtex_text: str) -> DoDCheckItem:
         details=details,
         metrics={
             "cited_keys": cited,
+            "citation_count": citation_count,
+            "section_role": normalized_role,
             "missing_keys": missing,
+            "external_keys": external_keys,
+            "strict_local_only": bool(strict_local_only),
             "raw_filename_citations": raw_file_cites,
             "citation_existence_ratio": ratio,
         },
@@ -602,7 +695,15 @@ def check_d5_trajectory(
     retrieval_called = any(t in RETRIEVAL_TOOLS for t in called_tools)
 
     # Check if prose contains empirical numeric statistics (without explicit abstention)
-    has_abstention = "tài liệu nguồn hiện tại không đề cập" in (markdown_text or "").lower()
+    lower_md = (markdown_text or "").lower()
+    has_abstention = any(
+        phrase in lower_md
+        for phrase in (
+            "tài liệu nguồn hiện tại không đề cập",
+            "các tài liệu nguồn được cung cấp hiện chưa có dữ liệu",
+            "the provided source documents do not report",
+        )
+    )
     empirical_matches = _EMPIRICAL_DATA_RE.findall(markdown_text or "")
     needs_retrieval = require_retrieval_for_numbers and bool(empirical_matches) and not has_abstention
 
@@ -706,6 +807,9 @@ class ProgrammaticVerifier:
         trace_logger: TraceLogger | None = None,
         require_retrieval_for_numbers: bool = True,
         language: str = "vi",
+        section_role: str | None = None,
+        strict_local_only: bool = False,
+        local_cite_keys: Sequence[str] | set[str] | None = None,
     ) -> DoDVerificationReport:
         """Read actual state from disk (when workspace provided) + `trace.jsonl` and verify D1–D6."""
         started = time.perf_counter()
@@ -722,6 +826,12 @@ class ProgrammaticVerifier:
             actual_bib = workspace.references_bib.read_text(encoding="utf-8")
         actual_bib = actual_bib or ""
 
+        resolved_local_keys = (
+            local_cite_keys
+            if local_cite_keys is not None
+            else (load_local_cite_keys(workspace) if strict_local_only else None)
+        )
+
         if trace_spans is not None:
             spans = list(trace_spans)
         elif trace_path is not None:
@@ -730,7 +840,13 @@ class ProgrammaticVerifier:
             spans = []
 
         d1 = check_d1_word_budget(actual_md, target_words)
-        d2 = check_d2_citations(actual_md, actual_bib)
+        d2 = check_d2_citations(
+            actual_md,
+            actual_bib,
+            section_role=section_role,
+            strict_local_only=strict_local_only,
+            local_cite_keys=resolved_local_keys,
+        )
         d3 = check_d3_anti_plagiarism(actual_md, source_texts)
         d4 = check_d4_typography_and_headings(actual_md, language=language)
         d5 = check_d5_trajectory(
@@ -781,6 +897,8 @@ class ProgrammaticVerifier:
         trace_logger: TraceLogger | None = None,
         case_id: str = "full_essay",
         language: str = "vi",
+        strict_local_only: bool = False,
+        local_cite_keys: Sequence[str] | set[str] | None = None,
     ) -> DoDVerificationReport:
         """Verify full-essay DoD criteria including `D0_academic_structure`, D2 citations, D4 typography, and D6 security."""
         started = time.perf_counter()
@@ -795,8 +913,19 @@ class ProgrammaticVerifier:
             actual_bib = workspace.references_bib.read_text(encoding="utf-8")
         actual_bib = actual_bib or ""
 
+        resolved_local_keys = (
+            local_cite_keys
+            if local_cite_keys is not None
+            else (load_local_cite_keys(workspace) if strict_local_only else None)
+        )
+
         d0 = check_d0_academic_structure(actual_md, outline=outline)
-        d2 = check_d2_citations(actual_md, actual_bib)
+        d2 = check_d2_citations(
+            actual_md,
+            actual_bib,
+            strict_local_only=strict_local_only,
+            local_cite_keys=resolved_local_keys,
+        )
         d4 = check_d4_typography_and_headings(actual_md, language=language)
         d6 = check_d6_security_and_grounding(actual_md, ())
 

@@ -1616,6 +1616,7 @@ async def execute_visual_plan(
     diagram_format: Literal["png", "svg"] = "png",
     client: httpx.AsyncClient | None = None,
     timeout_seconds: int = DEFAULT_MATPLOTLIB_TIMEOUT,
+    strict_local_only: bool = False,
 ) -> VisualGatheringResult:
     """Execute Stage 2 `VisualPlanItem` directives across local matching, Wikimedia, Matplotlib, Mermaid, and Graphviz."""
     result = VisualGatheringResult(catalog_path=str(workspace.asset_catalog_json))
@@ -1647,6 +1648,8 @@ async def execute_visual_plan(
                     f"No local asset matched visual plan #{idx + 1} ('{item.purpose}')."
                 )
         elif item.strategy == "fetch_open_image":
+            if strict_local_only:
+                continue
             query = item.details.strip() or item.purpose.strip()
             try:
                 downloaded = await download_wikimedia_image(

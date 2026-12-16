@@ -145,6 +145,20 @@ def load_academic_paper_structure_skill(settings: Settings | None = None) -> str
     return _SKILL_FRONTMATTER_RE.sub("", raw, count=1).strip()
 
 
+def load_strict_local_grounding_skill(settings: Settings | None = None) -> str:
+    """Load `skills/core/strict-local-grounding/SKILL.md` (body without YAML frontmatter)."""
+    skills_root = (
+        settings.resolved_skills_dir
+        if settings is not None
+        else (PROJECT_ROOT / "skills")
+    )
+    skill_path = skills_root / "core" / "strict-local-grounding" / "SKILL.md"
+    if not skill_path.is_file():
+        return ""
+    raw = skill_path.read_text(encoding="utf-8")
+    return _SKILL_FRONTMATTER_RE.sub("", raw, count=1).strip()
+
+
 def build_section_role_instructions(
     section_role: SectionRole,
     *,
@@ -160,7 +174,7 @@ def build_section_role_instructions(
                 "Bối cảnh vấn đề -> Mục tiêu nghiên cứu -> Phương pháp & nguồn dữ liệu -> Phát hiện chính và hàm ý.\n"
                 "- Ngay bên dưới đoạn tóm tắt (cách 1 dòng trống), thêm dòng từ khóa chuẩn: "
                 "`**Từ khóa:** cụm từ 1, cụm từ 2, cụm từ 3, cụm từ 4, cụm từ 5` (gồm 4-5 cụm từ chuyên ngành cách nhau bởi dấu phẩy).\n"
-                "- TUYỆT ĐỐI CẤM chèn mã trích dẫn `[@...]` trong phần Tóm tắt theo chuẩn học thuật quốc tế.\n"
+                "- GIỚI HẠN MẬT ĐỘ TRÍCH DẪN (1–2 tối đa): Chỉ dùng tối đa `1` đến `2` mã trích dẫn `[@...]` trong toàn bộ phần Tóm tắt (`0 <= citation_count <= 2`, chỉ nêu nguồn nền tảng quan trọng nhất làm điểm tựa bối cảnh nếu thực sự cần; TUYỆT ĐỐI KHÔNG nhồi từ 3 trích dẫn trở lên).\n"
                 "- Không dùng tiêu đề con (`###`), không chèn bảng, hình ảnh hay danh sách gạch đầu dòng."
             )
         return (
@@ -169,7 +183,7 @@ def build_section_role_instructions(
             "Problem context -> Research objective -> Methodology & data sources -> Main findings and implications.\n"
             "- Immediately below the paragraph (after one blank line), add the standard keywords line: "
             "`**Keywords:** term 1, term 2, term 3, term 4, term 5` (4-5 domain terms separated by commas).\n"
-            "- STRICTLY FORBID `[@...]` citation keys anywhere in the Abstract per international academic journal standards.\n"
+            "- CITATION DENSITY CAP (1-2 max): Restrict citations strictly to `1` to at most `2` `[@...]` tokens across the entire Abstract (`0 <= citation_count <= 2`, citing only the pivotal context anchor if needed; NEVER 3+ citations).\n"
             "- Do NOT include subheadings (`###`), tables, figures, or bullet lists."
         )
     if section_role == "introduction":
@@ -180,6 +194,7 @@ def build_section_role_instructions(
                 "(1.1) Bối cảnh và tính cấp thiết, (1.2) Mục tiêu và câu hỏi nghiên cứu, (1.3) Phạm vi, dữ liệu và phương pháp nghiên cứu, "
                 "(1.4) Đóng góp và kết cấu toàn bài.\n"
                 "- Kết thúc mục bằng đoạn dẫn nhập bố cục toàn bài (ví dụ: *\"Phần còn lại của bài nghiên cứu được tổ chức như sau: Mục 2 hệ thống hóa cơ sở lý thuyết...\"*).\n"
+                "- GIỚI HẠN MẬT ĐỘ TRÍCH DẪN (1–2 tối đa): Toàn bộ Mục 1 chỉ sử dụng tối đa `1` đến `2` mã trích dẫn `[@...]` cho nguồn nền tảng quan trọng nhất (`0 <= citation_count <= 2`; TUYỆT ĐỐI KHÔNG dùng từ 3 trích dẫn trở lên). Dồn trích dẫn chuyên sâu vào Mục 2 (`theoretical_concepts`) và các Mục 3 đến N-1 (`analysis`).\n"
                 "- TUYỆT ĐỐI CẤM viết tràn lan sang phân tích chi tiết số liệu thực trạng hay tranh luận sâu vốn thuộc về Mục 2 và các Mục 3+."
             )
         return (
@@ -188,6 +203,7 @@ def build_section_role_instructions(
             "(1.1) Problem context & urgency, (1.2) Research objectives & research questions, "
             "(1.3) Scope, data & methodology, (1.4) Contributions & paper roadmap.\n"
             "- Conclude the section with an explicit roadmap paragraph (*\"The remainder of this paper is organized as follows: Section 2...\"*).\n"
+            "- CITATION DENSITY CAP (1-2 max): Restrict citations strictly to `1` to at most `2` `[@...]` tokens across the entire Introduction (`0 <= citation_count <= 2`; NEVER 3+ citations). Concentrate dense literature synthesis in Section 2 (`theoretical_concepts`) and Sections 3..N-1 (`analysis`).\n"
             "- STRICTLY FORBID sprawling into detailed empirical data tables or deep analytical debates that belong to Section 2 and Sections 3+."
         )
     if section_role == "theoretical_concepts":
@@ -210,6 +226,7 @@ def build_section_role_instructions(
                 "# KỶ LUẬT VIẾT CHO VAI TRÒ `conclusion` (`skills/core/academic-paper-structure/SKILL.md`)\n"
                 "- Đối chiếu trực tiếp với các mục tiêu và câu hỏi nghiên cứu đã đặt ra ở Mục 1 để tổng kết các phát hiện chính "
                 "(chỉ truy xuất số liệu và kết quả đã xác minh từ `working_memory` và các chương trước; TUYỆT ĐỐI KHÔNG bịa số liệu mới).\n"
+                "- GIỚI HẠN MẬT ĐỘ TRÍCH DẪN (1–2 tối đa): Toàn bộ phần Kết luận chỉ sử dụng tối đa `1` đến `2` mã trích dẫn `[@...]` khi cần đối chiếu kết quả chính (`0 <= citation_count <= 2`; TUYỆT ĐỐI KHÔNG nhồi từ 3 trích dẫn trở lên).\n"
                 "- Trình bày đầy đủ 3 phần rõ ràng: (N.1) Tổng hợp các phát hiện nghiên cứu chính, "
                 "(N.2) Hàm ý chính sách và khuyến nghị quản trị cụ thể cho nhà hoạch định chính sách/doanh nghiệp, "
                 "(N.3) Hạn chế về dữ liệu/phương pháp của nghiên cứu và hướng phát triển tiếp theo."
@@ -218,6 +235,7 @@ def build_section_role_instructions(
             "# ROLE DISCIPLINE FOR `conclusion` (`skills/core/academic-paper-structure/SKILL.md`)\n"
             "- Directly reconcile findings against the objectives posed in Section 1 using ONLY verified results from `working_memory` and prior sections "
             "(NEVER fabricate new statistics).\n"
+            "- CITATION DENSITY CAP (1-2 max): Restrict citations strictly to `1` to at most `2` `[@...]` tokens across the entire Conclusion (`0 <= citation_count <= 2`; NEVER 3+ citations).\n"
             "- Structure clearly into 3 parts: (N.1) Summary of key research findings, "
             "(N.2) Concrete policy implications and managerial recommendations for policymakers/firms, "
             "(N.3) Data/methodological limitations and directions for future research."
@@ -239,17 +257,27 @@ def build_section_role_instructions(
 def build_writer_system_instruction(
     profile: ProfessorProfile,
     settings: Settings | None = None,
+    *,
+    strict_local_only: bool = False,
 ) -> str:
-    """Build the Writer system prompt, injecting domain authoring skill + 26-pattern humanizer skill."""
+    """Build the Writer system prompt, injecting domain authoring skill + 26-pattern humanizer skill (+ strict local grounding when enabled)."""
     humanizer_text = load_humanizer_skill(settings=settings, strip_frontmatter=True)
     humanizer_block = (
         f"\n\n# Academic Prose Humanizer Rules (`templates/humanizer_skill.md`)\n{humanizer_text}"
         if humanizer_text
         else ""
     )
+    local_grounding_block = ""
+    if strict_local_only:
+        strict_skill = load_strict_local_grounding_skill(settings=settings)
+        if strict_skill:
+            local_grounding_block = (
+                "\n\n# MANDATORY LOCAL SOURCES ONLY SKILL (`skills/core/strict-local-grounding/SKILL.md`)\n"
+                + strict_skill
+            )
 
     if not profile.enforce_academic_markdown_skill:
-        return WRITER_SYSTEM_INSTRUCTION + humanizer_block
+        return WRITER_SYSTEM_INSTRUCTION + humanizer_block + local_grounding_block
 
     domain_mode = profile.domain_mode
     skill_text = load_domain_skill(
@@ -262,8 +290,19 @@ def build_writer_system_instruction(
     else:
         addendum = WRITER_GENERAL_SKILL_ADDENDUM
     if not skill_text:
-        return WRITER_SYSTEM_INSTRUCTION + addendum.rstrip() + humanizer_block
-    return WRITER_SYSTEM_INSTRUCTION + addendum + skill_text + humanizer_block
+        return (
+            WRITER_SYSTEM_INSTRUCTION
+            + addendum.rstrip()
+            + humanizer_block
+            + local_grounding_block
+        )
+    return (
+        WRITER_SYSTEM_INSTRUCTION
+        + addendum
+        + skill_text
+        + humanizer_block
+        + local_grounding_block
+    )
 
 
 class WriterDraftPayload(BaseModel):
@@ -804,10 +843,15 @@ async def humanize_prose(
     )
 
     role_humanize_note = ""
-    if getattr(section, "section_role", "analysis") == "abstract":
+    sec_role_val = getattr(section, "section_role", "analysis")
+    if sec_role_val == "abstract":
         role_humanize_note = (
             "- ABSTRACT INVARIANT: Keep strictly 1 concise paragraph (180-250 words), "
-            "preserve the `Từ khóa:` / `Keywords:` line below it, and NEVER insert any `[@...]` citation.\n"
+            "preserve the `Từ khóa:` / `Keywords:` line below it, and keep `[@...]` citations strictly within 0-2 max (NEVER >= 3).\n"
+        )
+    elif sec_role_val in {"introduction", "conclusion"}:
+        role_humanize_note = (
+            f"- {sec_role_val.upper()} CITATION CAP: Keep `[@...]` citations concise (1-2 max; NEVER add citations that push the section above 2).\n"
         )
 
     gloss_humanize_rule = (
@@ -1125,6 +1169,11 @@ class WriterAgent:
                 ]
             )
 
+        notes_header = (
+            "# Verified Uploaded Local Source Notes (`references.bib` — Local Sources Only)"
+            if project.strict_local_only
+            else "# Verified External Research Notes (`references.bib`)"
+        )
         parts.extend(
             [
                 "",
@@ -1135,10 +1184,39 @@ class WriterAgent:
                 f"# Retrieved Local Course Material Chunks (Slides, Reports & Spreadsheets — Top {len(chunk_lines)} SQLite FTS5 Matches, <= {MAX_WRITER_FTS_WORDS} words)",
                 chunks_block,
                 "",
-                "# Verified External Research Notes (`references.bib`)",
+                notes_header,
                 notes_block,
             ]
         )
+
+        if project.strict_local_only:
+            strict_local_skill = load_strict_local_grounding_skill(settings=self.settings)
+            allowed_local_keys = sorted(
+                {
+                    m.cite_key
+                    for m in (source_metadata or {}).values()
+                    if m.cite_key
+                }
+            )
+            escape_example = (
+                '*"Các tài liệu nguồn được cung cấp hiện chưa có dữ liệu định lượng về..."*'
+                if project.language == "vi"
+                else '*"The provided source documents do not report empirical figures for..."*'
+            )
+            parts.extend(
+                [
+                    "",
+                    "# LOCAL SOURCES ONLY MODE (STRICT GROUNDING & ESCAPE HATCH)",
+                    f"- Allowed Local Citation Keys (ONLY cite from uploaded files): {allowed_local_keys or section.assigned_cite_keys}",
+                    "- STRICTLY FORBID external/classic citations not present in the uploaded files.",
+                    f"- ESCAPE HATCH: If a requested metric or aspect is absent from the uploaded files, state objectively: {escape_example} — NEVER invent numbers or citations.",
+                    *(
+                        ["", strict_local_skill]
+                        if strict_local_skill
+                        else []
+                    ),
+                ]
+            )
 
         if working_memory:
             parts.extend(
@@ -1265,7 +1343,7 @@ class WriterAgent:
                 f"Write the complete Markdown for `{section.id}` starting with unnumbered `## {abs_heading}`.",
                 "Write EXACTLY 1 cohesive paragraph of 180-250 words covering Problem Context -> Research Objective -> Methodology & Data -> Main Findings & Implications.",
                 f"Immediately after a blank line below the paragraph, add `**{kw_label}**` followed by 4-5 specialized comma-separated domain terms.",
-                "STRICTLY FORBID any `[@...]` citation tokens, subheadings (`###`), tables, figures, or bullet lists inside the Abstract.",
+                "Keep `[@...]` citations concise: use at most 1-2 foundational citation tokens (`0 <= citation_count <= 2`; NEVER 3+ citations), and include NO subheadings (`###`), tables, figures, or bullet lists inside the Abstract.",
             ]
         else:
             output_instructions = [
@@ -1281,6 +1359,13 @@ class WriterAgent:
                     else "."
                 ),
                 f"SUB-POINT & LENGTH REQUIREMENT: Develop every `sub_point` into 1-2 substantive analytical paragraphs (mechanism + FTS5/empirical data + concrete example + counter-argument/limitation) so the section reaches ~{section.target_words} words (strictly >= {min_word_floor} actual prose words).",
+                *(
+                    [
+                        f"CITATION CAP FOR `{section_role}`: Strictly keep total `[@...]` citations in this section to at most 1-2 foundational references (NEVER >= 3)."
+                    ]
+                    if section_role in {"introduction", "conclusion"}
+                    else []
+                ),
                 "Ensure a blank line appears before and after every bullet/numbered list, table, and `$$` display math block, with zero banned phrases and zero hallucinated citations.",
             ]
         if section.assigned_tables:
@@ -1360,7 +1445,9 @@ class WriterAgent:
         )
 
         system_instruction = build_writer_system_instruction(
-            profile, settings=self.settings
+            profile,
+            settings=self.settings,
+            strict_local_only=bool(project.strict_local_only),
         )
         payload = await call_llm_structured(
             self.llm,

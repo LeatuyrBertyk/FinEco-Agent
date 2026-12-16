@@ -482,6 +482,32 @@ class PipelineOrchestrator:
             and load_outline(workspace) is not None
         )
 
+    def _enforce_strict_local_input_guard(
+        self,
+        project: Project,
+        workspace: WorkspacePaths,
+    ) -> None:
+        """Input Guard: block running in Local Sources Only mode when no source files exist."""
+        if not project.strict_local_only:
+            return
+        disk_files = (
+            [
+                p
+                for p in workspace.inputs.iterdir()
+                if p.is_file() and not p.name.startswith(".")
+            ]
+            if workspace.inputs.is_dir()
+            else []
+        )
+        source_count = max(len(project.files), len(disk_files))
+        if source_count == 0:
+            guard_msg = (
+                "Local-only mode requires at least one uploaded source file. "
+                "Upload a document or disable Local Sources Only."
+            )
+            self._log(project.id, guard_msg, level="error", stage=project.stage)
+            raise PipelineError(guard_msg)
+
     async def resume_pipeline(
         self,
         project_id: str,
@@ -490,6 +516,7 @@ class PipelineOrchestrator:
     ) -> Outline | PipelineExportResult:
         """Resume a project from its exact last checkpoint (or restart from Stage 1 when `force_restart=True`)."""
         project, workspace = self._require_project(project_id)
+        self._enforce_strict_local_input_guard(project, workspace)
         if not force_restart and self.should_resume_from_drafting(project, workspace):
             resume_stage = self.resolve_resume_stage(project, workspace)
             self._log(
@@ -804,13 +831,35 @@ class PipelineOrchestrator:
         *,
         force_restart: bool = False,
     ) -> tuple[ResearchResult, VisualGatheringResult]:
+        stage3_start_msg = (
+            "Stage 3 · Local-only mode: mapping uploaded sources (external search disabled)"
+            if project.strict_local_only
+            else "Stage 3 · Searching academic sources and gathering visuals"
+        )
         self._transition(
             project.id,
             StageStatus.RESEARCH,
-            "Stage 3 · Searching academic sources and gathering visuals",
+            stage3_start_msg,
+        )
+
+        effective_visual_plan = (
+            [v for v in plan.visual_plan if v.strategy != "fetch_open_image"]
+            if project.strict_local_only
+            else list(plan.visual_plan)
         )
 
         async def _citation_branch() -> ResearchResult:
+            if project.strict_local_only:
+                return await self.researcher.research(
+                    queries=[],
+                    workspace=workspace,
+                    project=project,
+                    db=self.db,
+                    on_progress=lambda msg: self._log(
+                        project.id, msg, stage=StageStatus.RESEARCH
+                    ),
+                    force_restart=force_restart,
+                )
             if self.research_runner is not None:
                 return await self.research_runner(
                     plan.external_research_queries, workspace
@@ -819,6 +868,7 @@ class PipelineOrchestrator:
                 queries=plan.external_research_queries,
                 workspace=workspace,
                 project=project,
+                db=self.db,
                 http_client=self.http_client,
                 on_progress=lambda msg: self._log(
                     project.id, msg, stage=StageStatus.RESEARCH
@@ -830,19 +880,20 @@ class PipelineOrchestrator:
             tabular_summaries = load_tabular_summaries(workspace)
             chart_scripts = await self._synthesize_chart_scripts(
                 project=project,
-                visual_plan=plan.visual_plan,
+                visual_plan=effective_visual_plan,
                 tabular_summaries=tabular_summaries,
             )
             if self.visual_runner is not None:
                 return await self.visual_runner(
-                    plan.visual_plan, workspace, project.id, chart_scripts
+                    effective_visual_plan, workspace, project.id, chart_scripts
                 )
             return await execute_visual_plan(
-                visual_plan=plan.visual_plan,
+                visual_plan=effective_visual_plan,
                 workspace=workspace,
                 project_id=project.id,
                 chart_scripts=chart_scripts,
-                client=self.http_client,
+                client=None if project.strict_local_only else self.http_client,
+                strict_local_only=bool(project.strict_local_only),
             )
 
         research_res, visual_res = await asyncio.gather(
@@ -850,14 +901,15 @@ class PipelineOrchestrator:
             _visual_branch(),
         )
 
-        self._log(
-            project.id,
-            f"Research complete: {len(research_res.records_added)} new BibTeX entry(ies) "
-            f"({len(research_res.notes)} total notes); Visuals: "
-            f"{len(visual_res.matched_local)} local matched, "
-            f"{len(visual_res.downloaded)} downloaded, {len(visual_res.generated)} generated.",
-            stage=StageStatus.RESEARCH,
-        )
+        if not project.strict_local_only:
+            self._log(
+                project.id,
+                f"Research complete: {len(research_res.records_added)} new BibTeX entry(ies) "
+                f"({len(research_res.notes)} total notes); Visuals: "
+                f"{len(visual_res.matched_local)} local matched, "
+                f"{len(visual_res.downloaded)} downloaded, {len(visual_res.generated)} generated.",
+                stage=StageStatus.RESEARCH,
+            )
         for warning in (*research_res.warnings, *visual_res.warnings):
             self._log(project.id, warning, level="warning", stage=StageStatus.RESEARCH)
 
@@ -871,10 +923,12 @@ class PipelineOrchestrator:
     ) -> Outline:
         """Execute Stages 1–4 and pause deterministically at `AWAITING_OUTLINE_APPROVAL` (HITL Gate)."""
         async with self._get_lock(project_id):
+            pre_project, pre_workspace = self._require_project(project_id)
+            self._enforce_strict_local_input_guard(pre_project, pre_workspace)
             workspace: WorkspacePaths | None = None
             active_stage_ref: list[StageStatus] = [StageStatus.INPUT]
             try:
-                project, workspace = self._require_project(project_id)
+                project, workspace = pre_project, pre_workspace
                 profile = load_or_init_professor_profile(workspace)
                 current_stage = project.stage
                 effective_stage = (
@@ -1117,10 +1171,12 @@ class PipelineOrchestrator:
         section: OutlineSection,
         all_notes: Sequence[ResearchNote],
     ) -> list[ResearchNote]:
-        """Select ResearchNotes assigned to this section (preserving assigned order)."""
+        """Select ResearchNotes assigned to this section (preserving assigned order, max 2 for framing roles)."""
         notes_by_key = {note.cite_key: note for note in all_notes}
         selected: list[ResearchNote] = []
         seen: set[str] = set()
+        section_role = getattr(section, "section_role", "analysis")
+        max_notes = 2 if section_role in {"abstract", "introduction", "conclusion"} else None
 
         for raw_key in section.assigned_cite_keys:
             key = raw_key.strip().lstrip("@")
@@ -1128,9 +1184,12 @@ class PipelineOrchestrator:
             if note is not None and key not in seen:
                 seen.add(key)
                 selected.append(note)
+                if max_notes is not None and len(selected) >= max_notes:
+                    break
 
         if not selected and all_notes:
-            selected = list(all_notes[:5])
+            fallback_cap = 2 if max_notes is not None else 5
+            selected = list(all_notes[:fallback_cap])
         return selected
 
     def _retrieve_section_local_chunks(
@@ -1298,6 +1357,16 @@ class PipelineOrchestrator:
                     source_metadata = load_source_metadata(workspace)
                     quant_results = load_quant_results(workspace)
                     extracted_tables = load_extracted_tables(workspace)
+                    local_cite_keys = {
+                        m.cite_key for m in source_metadata.values() if m.cite_key
+                    }
+                    if project.strict_local_only:
+                        research_notes = [
+                            n
+                            for n in research_notes
+                            if n.cite_key in local_cite_keys
+                            or n.source_api == "local_upload"
+                        ]
 
                     allow_section_resume = (
                         not outline_changed
@@ -1419,7 +1488,11 @@ class PipelineOrchestrator:
                                 run_trace.emit(
                                     "security",
                                     case_id=section.id,
-                                    tool="search_academic_papers",
+                                    tool=(
+                                        "search_local_sources"
+                                        if project.strict_local_only
+                                        else "search_academic_papers"
+                                    ),
                                     result={
                                         "source": env.source,
                                         "injection_detected": True,
@@ -1540,7 +1613,18 @@ class PipelineOrchestrator:
                                 trace_logger=run_trace,
                                 require_retrieval_for_numbers=bool(local_chunks),
                                 language=project.language,
+                                section_role=getattr(section, "section_role", None),
+                                strict_local_only=bool(project.strict_local_only),
+                                local_cite_keys=local_cite_keys if project.strict_local_only else None,
                             )
+                            d2_check = next(
+                                (c for c in dod_report.checks if c.id == "D2"),
+                                None,
+                            )
+                            if d2_check is not None and not d2_check.passed:
+                                if d2_check.details not in validation.errors:
+                                    validation.errors.append(d2_check.details)
+                                validation.passed = False
                             sec_ckpt = wf_state.sections[section.id]
                             sec_ckpt.word_count = draft.word_count
                             sec_ckpt.verifier_passed = validation.passed and dod_report.passed

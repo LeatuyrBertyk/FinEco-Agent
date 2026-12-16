@@ -701,13 +701,25 @@ def test_verifier_d0_academic_structure_passes_valid_and_catches_all_violations(
     assert d0_no_concl.passed is False
     assert "conclusion" in d0_no_concl.details.lower() or "kết luận" in d0_no_concl.details.lower()
 
-    # Case 4: Abstract contains citation `[@Mankiw2021]` -> FAIL
-    cited_abs = _sample_vietnamese_abstract_body(190) + " Theo kết quả chuẩn hóa [@Mankiw2021]."
-    cited_abs_md = _sample_full_academic_essay_vi(abstract_text=cited_abs)
-    d0_cited_abs = check_d0_academic_structure(cited_abs_md)
-    assert d0_cited_abs.passed is False
-    assert d0_cited_abs.metrics["abstract_citation_count"] >= 1
-    assert "[@Mankiw2021]" in d0_cited_abs.details
+    # Case 4: Abstract allows 1-2 citations (PASS), but >= 3 citations -> FAIL
+    cited_abs_ok = (
+        _sample_vietnamese_abstract_body(188)
+        + " Theo khung phân tích chuẩn hóa [@Mankiw2021] và đối chiếu thực nghiệm [@Mankiw2021]."
+    )
+    cited_abs_ok_md = _sample_full_academic_essay_vi(abstract_text=cited_abs_ok)
+    d0_cited_abs_ok = check_d0_academic_structure(cited_abs_ok_md)
+    assert d0_cited_abs_ok.passed is True, d0_cited_abs_ok.details
+    assert d0_cited_abs_ok.metrics["abstract_citation_count"] == 2
+
+    cited_abs_too_many = (
+        _sample_vietnamese_abstract_body(185)
+        + " Theo [@Mankiw2021], [@Mankiw2021] và [@Mankiw2021]."
+    )
+    cited_abs_fail_md = _sample_full_academic_essay_vi(abstract_text=cited_abs_too_many)
+    d0_cited_abs_fail = check_d0_academic_structure(cited_abs_fail_md)
+    assert d0_cited_abs_fail.passed is False
+    assert d0_cited_abs_fail.metrics["abstract_citation_count"] == 3
+    assert "Too many citations (3) in abstract section." in d0_cited_abs_fail.details
 
     # Case 5: Abstract missing Keywords line -> FAIL
     no_kw_md = _sample_full_academic_essay_vi(abstract_keywords="")

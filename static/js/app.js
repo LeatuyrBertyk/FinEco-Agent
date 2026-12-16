@@ -450,6 +450,7 @@ function scholarApp() {
     isEditingPrompt: false,
     promptEditBuffer: "",
     isSavingPrompt: false,
+    isUpdatingStrictLocal: false,
 
     // Resizable 3-column split-pane state
     isDesktop: typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
@@ -486,6 +487,7 @@ function scholarApp() {
       target_word_count: 2500,
       language: "vi",
       custom_instructions: "",
+      strict_local_only: false,
     },
     newBannedPhrase: "",
     newPresetName: "",
@@ -1642,6 +1644,7 @@ function scholarApp() {
               Number(this.newProjectForm.target_word_count) || 2500,
             language: this.newProjectForm.language || "vi",
             custom_instructions: this.newProjectForm.custom_instructions.trim(),
+            strict_local_only: Boolean(this.newProjectForm.strict_local_only),
           }),
         });
         if (!res.ok) {
@@ -1656,6 +1659,7 @@ function scholarApp() {
           target_word_count: 2500,
           language: "vi",
           custom_instructions: "",
+          strict_local_only: false,
         };
         await this.loadProjects();
         await this.selectProject(created.id);
@@ -1982,6 +1986,9 @@ function scholarApp() {
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
+          if (this.sseState !== "connected") {
+            await this.hydrateProjectState(this.activeProjectId);
+          }
           throw new Error(err.detail || "Failed to start pipeline");
         }
         const data = await res.json().catch(() => ({}));
@@ -2023,6 +2030,9 @@ function scholarApp() {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
+          if (this.sseState !== "connected") {
+            await this.hydrateProjectState(this.activeProjectId);
+          }
           throw new Error(err.detail || "Failed to resume pipeline");
         }
         const data = await res.json().catch(() => ({}));
@@ -5410,6 +5420,54 @@ function scholarApp() {
         );
       } finally {
         this.isSavingPrompt = false;
+      }
+    },
+
+    async toggleStrictLocalOnly() {
+      if (
+        !this.activeProjectId ||
+        !this.activeProject ||
+        this.isUpdatingStrictLocal ||
+        this.isRunning
+      ) {
+        return;
+      }
+      const nextVal = !Boolean(this.activeProject.strict_local_only);
+      this.isUpdatingStrictLocal = true;
+      try {
+        const res = await fetch(`/api/projects/${this.activeProjectId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            strict_local_only: nextVal,
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(
+            err.detail || "Unable to update Local Sources Only setting.",
+          );
+        }
+        const updated = await res.json();
+        this.activeProject = updated;
+        const idx = this.projects.findIndex((p) => p.id === updated.id);
+        if (idx >= 0) {
+          this.projects[idx] = updated;
+        }
+        this.showToast(
+          updated.strict_local_only
+            ? "Local Sources Only enabled."
+            : "Local Sources Only disabled.",
+          "success",
+          3000,
+        );
+      } catch (err) {
+        this.showToast(
+          err.message || "Failed to update Local Sources Only setting.",
+          "error",
+        );
+      } finally {
+        this.isUpdatingStrictLocal = false;
       }
     },
 

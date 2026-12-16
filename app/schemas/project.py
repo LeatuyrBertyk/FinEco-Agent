@@ -64,6 +64,7 @@ class ProjectCreate(BaseModel):
     target_word_count: int = Field(default=2500, ge=200, le=50000)
     language: Literal["vi", "en"] = "vi"
     custom_instructions: str = ""
+    strict_local_only: bool = False
 
     @model_validator(mode="after")
     def _sync_topic_and_initial_prompt(self) -> ProjectCreate:
@@ -86,6 +87,7 @@ class ProjectUpdate(BaseModel):
     target_word_count: int | None = Field(default=None, ge=200, le=50000)
     language: Literal["vi", "en"] | None = None
     custom_instructions: str | None = None
+    strict_local_only: bool | None = None
 
 
 class Project(BaseModel):
@@ -99,6 +101,7 @@ class Project(BaseModel):
     target_word_count: int = Field(default=2500, ge=200, le=50000)
     language: Literal["vi", "en"] = "vi"
     custom_instructions: str = ""
+    strict_local_only: bool = False
     stage: StageStatus = StageStatus.INPUT
     failed_stage: StageStatus | None = None
     google_doc_id: str | None = None

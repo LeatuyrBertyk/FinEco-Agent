@@ -25,7 +25,7 @@ from app.schemas.pipeline import (
 from app.schemas.profile import ProfessorProfile
 from app.schemas.project import AssetCatalog, Project
 from app.agents.quant_analyst import format_quant_results_for_prompt, load_quant_results
-from app.services.ingestion import load_extracted_tables
+from app.services.ingestion import load_extracted_tables, load_source_metadata
 from app.services.llm_client import LLMClientProtocol, call_llm_structured
 from app.services.research import load_research_notes
 from app.services.validators import (
@@ -44,6 +44,10 @@ logger = logging.getLogger(__name__)
 
 OUTLINE_WORD_BUDGET_MULTIPLIER = 1.05
 ABSTRACT_FIXED_WORDS = 200
+FRAMING_SECTION_MAX_CITE_KEYS = 2
+FRAMING_CITATION_CAPPED_ROLES: frozenset[str] = frozenset(
+    {"abstract", "introduction", "conclusion"}
+)
 ROLE_BUDGET_BOUNDS: dict[str, tuple[float, float, float]] = {
     # (min_share, max_share, default_share) summing to 1.00 across numbered chapters
     "introduction": (0.12, 0.15, 0.14),
@@ -98,19 +102,19 @@ OUTLINER_SYSTEM_INSTRUCTION = (
     "You are an expert Academic Research Paper Architect creating a structured economics/finance research outline for human review. "
     "MANDATORY 5-TIER ACADEMIC PAPER SKELETON (STRICTLY REQUIRED FOR EVERY OUTLINE):\n"
     "1. `section_role='abstract'` (`is_numbered=False`, fixed `target_words=200`, NOT counted in the numbered chapters' word budget): "
-    "Title `Tóm tắt` (Vietnamese) or `Abstract` (English); zero `assigned_cite_keys` and zero `assigned_figures`.\n"
+    "Title `Tóm tắt` (Vietnamese) or `Abstract` (English); assign at most 1-2 foundational `assigned_cite_keys` (0-2 max) and zero `assigned_figures`.\n"
     "2. `1. Giới thiệu` / `1. Introduction` (`section_role='introduction'`, `is_numbered=True`, 12%-15% of numbered word budget): "
     "MUST decompose into 4 subsections: (1.1) Problem context & urgency, (1.2) Research objectives & research questions, "
-    "(1.3) Scope, data & methodology, (1.4) Contributions & paper structure.\n"
+    "(1.3) Scope, data & methodology, (1.4) Contributions & paper structure. Assign at most 1-2 foundational `assigned_cite_keys` (max 2).\n"
     "3. `2. Cơ sở lý thuyết và khái niệm cốt lõi` / `2. Theoretical Framework and Core Concepts` "
     "(`section_role='theoretical_concepts'`, `is_numbered=True`, 15%-20% of numbered word budget): "
-    "Clarify foundational definitions, transmission mechanisms/theoretical models, and empirical literature review BEFORE empirical analysis.\n"
+    "Clarify foundational definitions, transmission mechanisms/theoretical models, and empirical literature review BEFORE empirical analysis (concentrate rich citations here).\n"
     "4. `3.` to `N-1.` (`section_role='analysis'`, `is_numbered=True`, 50%-55% of numbered word budget): "
-    "In-depth empirical, quantitative, or case-study chapters with clear non-overlapping scope boundaries.\n"
+    "In-depth empirical, quantitative, or case-study chapters with clear non-overlapping scope boundaries (concentrate rich empirical citations here).\n"
     "5. `N. Kết luận và hàm ý chính sách` / `N. Conclusion and Policy Implications` "
     "(`section_role='conclusion'`, `is_numbered=True`, 10%-12% of numbered word budget): "
     "Mandatory final numbered chapter with 3 subsections: (N.1) Summary of key findings, "
-    "(N.2) Policy implications & managerial recommendations, (N.3) Limitations & future research directions.\n"
+    "(N.2) Policy implications & managerial recommendations, (N.3) Limitations & future research directions. Assign at most 1-2 foundational `assigned_cite_keys` (max 2).\n"
     "You MUST bind numbered sections strictly to verified BibTeX citation keys from references.bib (including "
     "uploaded local textbooks/PDFs whose BibTeX cite_key is listed below — NEVER use raw filenames like 'main.pdf, Page 18') "
     "and verified pre-rendered figure paths (relative to workspace root, e.g., "
@@ -366,11 +370,11 @@ def enforce_academic_outline_skeleton(
             target_words=ABSTRACT_FIXED_WORDS,
             key_arguments=(
                 [
-                    "Tóm lược bối cảnh vấn đề, mục tiêu nghiên cứu, phương pháp, phát hiện chính và hàm ý chính sách trong 180-250 từ kèm dòng Từ khóa (không trích dẫn)."
+                    "Tóm lược bối cảnh vấn đề, mục tiêu nghiên cứu, phương pháp, phát hiện chính và hàm ý chính sách trong 180-250 từ kèm dòng Từ khóa (tối đa 1-2 trích dẫn nền tảng)."
                 ]
                 if is_vi
                 else [
-                    "Summarize problem context, research objective, methodology, main findings, and policy implications in 180-250 words with a Keywords line (no citations)."
+                    "Summarize problem context, research objective, methodology, main findings, and policy implications in 180-250 words with a Keywords line (max 1-2 foundational citations)."
                 ]
             ),
             sub_points=_default_role_sub_points("abstract", language=lang),
@@ -385,7 +389,9 @@ def enforce_academic_outline_skeleton(
                 "section_role": "abstract",
                 "is_numbered": False,
                 "target_words": ABSTRACT_FIXED_WORDS,
-                "assigned_cite_keys": [],
+                "assigned_cite_keys": list(abstract_sec.assigned_cite_keys)[
+                    :FRAMING_SECTION_MAX_CITE_KEYS
+                ],
                 "assigned_figures": [],
                 "assigned_tables": [],
                 "sub_points": (
@@ -427,6 +433,9 @@ def enforce_academic_outline_skeleton(
                 "title": f"1. {clean_intro_base}",
                 "section_role": "introduction",
                 "is_numbered": True,
+                "assigned_cite_keys": list(intro_sec.assigned_cite_keys)[
+                    :FRAMING_SECTION_MAX_CITE_KEYS
+                ],
                 "sub_points": (
                     list(intro_sec.sub_points)
                     if len(intro_sec.sub_points) >= 3
@@ -573,6 +582,9 @@ def enforce_academic_outline_skeleton(
                 "title": f"{final_chapter_num}. {clean_concl_base}",
                 "section_role": "conclusion",
                 "is_numbered": True,
+                "assigned_cite_keys": list(conclusion_sec.assigned_cite_keys)[
+                    :FRAMING_SECTION_MAX_CITE_KEYS
+                ],
                 "sub_points": (
                     list(conclusion_sec.sub_points)
                     if len(conclusion_sec.sub_points) >= 3
@@ -1111,6 +1123,8 @@ def _normalize_outline_structure(
             if key and key not in seen_cites:
                 seen_cites.add(key)
                 clean_cites.append(key)
+        if getattr(section, "section_role", "analysis") in FRAMING_CITATION_CAPPED_ROLES:
+            clean_cites = clean_cites[:FRAMING_SECTION_MAX_CITE_KEYS]
 
         clean_figs: list[str] = []
         seen_figs: set[str] = set()
@@ -1446,19 +1460,19 @@ class OutlinerAgent:
             "# Mandatory 5-Tier Academic Research Paper Skeleton (NON-NEGOTIABLE)",
             *(
                 [
-                    f"1. `section_role='abstract'` (`is_numbered=False`, fixed `target_words={ABSTRACT_FIXED_WORDS}`, KHÔNG tính vào ngân sách {buffered_word_budget} từ của các chương đánh số): Tiêu đề `Tóm tắt`; 0 `assigned_cite_keys`, 0 `assigned_figures`.",
-                    "2. `1. Giới thiệu` (`section_role='introduction'`, `is_numbered=True`, chiếm `12%-15%` ngân sách các chương đánh số): BẮT BUỘC có 4 tiểu mục trong `sub_points`: (1.1) Bối cảnh và tính cấp thiết của vấn đề, (1.2) Mục tiêu và câu hỏi nghiên cứu, (1.3) Phạm vi, dữ liệu và phương pháp nghiên cứu, (1.4) Đóng góp và kết cấu của bài nghiên cứu.",
-                    "3. `2. Cơ sở lý thuyết và khái niệm cốt lõi` (`section_role='theoretical_concepts'`, `is_numbered=True`, chiếm `15%-20%` ngân sách các chương đánh số): Làm rõ định nghĩa các khái niệm nền tảng, cơ chế truyền dẫn/mô hình lý thuyết và tổng quan nghiên cứu thực nghiệm liên quan (Literature Review) trước khi phân tích thực tế.",
-                    "4. `3.` đến `N-1.` (`section_role='analysis'`, `is_numbered=True`, chiếm `50%-55%` ngân sách các chương đánh số): Các chương phân tích chuyên sâu, định lượng, thực trạng hoặc nghiên cứu tình huống, mỗi chương có ranh giới phạm vi rõ ràng, không lặp ý.",
-                    "5. `N. Kết luận và hàm ý chính sách` (`section_role='conclusion'`, `is_numbered=True`, chiếm `10%-12%` ngân sách các chương đánh số): BẮT BUỘC là chương đánh số cuối cùng, gồm 3 tiểu mục trong `sub_points`: (N.1) Tổng hợp các phát hiện nghiên cứu chính, (N.2) Hàm ý chính sách và khuyến nghị quản trị, (N.3) Hạn chế của nghiên cứu và hướng phát triển tiếp theo.",
+                    f"1. `section_role='abstract'` (`is_numbered=False`, fixed `target_words={ABSTRACT_FIXED_WORDS}`, KHÔNG tính vào ngân sách {buffered_word_budget} từ của các chương đánh số): Tiêu đề `Tóm tắt`; tối đa 1-2 `assigned_cite_keys` nền tảng (0-2 max), 0 `assigned_figures`.",
+                    "2. `1. Giới thiệu` (`section_role='introduction'`, `is_numbered=True`, chiếm `12%-15%` ngân sách các chương đánh số): BẮT BUỘC có 4 tiểu mục trong `sub_points`: (1.1) Bối cảnh và tính cấp thiết của vấn đề, (1.2) Mục tiêu và câu hỏi nghiên cứu, (1.3) Phạm vi, dữ liệu và phương pháp nghiên cứu, (1.4) Đóng góp và kết cấu của bài nghiên cứu. Chỉ gán tối đa 1-2 `assigned_cite_keys` nền tảng.",
+                    "3. `2. Cơ sở lý thuyết và khái niệm cốt lõi` (`section_role='theoretical_concepts'`, `is_numbered=True`, chiếm `15%-20%` ngân sách các chương đánh số): Làm rõ định nghĩa các khái niệm nền tảng, cơ chế truyền dẫn/mô hình lý thuyết và tổng quan nghiên cứu thực nghiệm liên quan (Literature Review) trước khi phân tích thực tế (tập trung mật độ trích dẫn chính tại đây).",
+                    "4. `3.` đến `N-1.` (`section_role='analysis'`, `is_numbered=True`, chiếm `50%-55%` ngân sách các chương đánh số): Các chương phân tích chuyên sâu, định lượng, thực trạng hoặc nghiên cứu tình huống, mỗi chương có ranh giới phạm vi rõ ràng, không lặp ý (tập trung mật độ trích dẫn thực nghiệm tại đây).",
+                    "5. `N. Kết luận và hàm ý chính sách` (`section_role='conclusion'`, `is_numbered=True`, chiếm `10%-12%` ngân sách các chương đánh số): BẮT BUỘC là chương đánh số cuối cùng, gồm 3 tiểu mục trong `sub_points`: (N.1) Tổng hợp các phát hiện nghiên cứu chính, (N.2) Hàm ý chính sách và khuyến nghị quản trị, (N.3) Hạn chế của nghiên cứu và hướng phát triển tiếp theo. Chỉ gán tối đa 1-2 `assigned_cite_keys`.",
                 ]
                 if project.language == "vi"
                 else [
-                    f"1. `section_role='abstract'` (`is_numbered=False`, fixed `target_words={ABSTRACT_FIXED_WORDS}`, EXCLUDED from the {buffered_word_budget}-word budget of numbered chapters): Title `Abstract`; 0 `assigned_cite_keys`, 0 `assigned_figures`.",
-                    "2. `1. Introduction` (`section_role='introduction'`, `is_numbered=True`, `12%-15%` of numbered word budget): MUST include 4 subsections in `sub_points`: (1.1) Background and urgency, (1.2) Research objectives and questions, (1.3) Scope, data, and methodology, (1.4) Contributions and paper structure.",
-                    "3. `2. Theoretical Framework and Core Concepts` (`section_role='theoretical_concepts'`, `is_numbered=True`, `15%-20%` of numbered word budget): Clarify foundational definitions, transmission mechanisms/theoretical models, and empirical literature review BEFORE empirical analysis.",
-                    "4. `3.` to `N-1.` (`section_role='analysis'`, `is_numbered=True`, `50%-55%` of numbered word budget): In-depth analytical, quantitative, empirical, or case-study chapters with clear non-overlapping scope boundaries.",
-                    "5. `N. Conclusion and Policy Implications` (`section_role='conclusion'`, `is_numbered=True`, `10%-12%` of numbered word budget): Mandatory final numbered chapter with 3 subsections in `sub_points`: (N.1) Summary of key findings, (N.2) Policy implications and managerial recommendations, (N.3) Limitations and directions for future research.",
+                    f"1. `section_role='abstract'` (`is_numbered=False`, fixed `target_words={ABSTRACT_FIXED_WORDS}`, EXCLUDED from the {buffered_word_budget}-word budget of numbered chapters): Title `Abstract`; assign at most 1-2 foundational `assigned_cite_keys` (0-2 max), 0 `assigned_figures`.",
+                    "2. `1. Introduction` (`section_role='introduction'`, `is_numbered=True`, `12%-15%` of numbered word budget): MUST include 4 subsections in `sub_points`: (1.1) Background and urgency, (1.2) Research objectives and questions, (1.3) Scope, data, and methodology, (1.4) Contributions and paper structure. Assign at most 1-2 foundational `assigned_cite_keys`.",
+                    "3. `2. Theoretical Framework and Core Concepts` (`section_role='theoretical_concepts'`, `is_numbered=True`, `15%-20%` of numbered word budget): Clarify foundational definitions, transmission mechanisms/theoretical models, and empirical literature review BEFORE empirical analysis (concentrate rich literature citations here).",
+                    "4. `3.` to `N-1.` (`section_role='analysis'`, `is_numbered=True`, `50%-55%` of numbered word budget): In-depth analytical, quantitative, empirical, or case-study chapters with clear non-overlapping scope boundaries (concentrate rich empirical citations here).",
+                    "5. `N. Conclusion and Policy Implications` (`section_role='conclusion'`, `is_numbered=True`, `10%-12%` of numbered word budget): Mandatory final numbered chapter with 3 subsections in `sub_points`: (N.1) Summary of key findings, (N.2) Policy implications and managerial recommendations, (N.3) Limitations and directions for future research. Assign at most 1-2 foundational `assigned_cite_keys`.",
                 ]
             ),
             "",
@@ -1466,7 +1480,14 @@ class OutlinerAgent:
             f"1. WORD BUDGET LOCK (105%): Allocate `target_words` across ALL NUMBERED sections (`is_numbered=True`, i.e., `1.` through `N.`) to SUM TO EXACTLY `{buffered_word_budget}` words (105% of the requested {project.target_word_count} words); `abstract` (`is_numbered=False`) has fixed `{ABSTRACT_FIXED_WORDS}` words outside that budget.",
             "2. MANDATORY SUB-POINT DECOMPOSITION (`sub_points`): Every section MUST populate `sub_points` with 3-4 detailed analytical sub-points, each annotated with a concrete word budget (e.g., `[350-450 từ] ...` or `[350-450 words] ...`) summing to `section.target_words`.",
             "3. Write section titles, `key_arguments`, and `sub_points` in the essay's target language and set exact `section_role` and `is_numbered` on every section.",
-            "4. Every entry in `assigned_cite_keys` MUST exactly match one of the verified BibTeX keys or local course references listed above (keep `assigned_cite_keys=[]` for `abstract`).",
+            "4. Every entry in `assigned_cite_keys` MUST exactly match one of the verified BibTeX keys or local course references listed above. Strictly assign AT MOST 1-2 `assigned_cite_keys` for `abstract`, `introduction`, and `conclusion` sections; place dense citation keys in `theoretical_concepts` and `analysis` sections.",
+            *(
+                [
+                    "4a. LOCAL SOURCES ONLY MODE: Restrict ALL `assigned_cite_keys` and arguments strictly to the uploaded local source documents listed above; NEVER reference external sources."
+                ]
+                if project.strict_local_only
+                else []
+            ),
             "5. Every entry in `assigned_figures` MUST exactly match one of the verified pre-rendered figure paths (`assets/...`) listed above. Assign 1-3 distinct relevant figures per analytical section without duplicating across sections (keep `assigned_figures=[]` for `abstract`).",
             "6. MANDATORY RUBRIC MAPPING (`rubric_criteria` & `rubric_mapping`): Populate BOTH `rubric_criteria` and `rubric_mapping` on EVERY section with exact criterion names from the Professor Profile rubric above, ensuring 100% of rubric criteria are explicitly assigned across the outline.",
         ]
@@ -1671,7 +1692,14 @@ class OutlinerAgent:
             f"1. Break `{chapter.id}` into `{desired_subpoints}` detailed analytical `sub_points`, each targeting `{TWO_PHASE_SUBPOINT_MIN_WORDS}-{TWO_PHASE_SUBPOINT_MAX_WORDS} {unit}` (annotate every item like `[{TWO_PHASE_SUBPOINT_MIN_WORDS}-{TWO_PHASE_SUBPOINT_MAX_WORDS} {unit}] ...`) so their sum matches `{chapter.target_words}` words.",
             "2. Provide 3-5 concise `key_arguments` summarizing the chapter's analytical spine.",
             "3. Map 1-3 exact canonical criterion names from Rubric Criteria into `rubric_criteria`.",
-            "4. Assign ONLY verified keys from Verified BibTeX Citation Keys / Local References into `assigned_cite_keys`.",
+            "4. Assign ONLY verified keys from Verified BibTeX Citation Keys / Local References into `assigned_cite_keys`"
+            + (
+                " (STRICT CAP: assign at most 1-2 foundational cite keys because this chapter's role is `"
+                + chapter.section_role
+                + "`)."
+                if chapter.section_role in FRAMING_CITATION_CAPPED_ROLES
+                else "."
+            ),
             "5. Assign ONLY verified paths from Verified Pre-rendered Figures into `assigned_figures` (0-2 relevant figures).",
             "6. Return strictly valid JSON matching `ChapterDecompositionPayload`.",
         ]
@@ -1895,6 +1923,18 @@ class OutlinerAgent:
         research_notes = await asyncio.to_thread(
             load_research_notes, workspace.research_notes_json
         )
+        if project.strict_local_only:
+            source_meta_map = await asyncio.to_thread(load_source_metadata, workspace)
+            local_bib_keys = {
+                m.cite_key for m in source_meta_map.values() if m.cite_key
+            }
+            if local_bib_keys:
+                valid_bib_keys = valid_bib_keys & local_bib_keys if valid_bib_keys else local_bib_keys
+                research_notes = [
+                    n
+                    for n in research_notes
+                    if n.cite_key in local_bib_keys or n.source_api == "local_upload"
+                ]
         asset_catalog = await asyncio.to_thread(
             load_asset_catalog, workspace, project_id=project.id
         )

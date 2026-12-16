@@ -230,11 +230,18 @@ class PlannerAgent:
         if extra_input_notes:
             parts.extend(["", "# Additional Prompt / Rubric Files", extra_input_notes])
 
-        visual_guidance = (
-            "3. Propose a `visual_plan` choosing from `reuse_from_slide` (matching extracted local figures above), "
-            "`fetch_open_image` (Wikimedia Commons search query), or `generate_chart_matplotlib` "
-            "(quantitative comparison chart with clear metrics/axes)."
-        )
+        if project.strict_local_only:
+            visual_guidance = (
+                "3. Propose a `visual_plan` choosing ONLY from `reuse_from_slide` (matching extracted local figures above) "
+                "or `generate_chart_matplotlib` (quantitative comparison chart built strictly from uploaded local datasets). "
+                "NEVER propose `fetch_open_image` because Local Sources Only mode is enabled."
+            )
+        else:
+            visual_guidance = (
+                "3. Propose a `visual_plan` choosing from `reuse_from_slide` (matching extracted local figures above), "
+                "`fetch_open_image` (Wikimedia Commons search query), or `generate_chart_matplotlib` "
+                "(quantitative comparison chart with clear metrics/axes)."
+            )
         if tabular_summaries:
             visual_guidance += (
                 " PRIORITIZE `generate_chart_matplotlib` for the uploaded Excel/CSV datasets "
@@ -251,12 +258,18 @@ class PlannerAgent:
         else:
             query_budget_hint = "2-5 queries"
 
+        research_query_instruction = (
+            "2. LOCAL SOURCES ONLY MODE IS ENABLED: Leave `external_research_queries` as an empty list `[]` — do NOT propose any external web or academic API search queries."
+            if project.strict_local_only
+            else f"2. Propose focused, English academic search strings in `external_research_queries` ({query_budget_hint}) suitable for Crossref, Semantic Scholar, and arXiv to satisfy peer-reviewed evidence and recent-year requirements."
+        )
+
         parts.extend(
             [
                 "",
                 "# Planning Instructions",
                 "1. Identify `core_concepts_from_slides` anchored strictly to exact `source_file` and `location_label` values listed above.",
-                f"2. Propose focused, English academic search strings in `external_research_queries` ({query_budget_hint}) suitable for Crossref, Semantic Scholar, and arXiv to satisfy peer-reviewed evidence and recent-year requirements.",
+                research_query_instruction,
                 visual_guidance,
                 "4. Never suggest inline Mermaid diagrams; every figure must be a static pre-rendered image.",
             ]
@@ -300,5 +313,16 @@ class PlannerAgent:
             temperature=self.temperature,
         )
         cleaned_plan = _sanitize_execution_plan(raw_plan)
+        if project.strict_local_only:
+            cleaned_plan = cleaned_plan.model_copy(
+                update={
+                    "external_research_queries": [],
+                    "visual_plan": [
+                        v
+                        for v in cleaned_plan.visual_plan
+                        if v.strategy != "fetch_open_image"
+                    ],
+                }
+            )
         save_execution_plan(workspace, cleaned_plan)
         return cleaned_plan

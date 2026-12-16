@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,8 +14,18 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
+from app.agents.quant_analyst import load_quant_results
 from app.config import WorkspacePaths
+from app.database import Database
+from app.schemas.pipeline import ResearchNote
 from app.schemas.project import Project
+from app.services.ingestion import (
+    extract_source_metadata_sync,
+    load_extracted_tables,
+    load_source_metadata,
+    load_tabular_summaries,
+    upsert_source_bibtex,
+)
 from app.services.llm_client import LLMClient, LLMClientProtocol, call_llm_structured
 from app.services.research import (
     ReferenceRecord,
@@ -331,12 +342,137 @@ class ResearcherAgent:
             ]
         return verified
 
+    def _map_local_sources_only(
+        self,
+        *,
+        workspace: WorkspacePaths,
+        project: Project,
+        db: Database | None = None,
+    ) -> tuple[list[ResearchNote], int]:
+        """Synthesize and map uploaded local sources (FTS5, PDF tables, quant results) with zero external API calls."""
+        source_meta = load_source_metadata(workspace)
+
+        if workspace.inputs.is_dir():
+            for fpath in sorted(workspace.inputs.iterdir()):
+                if not fpath.is_file() or fpath.name.startswith("."):
+                    continue
+                if fpath.name not in source_meta:
+                    try:
+                        meta_obj = extract_source_metadata_sync(fpath, workspace)
+                        source_meta[fpath.name] = meta_obj
+                    except Exception as exc:
+                        logger.warning(
+                            "Local-only metadata extraction fallback failed for %s: %s",
+                            fpath.name,
+                            exc,
+                        )
+                else:
+                    try:
+                        upsert_source_bibtex(workspace, source_meta[fpath.name])
+                    except Exception:
+                        pass
+
+        extracted_tables = load_extracted_tables(workspace)
+        tabular_summaries = load_tabular_summaries(workspace)
+        quant_results = load_quant_results(workspace)
+
+        chunks_by_file: dict[str, list[dict[str, str]]] = {}
+        if db is not None and project.id:
+            try:
+                for ch in db.list_project_chunks(project.id):
+                    sf = str(ch.get("source_file") or "")
+                    if sf:
+                        chunks_by_file.setdefault(sf, []).append(ch)
+            except Exception as exc:
+                logger.debug("Local-only FTS5 lookup skipped: %s", exc)
+
+        local_notes: list[ResearchNote] = []
+        for filename, meta in sorted(source_meta.items()):
+            year_int: int | None = None
+            ym = re.search(r"(19\d{2}|20\d{2})", str(meta.year or ""))
+            if ym:
+                year_int = int(ym.group(1))
+
+            authors_list = [
+                a.strip()
+                for a in re.split(r";|\band\b", str(meta.authors or ""))
+                if a.strip()
+            ] or ["Uploaded Source"]
+
+            takeaways: list[str] = []
+            # Map extracted PDF tables for this file
+            file_pdf_tables = [
+                t
+                for t in extracted_tables
+                if str(t.get("source_file") or "") == filename
+            ]
+            if file_pdf_tables:
+                takeaways.append(
+                    f"Contains {len(file_pdf_tables)} extracted financial/macro table(s) "
+                    f"(e.g., {file_pdf_tables[0].get('source_label', 'Table 1')})."
+                )
+
+            # Map spreadsheet summaries for this file
+            file_tab = [
+                t
+                for t in tabular_summaries
+                if str(t.get("source_file") or "") == filename
+            ]
+            for tbl in file_tab[:2]:
+                cols = ", ".join(str(c) for c in (tbl.get("columns") or [])[:6])
+                takeaways.append(
+                    f"Spreadsheet sheet '{tbl.get('sheet_name', 'Sheet1')}' "
+                    f"({tbl.get('row_count', 0)} rows; columns: {cols})."
+                )
+
+            # Map quantitative findings if available
+            if quant_results is not None and quant_results.key_findings:
+                if (
+                    not quant_results.datasets_analyzed
+                    or filename in quant_results.datasets_analyzed
+                ):
+                    for finding in quant_results.key_findings[:2]:
+                        clean_f = " ".join(str(finding).split()).strip()
+                        if clean_f:
+                            takeaways.append(clean_f[:240])
+
+            # Map leading FTS5 chunk excerpt
+            file_chunks = chunks_by_file.get(filename) or []
+            abstract_excerpt = ""
+            if file_chunks:
+                first_content = " ".join(str(file_chunks[0].get("content") or "").split())
+                abstract_excerpt = first_content[:360]
+                if not takeaways and abstract_excerpt:
+                    takeaways.append(abstract_excerpt[:220])
+
+            if not takeaways:
+                takeaways.append(
+                    f"Uploaded local source document: {meta.title or filename}."
+                )
+
+            local_notes.append(
+                ResearchNote(
+                    cite_key=meta.cite_key,
+                    title=meta.title or filename,
+                    authors=authors_list,
+                    year=year_int,
+                    source_api="local_upload",
+                    abstract=abstract_excerpt,
+                    key_takeaways=takeaways[:5],
+                )
+            )
+
+        save_research_notes(workspace.research_notes_json, local_notes, merge_existing=False)
+        mapped_count = len(source_meta) if source_meta else len(project.files)
+        return local_notes, mapped_count
+
     async def research(
         self,
         *,
         queries: Sequence[str],
         workspace: WorkspacePaths,
         project: Project | None = None,
+        db: Database | None = None,
         target_word_count: int | None = None,
         http_client: httpx.AsyncClient | None = None,
         candidates_override: Sequence[ReferenceRecord] | None = None,
@@ -347,6 +483,43 @@ class ResearcherAgent:
         crossref_mailto: str | None = None,
     ) -> ResearchResult:
         """Execute Stage 3 search + batched verification (`batch_size=5`, `Semaphore(2)`) with per-batch checkpoints."""
+        if project is not None and project.strict_local_only:
+            local_notes, mapped_count = await asyncio.to_thread(
+                self._map_local_sources_only,
+                workspace=workspace,
+                project=project,
+                db=db,
+            )
+            local_ckpt = Stage3Checkpoint(
+                project_id=project.id,
+                queries=[],
+                completed_queries=[],
+                candidates=[],
+                verified_records=[],
+                verified_fingerprints=[],
+                processed_candidates=mapped_count,
+                total_candidates=mapped_count,
+                batch_size=self.batch_size,
+                completed=True,
+                warnings=[],
+            )
+            await asyncio.to_thread(save_stage3_checkpoint, workspace, local_ckpt)
+            msg = (
+                f"Stage 3 · Local-only mode: mapped {mapped_count} uploaded sources "
+                "(external search disabled)"
+            )
+            logger.info("%s", msg)
+            if on_progress is not None:
+                on_progress(msg)
+            return ResearchResult(
+                queries=[],
+                records_added=[],
+                notes=local_notes,
+                references_bib_path=str(workspace.references_bib),
+                research_notes_path=str(workspace.research_notes_json),
+                warnings=[],
+            )
+
         effective_words = (
             target_word_count
             if target_word_count is not None

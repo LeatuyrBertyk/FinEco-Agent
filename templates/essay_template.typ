@@ -129,7 +129,7 @@
   ]
 ]
 
-{{BODY}}
+{{ABSTRACT_BLOCK}}{{BODY}}
 
 #v(0.8em)
 #bibliography(

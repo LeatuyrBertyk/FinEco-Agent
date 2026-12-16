@@ -72,11 +72,31 @@ class AssignedTable(BaseModel):
         return value
 
 
+SectionRole = Literal[
+    "abstract",
+    "introduction",
+    "theoretical_concepts",
+    "analysis",
+    "conclusion",
+]
+
+
 class OutlineSection(BaseModel):
-    """Single approved outline section locking citations, figures, tables, sub-points, dialectical points, and rubric targets."""
+    """Single approved outline section locking role, numbering, citations, figures, tables, sub-points, dialectical points, and rubric targets."""
 
     id: str
     title: str
+    section_role: SectionRole = Field(
+        default="analysis",
+        description=(
+            "Structural academic paper role: 'abstract', 'introduction', "
+            "'theoretical_concepts', 'analysis', or 'conclusion'."
+        ),
+    )
+    is_numbered: bool = Field(
+        default=True,
+        description="Whether this section carries a chapter number (strictly False only for 'abstract').",
+    )
     target_words: int = Field(ge=50)
     key_arguments: list[str] = Field(default_factory=list)
     sub_points: list[str] = Field(
@@ -115,11 +135,12 @@ class OutlineSection(BaseModel):
 
     @model_validator(mode="after")
     def _sync_rubric_criteria_and_mapping(self) -> OutlineSection:
-        """Keep `rubric_criteria` and legacy `rubric_mapping` synchronized seamlessly."""
+        """Keep `rubric_criteria`/`rubric_mapping` synced and lock `is_numbered` to False only for `abstract`."""
         if self.rubric_criteria and not self.rubric_mapping:
             self.rubric_mapping = list(self.rubric_criteria)
         elif self.rubric_mapping and not self.rubric_criteria:
             self.rubric_criteria = list(self.rubric_mapping)
+        self.is_numbered = self.section_role != "abstract"
         return self
 
 

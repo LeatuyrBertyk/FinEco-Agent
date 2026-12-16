@@ -98,8 +98,9 @@ Apply strictly during both **section drafting (`Writer`)** and **prose refinemen
 22. **Improper Heading Capitalization (English Title Case / ALL CAPS)**
     - *Forbidden:* English Title Case on Vietnamese headings (`## 1. Đường Giới Hạn Sản Xuất`), ALL CAPS (`## CHÍNH SÁCH TIỀN TỆ`), or lowercasing proper nouns/acronyms (`đường phillips`, `(ppf)`).
     - *Required:* Vietnamese **Sentence case** preserving proper nouns and acronyms verbatim: `## 1. Đường giới hạn sản xuất (PPF)`, `## 2. Đường Phillips và lạm phát tại Việt Nam`, `## 3. Cân bằng vĩ mô (GDP, CPI)`.
-23. **Redundant Inline English Glosses**
-    - *Forbidden:* Appending parenthetical English translations after established Vietnamese terms (*"lạm phát (Inflation)"*, *"học sâu (Deep Learning)"*). Keep only standard acronyms such as `(PPF)`, `(GDP)`, `(CPI)`, `(ROE)`.
+23. **Redundant Inline English Glosses (`language == "VI"`)**
+    - *Forbidden:* Opening parentheses to append English translations/glosses after Vietnamese terms in headings or prose (*"chính sách tiền tệ (monetary policy)"*, *"lạm phát kỳ vọng (expected inflation)"*, *"rủi ro hệ thống (systemic risk)"*, *"tăng trưởng kinh tế (economic growth)"*, *"thị trường vốn (capital market)"*, *"biến động (volatility)"*, *"lạm phát (Inflation)"*, *"học sâu (Deep Learning)"*).
+    - *International Acronym Rule:* Keep ONLY all-uppercase global acronyms on first mention when genuinely reused later (`(GDP)`, `(CPI)`, `(FDI)`, `(OLS)`, `(VAR)`, `(CAPM)`, `(ROE)`, `(ROA)`, `(PPF)`, `(IMF)`, `(WTO)`), without spelling out the full English phrase inside parentheses.
 24. **Decorative Emojis & Filler Horizontal Rules**
     - *Forbidden:* Emojis (`🚀`, `✅`, `📊`, `💡`) and decorative horizontal rules (`---`, `***`, `___`) between sections.
 

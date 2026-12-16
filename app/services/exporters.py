@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 from app.config import APP_NAME, Settings, WorkspacePaths, get_settings
 from app.schemas.profile import ProfessorProfile
 from app.schemas.project import Project
+from app.services.compiler import extract_abstract_block
 from app.services.research import parse_bibtex_entries
 from app.services.validators import (
     apply_hierarchical_heading_numbering,
@@ -966,6 +967,22 @@ def export_latex(
     body_md = normalize_markdown_asset_paths_to_root(body_md)
 
     is_vi = project.language == "vi"
+    abs_title_raw, abs_body_raw, abs_keywords_raw, body_md = extract_abstract_block(body_md)
+    abs_title_tex = escape_latex_text(
+        abs_title_raw or ("Tóm tắt" if is_vi else "Abstract")
+    )
+    abs_body_tex = (
+        convert_inline_markdown_to_latex(abs_body_raw, valid_bib_keys=bib_keys)
+        if abs_body_raw
+        else ""
+    )
+    abs_keywords_tex = (
+        convert_inline_markdown_to_latex(abs_keywords_raw, valid_bib_keys=bib_keys)
+        if abs_keywords_raw
+        else ""
+    )
+    keywords_label_tex = "Từ khóa:" if is_vi else "Keywords:"
+
     bib_style = BIBLATEX_STYLE_MAP.get(active_profile.citation_style, "authoryear")
     bib_title = "Tài liệu tham khảo" if is_vi else "References"
 
@@ -1007,6 +1024,19 @@ def export_latex(
                 "-o",
                 str(workspace.final_essay_tex),
             ]
+            if abs_body_tex:
+                cmd.extend(
+                    [
+                        "-V",
+                        f"abstract_title={abs_title_tex}",
+                        "-V",
+                        f"abstract_body={abs_body_tex}",
+                        "-V",
+                        f"keywords_label={keywords_label_tex}",
+                    ]
+                )
+                if abs_keywords_tex:
+                    cmd.extend(["-V", f"keywords={abs_keywords_tex}"])
             if lua_filter.is_file():
                 cmd.append(f"--lua-filter={lua_filter}")
             if is_vi:
@@ -1052,6 +1082,10 @@ def export_latex(
                 "bibfile": "references.bib",
                 "header_title": escape_latex_text(title_text),
                 "title": escape_latex_text(title_text),
+                "abstract_title": abs_title_tex,
+                "abstract_body": abs_body_tex,
+                "keywords": abs_keywords_tex,
+                "keywords_label": keywords_label_tex,
                 "subtitle": "",
                 "author": APP_NAME,
                 "date": "",
@@ -1493,6 +1527,115 @@ def _format_bibtex_reference_line(entry: dict[str, object]) -> str:
     return " ".join(parts)
 
 
+def _set_paragraph_bottom_border(paragraph: object, *, color_hex: str = "CBD5E1", size: str = "4") -> None:
+    """Add a subtle thin bottom border to a `python-docx` paragraph (divider under Abstract block)."""
+    p_pr = paragraph._p.get_or_add_pPr()  # type: ignore[attr-defined]
+    p_bdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), size)
+    bottom.set(qn("w:space"), "6")
+    bottom.set(qn("w:color"), color_hex)
+    p_bdr.append(bottom)
+    p_pr.append(p_bdr)
+
+
+def _format_docx_abstract_paragraphs(
+    *,
+    make_para_fn: object,
+    abstract_title: str,
+    abstract_body: str,
+    keywords_text: str,
+    is_vi: bool,
+) -> None:
+    """Render an indented 10.5pt academic Abstract & italicized Keywords block with a subtle bottom divider."""
+    if not abstract_body.strip():
+        return
+    heading_label = abstract_title.strip() or ("Tóm tắt" if is_vi else "Abstract")
+    kw_label = "Từ khóa:" if is_vi else "Keywords:"
+
+    title_p = make_para_fn()  # type: ignore[operator]
+    title_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title_p.paragraph_format.left_indent = Cm(1.0)
+    title_p.paragraph_format.right_indent = Cm(1.0)
+    title_p.paragraph_format.space_before = Pt(6)
+    title_p.paragraph_format.space_after = Pt(4)
+    title_p.paragraph_format.keep_with_next = True
+    title_r = title_p.add_run(heading_label)
+    title_r.bold = True
+    title_r.font.size = Pt(10.5)
+
+    body_p = make_para_fn()  # type: ignore[operator]
+    body_p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    body_p.paragraph_format.left_indent = Cm(1.0)
+    body_p.paragraph_format.right_indent = Cm(1.0)
+    body_p.paragraph_format.line_spacing = 1.15
+    body_p.paragraph_format.space_before = Pt(0)
+    body_p.paragraph_format.space_after = Pt(4 if keywords_text.strip() else 10)
+    body_r = body_p.add_run(" ".join(abstract_body.split()))
+    body_r.font.size = Pt(10.5)
+
+    last_p = body_p
+    if keywords_text.strip():
+        kw_p = make_para_fn()  # type: ignore[operator]
+        kw_p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        kw_p.paragraph_format.left_indent = Cm(1.0)
+        kw_p.paragraph_format.right_indent = Cm(1.0)
+        kw_p.paragraph_format.space_before = Pt(0)
+        kw_p.paragraph_format.space_after = Pt(10)
+        lbl_r = kw_p.add_run(f"{kw_label} ")
+        lbl_r.bold = True
+        lbl_r.italic = True
+        lbl_r.font.size = Pt(10.5)
+        terms_r = kw_p.add_run(keywords_text.strip())
+        terms_r.italic = True
+        terms_r.font.size = Pt(10.5)
+        last_p = kw_p
+
+    _set_paragraph_bottom_border(last_p)
+
+
+def _insert_docx_abstract_after_title(
+    docx_path: Path,
+    *,
+    abstract_title: str,
+    abstract_body: str,
+    keywords_text: str,
+    is_vi: bool,
+) -> None:
+    """Insert a styled indented Abstract & Keywords block between the Title and Heading 1 (`1. ...`)."""
+    if not abstract_body.strip() or not docx_path.is_file():
+        return
+    doc = Document(str(docx_path))
+    anchor = None
+    for idx, para in enumerate(doc.paragraphs):
+        style_name = (para.style.name if para.style else "") or ""
+        if style_name == "Heading 1":
+            anchor = para
+            break
+        if idx > 0 and style_name != "Title" and para.text.strip():
+            anchor = para
+            break
+
+    if anchor is not None:
+        _format_docx_abstract_paragraphs(
+            make_para_fn=lambda: anchor.insert_paragraph_before(),
+            abstract_title=abstract_title,
+            abstract_body=abstract_body,
+            keywords_text=keywords_text,
+            is_vi=is_vi,
+        )
+    else:
+        _format_docx_abstract_paragraphs(
+            make_para_fn=lambda: doc.add_paragraph(),
+            abstract_title=abstract_title,
+            abstract_body=abstract_body,
+            keywords_text=keywords_text,
+            is_vi=is_vi,
+        )
+    doc.save(str(docx_path))
+
+
 def _export_docx_python_fallback(
     *,
     project: Project,
@@ -1526,7 +1669,11 @@ def _export_docx_python_fallback(
         str(entry["cite_key"]): idx for idx, entry in enumerate(parsed_bib, start=1)
     }
 
-    lines = raw_md.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    is_vi = project.language == "vi"
+    abs_title, abs_body, abs_keywords, md_for_body = extract_abstract_block(raw_md)
+    abstract_rendered = False
+
+    lines = md_for_body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     n = len(lines)
     i = 0
     saw_references_heading = False
@@ -1574,7 +1721,25 @@ def _export_docx_python_fallback(
             heading_text = _HEADING_ATTR_RE.sub(r"\1", heading_match.group(2).strip()).strip()
             if level == 1:
                 doc.add_heading(heading_text, level=0)
+                if abs_body and not abstract_rendered:
+                    _format_docx_abstract_paragraphs(
+                        make_para_fn=lambda: doc.add_paragraph(),
+                        abstract_title=abs_title,
+                        abstract_body=abs_body,
+                        keywords_text=abs_keywords,
+                        is_vi=is_vi,
+                    )
+                    abstract_rendered = True
             else:
+                if abs_body and not abstract_rendered:
+                    _format_docx_abstract_paragraphs(
+                        make_para_fn=lambda: doc.add_paragraph(),
+                        abstract_title=abs_title,
+                        abstract_body=abs_body,
+                        keywords_text=abs_keywords,
+                        is_vi=is_vi,
+                    )
+                    abstract_rendered = True
                 doc.add_heading(heading_text, level=level - 1)
             i += 1
             continue
@@ -1805,6 +1970,7 @@ def export_docx(
             strip_references_section=use_pandoc_citeproc,
         )
         body_md = normalize_markdown_asset_paths_to_root(body_md)
+        docx_abs_title, docx_abs_body, docx_abs_keywords, body_md = extract_abstract_block(body_md)
         ref_section_title = (
             "Tài liệu tham khảo" if project.language == "vi" else "References"
         )
@@ -1925,6 +2091,19 @@ def export_docx(
                 )
                 if proc.returncode == 0 and workspace.final_essay_docx.is_file():
                     engine = "pandoc"
+                    if docx_abs_body:
+                        try:
+                            _insert_docx_abstract_after_title(
+                                workspace.final_essay_docx,
+                                abstract_title=docx_abs_title,
+                                abstract_body=docx_abs_body,
+                                keywords_text=docx_abs_keywords,
+                                is_vi=(project.language == "vi"),
+                            )
+                        except Exception as exc:
+                            warnings.append(
+                                f"Could not style DOCX Abstract block after Pandoc export: {exc}"
+                            )
                     try:
                         parsed_doc = Document(str(workspace.final_essay_docx))
                         images_embedded = len(parsed_doc.inline_shapes)

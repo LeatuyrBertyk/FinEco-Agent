@@ -151,6 +151,277 @@ _VI_EN_GLOSS_RE = re.compile(
 _ALLOWED_SHORT_GLOSS_LOWER = frozenset(
     {"vi", "en", "eg", "ie", "etc", "vs", "cf", "eq", "fig", "sec", "tab", "thm"}
 )
+_GLOSS_URL_RE = re.compile(r"https?://[^\s<>)\]]+", flags=re.IGNORECASE)
+_GLOSS_CITE_BRACKET_RE = re.compile(r"\[[^\[\]\n]*@[A-Za-z][^\[\]\n]*\]")
+_GLOSS_PAREN_RE = re.compile(r"(?P<lead>[ \t]*)\((?P<inner>[^()\n]+)\)")
+_GLOSS_YEAR_RE = re.compile(r"\b(?:1[6-9]\d{2}|20\d{2})[a-z]?\b")
+_GLOSS_CITATION_MARKER_RE = re.compile(
+    r"\b(?:et\s+al\.?|n\.d\.|ibid\.?|op\.?\s*cit\.?|cf\.|e\.g\.|i\.e\.|etc\.|vs\.|v\.v\.|"
+    r"tr\.|trang|pp?\.|vol\.|no\.|eds?\.|figs?\.|table|tbl\.|sec\.|eq\.|ch\.|chap\.|"
+    r"source|nguon|appendix|forthcoming)\b",
+    flags=re.IGNORECASE,
+)
+_GLOSS_ROMAN_RE = re.compile(
+    r"^(?:i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)$",
+    flags=re.IGNORECASE,
+)
+_GLOSS_VAR_TUPLE_RE = re.compile(r"^[A-Za-z](?:\s*,\s*[A-Za-z])+$")
+_GLOSS_MATH_CHAR_RE = re.compile(r"[=<>+*^_%±≤≥≠≈→←↔⇒⇔∈∉⊂⊆∪∩∀∃∑∏∫∞\\]")
+_GLOSS_ENGLISH_PHRASE_RE = re.compile(r"^[A-Za-z][A-Za-z\s\-/'&,]*[A-Za-z]$")
+_GLOSS_TRAILING_ACRONYM_RE = re.compile(
+    r"^(?P<phrase>[A-Za-z][A-Za-z\s\-/'&]+?)\s*(?:[-–—,:]|\s+or\s+)\s*(?P<acr>[A-Z]{2,6})$"
+)
+_GLOSS_LEADING_ACRONYM_RE = re.compile(
+    r"^(?P<acr>[A-Z]{2,6})\s*[-–—,:]\s*(?P<phrase>[A-Za-z][A-Za-z\s\-/'&]+)$"
+)
+_GLOSS_LANG_PREFIX_RE = re.compile(r"^(?:english|en)\s*:\s*(.+)$", flags=re.IGNORECASE)
+_GLOSS_VI_TONELESS_CUES = frozenset(
+    {
+        "theo",
+        "xem",
+        "trong",
+        "sau",
+        "cho",
+        "nhung",
+        "khong",
+        "truoc",
+        "giua",
+        "duoi",
+        "tren",
+        "nguon",
+        "trang",
+        "chuong",
+        "muc",
+        "bang",
+        "hinh",
+    }
+)
+_GLOSS_ALLOWED_MIXED_CASE = frozenset(
+    {
+        "YoY",
+        "QoQ",
+        "MoM",
+        "VaR",
+        "CVaR",
+        "Fed",
+        "bps",
+        "pp",
+        "p.a.",
+        "t-stat",
+        "z-stat",
+        "p-value",
+        "F-stat",
+        "R-squared",
+        "vi",
+        "en",
+        "eg",
+        "ie",
+        "etc",
+        "vs",
+        "cf",
+        "eq",
+        "fig",
+        "sec",
+        "tab",
+        "thm",
+    }
+)
+_GLOSS_PROPER_INSTITUTIONS_AND_STANDARDS = frozenset(
+    {
+        "world bank",
+        "federal reserve",
+        "federal reserve system",
+        "european central bank",
+        "bank of japan",
+        "bank of england",
+        "bank for international settlements",
+        "international monetary fund",
+        "world trade organization",
+        "asian development bank",
+        "state bank of vietnam",
+        "united nations",
+        "bretton woods",
+        "dow jones",
+        "nasdaq",
+        "moody's",
+        "fitch",
+        "bloomberg",
+        "reuters",
+        "eurostat",
+        "eurozone",
+        "european union",
+        "united states",
+        "wall street",
+        "silicon valley",
+        "new york",
+        "london",
+        "tokyo",
+        "singapore",
+        "hong kong",
+    }
+)
+_GLOSS_REGULATORY_STANDARD_RE = re.compile(
+    r"^(?:Basel(?:\s+(?:I|II|III|IV))?|Solvency(?:\s+(?:I|II))?|Dodd-Frank|Sarbanes-Oxley|Bretton\s+Woods|MiFID|MiCA)$",
+    flags=re.IGNORECASE,
+)
+_GLOSS_EXTRA_PROPER_NAMES = frozenset(
+    {
+        "granger",
+        "dickey",
+        "fuller",
+        "johansen",
+        "hausman",
+        "breusch",
+        "pagan",
+        "durbin",
+        "watson",
+        "perron",
+        "hodrick",
+        "prescott",
+        "newey",
+        "west",
+        "arellano",
+        "bond",
+        "white",
+        "heckman",
+        "box",
+        "jenkins",
+        "engle",
+        "bollerslev",
+        "merton",
+        "treynor",
+        "jensen",
+        "altman",
+        "beneish",
+        "piotroski",
+        "laspeyres",
+        "paasche",
+        "herfindahl",
+        "hirschman",
+        "krugman",
+        "mundell",
+        "fleming",
+    }
+)
+_GLOSS_EPONYMOUS_NOUNS = frozenset(
+    {
+        "model",
+        "rule",
+        "curve",
+        "law",
+        "theorem",
+        "lemma",
+        "index",
+        "ratio",
+        "effect",
+        "paradox",
+        "test",
+        "causality",
+        "equilibrium",
+        "efficiency",
+        "frontier",
+        "filter",
+        "process",
+        "equation",
+        "identity",
+        "hypothesis",
+        "principle",
+        "forces",
+        "five",
+        "matrix",
+        "analysis",
+        "framework",
+        "function",
+        "cross",
+        "q",
+        "score",
+        "and",
+        "of",
+        "the",
+    }
+)
+_GLOSS_GENERIC_REDUNDANT_TERMS = frozenset(
+    {
+        "monetary policy",
+        "fiscal policy",
+        "inflation",
+        "expected inflation",
+        "core inflation",
+        "economic growth",
+        "capital market",
+        "capital markets",
+        "financial market",
+        "financial markets",
+        "stock market",
+        "bond market",
+        "labor market",
+        "labour market",
+        "money market",
+        "volatility",
+        "systemic risk",
+        "credit risk",
+        "market risk",
+        "liquidity risk",
+        "operational risk",
+        "information asymmetry",
+        "asymmetric information",
+        "theoretical framework",
+        "conceptual framework",
+        "literature review",
+        "empirical analysis",
+        "methodology",
+        "research methodology",
+        "introduction",
+        "conclusion",
+        "policy implications",
+        "supply-side",
+        "demand-side",
+        "interest rate",
+        "interest rates",
+        "exchange rate",
+        "exchange rates",
+        "credit growth",
+        "money supply",
+        "aggregate demand",
+        "aggregate supply",
+        "public debt",
+        "budget deficit",
+        "trade balance",
+        "balance of payments",
+        "foreign direct investment",
+        "gross domestic product",
+        "consumer price index",
+        "unemployment",
+        "unemployment rate",
+        "productivity",
+        "competitiveness",
+        "sustainability",
+        "corporate governance",
+        "efficiency",
+        "equilibrium",
+        "elasticity",
+        "transmission mechanism",
+        "economic development",
+        "financial stability",
+        "macroeconomic stability",
+        "digital transformation",
+        "green finance",
+        "deep learning",
+        "machine learning",
+        "self-attention",
+        "artificial intelligence",
+        "risk",
+        "growth",
+        "market",
+        "policy",
+        "theory",
+        "framework",
+        "analysis",
+        "liquidity",
+        "leverage",
+        "diversification",
+    }
+)
 
 # ---------------------------------------------------------------------------
 # Sanitizer & Vietnamese Capitalization Constants
@@ -847,6 +1118,10 @@ _NUMERIC_LONG_DASH_RANGE_RE = re.compile(r"(?<=\d)[ \t]*[—–―][ \t]*(?=\d)"
 _CLAUSE_LONG_DASH_RE = re.compile(r"[ \t]*[—–―]+[ \t]*")
 
 # Hierarchical heading numbering helpers
+_ABSTRACT_HEADING_TEXT_RE = re.compile(
+    r"^(?:tóm\s+tắt|abstract)\s*$",
+    flags=re.IGNORECASE | re.UNICODE,
+)
 _REF_HEADING_TEXT_RE = re.compile(
     r"^(?:tài\s+liệu\s+tham\s+khảo|references|bibliography|works\s+cited)\s*$",
     flags=re.IGNORECASE | re.UNICODE,
@@ -2015,8 +2290,10 @@ def apply_hierarchical_heading_numbering(markdown_text: str) -> str:
             out_lines.append(line)
             continue
 
-        # Keep trailing References / Tài liệu tham khảo unnumbered
-        if level == 2 and _REF_HEADING_TEXT_RE.match(body):
+        # Keep unnumbered Abstract / Tóm tắt and trailing References / Tài liệu tham khảo unnumbered
+        if level == 2 and (
+            _ABSTRACT_HEADING_TEXT_RE.match(body) or _REF_HEADING_TEXT_RE.match(body)
+        ):
             out_lines.append(line)
             continue
 
@@ -2064,11 +2341,354 @@ def apply_hierarchical_heading_numbering(markdown_text: str) -> str:
     return "\n".join(out_lines)
 
 
+def _stash_protected_inline_spans_for_glosses(line: str) -> tuple[str, dict[str, str]]:
+    """Replace inline code, LaTeX math, Markdown images/links, Pandoc attributes, citations, and URLs with PUA sentinels."""
+    placeholders: dict[str, str] = {}
+
+    def _put(raw: str) -> str:
+        token = f"\uE000{len(placeholders)}\uE001"
+        placeholders[token] = raw
+        return token
+
+    parts: list[str] = []
+    for kind, seg in _split_line_with_inline_math(line):
+        if kind != "text":
+            parts.append(_put(seg))
+            continue
+        # Also shield bracketed citations `[@...]` and raw HTTP(S) URLs
+        seg_shielded = _GLOSS_CITE_BRACKET_RE.sub(lambda m: _put(m.group(0)), seg)
+        seg_shielded = _GLOSS_URL_RE.sub(lambda m: _put(m.group(0)), seg_shielded)
+        parts.append(seg_shielded)
+
+    return "".join(parts), placeholders
+
+
+def _is_proper_international_entity_or_model(cleaned: str) -> bool:
+    """Return True for international organizations, regulatory standards, and eponymous economist/model names."""
+    norm = " ".join(cleaned.split()).lower()
+    if norm in _GLOSS_PROPER_INSTITUTIONS_AND_STANDARDS:
+        return True
+    if _GLOSS_REGULATORY_STANDARD_RE.fullmatch(cleaned.strip()):
+        return True
+
+    # Tokenize eponymous names/models such as `(Cobb-Douglas)`, `(Mundell-Fleming)`, `(Taylor Rule)`, `(Okun's Law)`
+    raw_tokens = re.findall(r"[A-Za-z]+(?:'s)?", cleaned)
+    if not raw_tokens or len(raw_tokens) > 5:
+        return False
+
+    known_names = set(_FOREIGN_PROPER_NAMES.keys()) | _GLOSS_EXTRA_PROPER_NAMES
+    has_proper_name = False
+    for tok in raw_tokens:
+        base = tok[:-2] if tok.lower().endswith("'s") else tok
+        low = base.lower()
+        if low in known_names and base[0].isupper():
+            has_proper_name = True
+            continue
+        if low in _GLOSS_EPONYMOUS_NOUNS:
+            continue
+        return False
+
+    return has_proper_name
+
+
+def is_generic_redundant_english_gloss(raw_gloss: str) -> bool:
+    """Return True if a parenthetical gloss is a common/redundant generic English translation."""
+    cleaned = (raw_gloss or "").strip().strip("()").strip("*_\"'“”").strip()
+    norm = " ".join(cleaned.split()).lower()
+    if norm in _GLOSS_GENERIC_REDUNDANT_TERMS:
+        return True
+    # Single-word common capitalized/lowercase nouns (e.g., `(Inflation)`, `(Volatility)`) are generic
+    if " " not in norm and "-" not in norm and "/" not in norm and norm.isalpha():
+        return True
+    return False
+
+
+def _classify_english_parenthetical_gloss(raw_inner: str) -> tuple[str, str | None]:
+    """Classify the inside of `(...)` on a Vietnamese line.
+
+    Returns:
+      - `("keep", None)`: preserve parenthetical verbatim (citations, math/vars, pure acronyms,
+        international proper institutions/standards/eponymous models, VI notes).
+      - `("strip", None)`: remove parenthetical completely (redundant English translation gloss).
+      - `("keep_acronym", ACRONYM)`: replace `(Full English Name - ACR)` / `(ACR - Full English Name)` with `(ACR)`.
+    """
+    inner = (raw_inner or "").strip()
+    if not inner or "\uE000" in inner or "\uE001" in inner:
+        return "keep", None
+
+    # Unwrap optional outer markdown emphasis or quotes around the gloss text
+    cleaned = inner.strip("*_\"'“”").strip()
+    if not cleaned:
+        return "keep", None
+
+    # Keep any Vietnamese parenthetical note containing diacritics
+    if _VI_DIACRITIC_RE.search(cleaned):
+        return "keep", None
+
+    # Exclusion 1: Academic citations with 4-digit year or page/source/reference markers
+    if _GLOSS_YEAR_RE.search(cleaned) or _GLOSS_CITATION_MARKER_RE.search(cleaned):
+        return "keep", None
+
+    # Exclusion 2: Math symbols, operators, digits, equation numbers, single-letter variables, Roman numerals
+    if _GLOSS_MATH_CHAR_RE.search(cleaned):
+        return "keep", None
+    if any(ch.isdigit() for ch in cleaned):
+        return "keep", None
+    if len(cleaned) <= 1:
+        return "keep", None
+    if _GLOSS_ROMAN_RE.fullmatch(cleaned):
+        return "keep", None
+    if _GLOSS_VAR_TUPLE_RE.fullmatch(cleaned):
+        return "keep", None
+
+    # Exclusion 3: Pure uppercase acronyms (e.g. GDP, CPI, OLS, PPF, CAPM, ROE, ROA, IMF, WTO, GDP/CPI)
+    if not any("a" <= ch <= "z" for ch in cleaned):
+        return "keep", None
+    if cleaned in _GLOSS_ALLOWED_MIXED_CASE or cleaned.lower() in _ALLOWED_SHORT_GLOSS_LOWER:
+        return "keep", None
+
+    # Exclusion 4: International institutions, regulatory standards & eponymous economist/model names
+    if _is_proper_international_entity_or_model(cleaned):
+        return "keep", None
+
+    # Unwrap optional `en: ...` / `English: ...` gloss prefix
+    lang_m = _GLOSS_LANG_PREFIX_RE.match(cleaned)
+    if lang_m:
+        cleaned = lang_m.group(1).strip().strip("*_\"'“”").strip()
+        if not cleaned or not any("a" <= ch <= "z" for ch in cleaned):
+            return "keep", None
+
+    # Protect Vietnamese toneless cue phrases such as `(theo IMF)` or `(xem ...)`
+    alpha_words = re.findall(r"[A-Za-z]+", cleaned)
+    if not alpha_words or len(alpha_words) > 10:
+        return "keep", None
+    if alpha_words[0].lower() in _GLOSS_VI_TONELESS_CUES:
+        return "keep", None
+
+    # Handle `<English expansion> - <ACRONYM>` or `<ACRONYM> - <English expansion>` by preserving `(ACRONYM)`
+    m_trail = _GLOSS_TRAILING_ACRONYM_RE.fullmatch(cleaned)
+    if m_trail and any("a" <= ch <= "z" for ch in m_trail.group("phrase")):
+        return "keep_acronym", m_trail.group("acr")
+    m_lead = _GLOSS_LEADING_ACRONYM_RE.fullmatch(cleaned)
+    if m_lead and any("a" <= ch <= "z" for ch in m_lead.group("phrase")):
+        return "keep_acronym", m_lead.group("acr")
+
+    # Match pure English word/phrase gloss containing lowercase ASCII letters
+    if _GLOSS_ENGLISH_PHRASE_RE.fullmatch(cleaned):
+        return "strip", None
+
+    return "keep", None
+
+
+def _strip_english_glosses_in_line(line: str) -> tuple[str, list[str]]:
+    """Strip redundant English parenthetical glosses from a single non-code, non-math Vietnamese line.
+
+    Returns `(cleaned_line, removed_gloss_tokens)`.
+    """
+    if "(" not in line or ")" not in line:
+        return line, []
+
+    shielded, placeholders = _stash_protected_inline_spans_for_glosses(line)
+    # Only activate on lines that actually contain Vietnamese diacritics outside protected spans
+    if not _VI_DIACRITIC_RE.search(shielded):
+        return line, []
+
+    is_heading = bool(_ATX_HEADING_RE.match(shielded))
+    removed: list[str] = []
+    out_parts: list[str] = []
+    cursor = 0
+
+    for m in _GLOSS_PAREN_RE.finditer(shielded):
+        start, end = m.start(), m.end()
+        lead = m.group("lead")
+        inner = m.group("inner")
+
+        # Must stand after a term/word (not at the very start of a line or right after opening delimiter)
+        before_text = shielded[:start]
+        if not before_text or not re.search(r"[^\s(\[{]\s*$", before_text):
+            continue
+
+        action, acronym = _classify_english_parenthetical_gloss(inner)
+        if action == "keep":
+            continue
+
+        out_parts.append(shielded[cursor:start])
+        removed.append(f"({inner.strip()})")
+
+        if action == "keep_acronym" and acronym:
+            sep = lead if lead else " "
+            out_parts.append(f"{sep}({acronym})")
+        else:
+            # Avoid gluing adjacent words if a gloss sat between two words without trailing whitespace
+            next_char = shielded[end] if end < len(shielded) else ""
+            if lead and next_char and (next_char.isalnum() or next_char == "\uE000"):
+                out_parts.append(" ")
+        cursor = end
+
+    if not removed:
+        return line, []
+
+    out_parts.append(shielded[cursor:])
+    result = "".join(out_parts)
+
+    # Clean redundant whitespace and stray spaces before punctuation while preserving leading indentation
+    indent_len = len(result) - len(result.lstrip(" \t"))
+    indent = result[:indent_len]
+    body = result[indent_len:]
+    body = re.sub(r"[ \t]{2,}", " ", body)
+    body = re.sub(r"[ \t]+([,.;:!?])", r"\1", body)
+    if is_heading:
+        body = body.rstrip(" \t")
+    result = indent + body
+
+    for token, original in placeholders.items():
+        result = result.replace(token, original)
+
+    return result, removed
+
+
+def strip_english_parenthetical_glosses(text: str, *, language: str = "vi") -> str:
+    """Deterministically strip redundant English parenthetical glosses from Vietnamese Markdown (`language == 'VI'`).
+
+    - Protects YAML frontmatter, fenced code blocks (`` ```...``` ``, `~~~...~~~`), inline code (`` `...` ``),
+      LaTeX display/inline math (`$$...$$`, `$...$`), Markdown images/links (`![...](...)`, `[...](...)`),
+      raw URLs (`http://...`, `https://...`), Pandoc `{#...}` attributes, and citation brackets (`[@...]`).
+    - Strips English glosses containing lowercase letters after Vietnamese terms in both headings (`#`, `##`, `###`)
+      and prose, cleaning stray whitespace before punctuation.
+    - Strictly preserves:
+      1. Academic citations with year or page/source markers: `(Smith, 2020)`, `(Author et al., 2021, tr. 15)`,
+         `(Nguồn: World Bank, 2024)`.
+      2. Math symbols, variables, equation/item numbers: `(1)`, `(2.1)`, `(X)`, `(t)`.
+      3. Pure uppercase acronyms (2–6 chars): `(GDP)`, `(CPI)`, `(FDI)`, `(OLS)`, `(VAR)`, `(PPF)`, `(CAPM)`,
+         `(ROE)`, `(ROA)`, `(NPL)`, `(SBV)`, `(FED)`, `(IMF)`, `(WTO)`, `(ESG)`.
+    """
+    if not text:
+        return text
+    if (language or "vi").strip().lower() != "vi":
+        return text
+
+    normalized_input = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized_input.split("\n")
+    fm_end = _yaml_frontmatter_end_index(lines)
+
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    in_display_math = False
+    out_lines: list[str] = []
+
+    for idx, line in enumerate(lines):
+        if idx <= fm_end:
+            out_lines.append(line)
+            continue
+
+        fence_match = _FENCE_LINE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+            out_lines.append(line)
+            continue
+
+        if in_fence:
+            out_lines.append(line)
+            continue
+
+        stripped = line.strip()
+        if not in_display_math and stripped.startswith("$$"):
+            if not (len(stripped) >= 4 and stripped.endswith("$$")):
+                in_display_math = True
+            out_lines.append(line)
+            continue
+
+        if in_display_math:
+            if stripped.endswith("$$"):
+                in_display_math = False
+            out_lines.append(line)
+            continue
+
+        if _FENCED_DIV_MARKER_RE.match(line) or _TABLE_SEP_RE.match(line) or _SINGLE_COL_TABLE_SEP_RE.match(line):
+            out_lines.append(line)
+            continue
+
+        cleaned_line, _ = _strip_english_glosses_in_line(line)
+        out_lines.append(cleaned_line)
+
+    return "\n".join(out_lines)
+
+
+def find_english_parenthetical_glosses(
+    markdown_text: str,
+    *,
+    language: str = "vi",
+) -> list[tuple[int, str]]:
+    """Return `(line_no, '(gloss)')` pairs for all remaining non-excluded English parenthetical glosses in VI text."""
+    if not markdown_text or (language or "vi").strip().lower() != "vi":
+        return []
+
+    normalized_input = markdown_text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized_input.split("\n")
+    fm_end = _yaml_frontmatter_end_index(lines)
+
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    in_display_math = False
+    findings: list[tuple[int, str]] = []
+
+    for idx, line in enumerate(lines):
+        if idx <= fm_end:
+            continue
+
+        fence_match = _FENCE_LINE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+            continue
+
+        if in_fence:
+            continue
+
+        stripped = line.strip()
+        if not in_display_math and stripped.startswith("$$"):
+            if not (len(stripped) >= 4 and stripped.endswith("$$")):
+                in_display_math = True
+            continue
+
+        if in_display_math:
+            if stripped.endswith("$$"):
+                in_display_math = False
+            continue
+
+        if _FENCED_DIV_MARKER_RE.match(line) or _TABLE_SEP_RE.match(line) or _SINGLE_COL_TABLE_SEP_RE.match(line):
+            continue
+
+        _, removed = _strip_english_glosses_in_line(line)
+        for gloss_tok in removed:
+            findings.append((idx + 1, gloss_tok))
+
+    return findings
+
+
 def sanitize_academic_markdown(
     markdown_text: str,
     *,
     treat_as_title: bool = False,
     domain_mode: str = "stem_math",
+    language: str | None = None,
 ) -> str:
     """Deterministically normalize Unicode math symbols to LaTeX and fix Vietnamese capitalization.
 
@@ -2146,6 +2766,8 @@ def sanitize_academic_markdown(
         )
         cleaned = _sanitize_long_dashes_line(cleaned)
         cleaned = _sanitize_capitalization_line(cleaned, treat_as_title=treat_as_title)
+        if language is not None and language.strip().lower() == "vi":
+            cleaned, _ = _strip_english_glosses_in_line(cleaned)
         out_lines.append(cleaned)
 
     return "\n".join(out_lines)
@@ -3049,35 +3671,17 @@ def check_english_parenthetical_glosses(markdown_text: str) -> list[str]:
     warnings: list[str] = []
     seen_glosses: set[str] = set()
 
-    for line_no, line in _non_code_lines(markdown_text):
-        # Skip Markdown links/images where `(...)` is a target path and skip math spans.
-        cleaned = _MD_IMAGE_RE.sub("", line)
-        cleaned = re.sub(r"\[[^\]\n]+\]\([^)\n]+\)", "", cleaned)
-        cleaned = re.sub(r"\$\$?[^$\n]+\$\$?", "", cleaned)
-
-        for match in _VI_EN_GLOSS_RE.finditer(cleaned):
-            before = match.group("before")
-            gloss = match.group("gloss").strip()
-
-            # Only check when preceded by Vietnamese text containing diacritics.
-            if not _VI_DIACRITIC_RE.search(before):
-                continue
-
-            # Ignore single-letter variables, common abbreviations, and short ALL-CAPS acronyms (GPU, HBM, NLP).
-            if len(gloss) <= 1 or gloss.lower() in _ALLOWED_SHORT_GLOSS_LOWER:
-                continue
-            if gloss.isupper() and " " not in gloss and len(gloss) <= 6:
-                continue
-
-            key = gloss.lower()
-            if key in seen_glosses:
-                continue
-            seen_glosses.add(key)
-            warnings.append(
-                f"Redundant English parenthetical gloss '({gloss})' after Vietnamese term at line {line_no}: "
-                "use the standard Vietnamese academic term directly without translating it in parentheses "
-                "(only keep an acronym or proper name if genuinely required)."
-            )
+    for line_no, gloss_tok in find_english_parenthetical_glosses(markdown_text, language="vi"):
+        gloss = gloss_tok.strip("()").strip()
+        key = gloss.lower()
+        if key in seen_glosses:
+            continue
+        seen_glosses.add(key)
+        warnings.append(
+            f"Redundant English parenthetical gloss '({gloss})' after Vietnamese term at line {line_no}: "
+            "use the standard Vietnamese academic term directly without translating it in parentheses "
+            "(only keep an all-uppercase international acronym if genuinely required)."
+        )
 
     return warnings
 

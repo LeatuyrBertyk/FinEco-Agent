@@ -273,7 +273,10 @@ class MockPipelineLLM:
             )  # type: ignore[return-value]
 
         if response_schema is WriterDraftPayload:
-            sec_id = "sec_02" if "Section ID: sec_02" in prompt_text else "sec_01"
+            import re as _re
+
+            m_sec = _re.search(r"Section ID:\s*(sec_\d+)", prompt_text)
+            sec_id = m_sec.group(1) if m_sec else "sec_01"
             attempt = self.writer_attempts.get(sec_id, 0) + 1
             self.writer_attempts[sec_id] = attempt
 
@@ -281,7 +284,7 @@ class MockPipelineLLM:
                 if self.flawed_sec01_iterations and attempt == 1:
                     # Deliberately flawed draft #1: fake cite, banned phrase, missing blank line before list
                     bad_md = (
-                        "## Cơ sở lý thuyết của cơ chế tự chú ý\n\n"
+                        "## Tóm tắt\n\n"
                         "Không thể phủ nhận rằng kiến trúc Transformer [@FakeGhost2099] thay đổi hoàn toàn NLP.\n\n"
                         "Các điểm nổi bật:\n"
                         "- Thiếu dòng trống trước danh sách và thiếu trích dẫn bài giảng.\n"
@@ -308,41 +311,39 @@ class MockPipelineLLM:
                 if self.flawed_sec01_iterations and attempt == 2:
                     # Deterministic checks pass (including Word Count Floor), but lacks counter-argument depth -> Critic still scores 84 < 85
                     mid_md = (
-                        "## Cơ sở lý thuyết của cơ chế tự chú ý\n\n"
+                        "## Tóm tắt\n\n"
                         "Cơ chế scaled dot-product attention cho phép mô hình hóa phụ thuộc xa song song "
                         "theo bài giảng [Slide 1] và công trình gốc [@Vaswani2017Attention]. "
                         f"{sec1_filler}\n\n"
                         "Ngoài ra, chuẩn hóa tầng kết hợp kết nối tắt giúp ổn định phân phối kích hoạt xuyên suốt "
                         "quá trình tối ưu hóa bằng thuật toán Adam trên các tập dữ liệu đa ngôn ngữ có độ dài biến thiên. "
                         "Cơ chế mã hóa vị trí cung cấp thông tin thứ tự cần thiết vì phép tự chú ý thuần túy bất biến "
-                        "với hoán vị đầu vào.\n\n"
-                        "![Sơ đồ bài giảng](../assets/extracted/lecture-slides_s001_img01.png)\n"
+                        "với hoán vị đầu vào.\n"
                     )
                     return WriterDraftPayload(content_md=mid_md)  # type: ignore[return-value]
 
                 good_sec1 = (
-                    "## Cơ sở lý thuyết của cơ chế tự chú ý\n\n"
+                    "## Tóm tắt\n\n"
                     "Theo định nghĩa trong bài giảng [Slide 1], cơ chế scaled dot-product attention tính toán "
                     "biểu diễn ngữ cảnh song song thay vì tuần tự như mạng hồi quy [@Vaswani2017Attention]. "
                     "Tuy nhiên, độ phức tạp bậc hai theo độ dài chuỗi đặt ra giới hạn bộ nhớ đáng kể khi mở rộng ngữ cảnh. "
                     f"{sec1_filler}\n\n"
-                    "Các đặc tính cốt lõi bao gồm:\n\n"
-                    "- Tối ưu hóa đường truyền gradient giữa các vị trí xa [Slide 1].\n"
-                    "- Khả năng huấn luyện song song hóa cao trên GPU [@Vaswani2017Attention].\n\n"
-                    "Ở chiều phản biện, ma trận trọng số chú ý tăng trưởng theo bình phương độ dài chuỗi đầu vào khiến "
-                    "dung lượng bộ nhớ cần cấp phát cho các ma trận trung gian nhanh chóng vượt ngưỡng phần cứng khi "
-                    "xử lý tài liệu dài. Độ phức tạp bậc hai này trở thành nút thắt vận hành trực tiếp dẫn sang các kỹ thuật "
-                    "tối ưu hóa bộ nhớ ở phần tiếp theo.\n\n"
-                    "![Sơ đồ cơ chế tự chú ý trích từ bài giảng](../assets/extracted/lecture-slides_s001_img01.png)\n"
+                    "**Từ khóa:** cơ chế tự chú ý, kiến trúc Transformer, FlashAttention, tối ưu bộ nhớ\n"
                 )
                 return WriterDraftPayload(content_md=good_sec1)  # type: ignore[return-value]
 
-            # sec_02 clean draft
-            chart_rel = "../assets/generated/chart_02_attention-latency-benchmark.png"
+            # Embed any figure(s) assigned to this section in the prompt so deterministic check passes
+            assigned_figs_md: list[str] = []
             for line in prompt_text.splitlines():
-                if "`../assets/generated/" in line:
-                    chart_rel = line.split("`")[1]
-                    break
+                if "`assets/" in line and "(or `../assets/" in line:
+                    m_fig = _re.search(r"`(\.\./assets/[^`]+)`", line)
+                    if m_fig:
+                        assigned_figs_md.append(
+                            f"![Hình minh họa phân tích thực nghiệm]({m_fig.group(1)})"
+                        )
+            figs_block = ("\n\n" + "\n\n".join(assigned_figs_md)) if assigned_figs_md else ""
+            m_heading = _re.search(r"^- Heading:\s*(.+)$", prompt_text, flags=_re.MULTILINE)
+            sec_heading = m_heading.group(1).strip() if m_heading else f"## Phần {sec_id}"
 
             sec2_filler = (
                 "Trên kiến trúc GPU hiện đại, tốc độ tính toán dấu phẩy động trên đơn vị xử lý tensor vượt xa "
@@ -363,21 +364,24 @@ class MockPipelineLLM:
                 "triển khai các mặt nạ chú ý tùy biến phức tạp cho những bài toán chuyên biệt."
             )
 
-            good_sec2 = (
-                "## Tối ưu hóa bộ nhớ với FlashAttention và phản biện\n\n"
-                "Tiếp nối giới hạn độ phức tạp bộ nhớ ở phần trước, FlashAttention áp dụng kỹ thuật phân khối "
-                "nhận thức vào/ra (IO-aware tiling) nhằm giảm số lần đọc ghi HBM [@Dao2022Flashattention]. "
+            good_other = (
+                f"{sec_heading}\n\n"
+                "Tiếp nối khung phân tích của bài giảng [Slide 1], cơ chế tự chú ý song song và FlashAttention áp dụng kỹ thuật phân khối "
+                "nhận thức vào/ra nhằm giảm số lần đọc ghi HBM [@Vaswani2017Attention; @Dao2022Flashattention]. "
                 "Ở góc độ phản biện, cách tiếp cận này phụ thuộc chặt chẽ vào kiến trúc SRAM của GPU thế hệ mới. "
                 f"{sec2_filler}\n\n"
                 "Những đánh đổi kỹ thuật cần lưu ý:\n\n"
                 "- Giảm độ trễ suy luận rõ rệt trên chuỗi dài [@Dao2022Flashattention].\n"
-                "- Tăng độ phức tạp khi bảo trì nhân CUDA tùy biến.\n\n"
-                f"![Biểu đồ so sánh độ trễ suy luận]({chart_rel})\n"
+                "- Tăng độ phức tạp khi bảo trì nhân CUDA tùy biến.\n"
+                f"{figs_block}\n"
             )
-            return WriterDraftPayload(content_md=good_sec2)  # type: ignore[return-value]
+            return WriterDraftPayload(content_md=good_other)  # type: ignore[return-value]
 
         if response_schema is CriticAuditPayload:
-            sec_id = "sec_02" if "Section ID: sec_02" in prompt_text else "sec_01"
+            import re as _re
+
+            m_sec = _re.search(r"Section ID:\s*(sec_\d+)", prompt_text)
+            sec_id = m_sec.group(1) if m_sec else "sec_01"
             attempt = self.critic_attempts.get(sec_id, 0) + 1
             self.critic_attempts[sec_id] = attempt
 
@@ -612,11 +616,13 @@ async def test_orchestrator_state_transitions_sse_and_pause_resume_across_stage4
             live_events_phase1.append(queue_1.get_nowait())
         orchestrator_1.event_bus.unregister_queue(project.id, queue_1)
 
-    # Assert exact pause state at Stage 4 HITL gate
+    # Assert exact pause state at Stage 4 HITL gate (Phase 20: 5-tier academic outline)
     paused_project = db.get_project(project.id)
     assert paused_project is not None
     assert paused_project.stage == StageStatus.AWAITING_OUTLINE_APPROVAL
-    assert len(outline.sections) == 2
+    assert len(outline.sections) == 5
+    assert outline.sections[0].section_role == "abstract"
+    assert outline.sections[-1].section_role == "conclusion"
 
     # Verify persisted Stage 1-4 artifacts on disk
     assert load_execution_plan(workspace) is not None
@@ -680,7 +686,7 @@ async def test_orchestrator_state_transitions_sse_and_pause_resume_across_stage4
     assert final_project is not None
     assert final_project.stage == StageStatus.EXPORTED
     assert export_result.stage == StageStatus.EXPORTED
-    assert len(export_result.drafts) == 2
+    assert len(export_result.drafts) == len(outline.sections)
     assert all(d.status == "approved" for d in export_result.drafts)
 
     # Verify Stage 5-6 stage_started transitions & required SSE event types
@@ -747,12 +753,12 @@ async def test_orchestrator_state_transitions_sse_and_pause_resume_across_stage4
         c for c in mock_llm_2.calls if c.kind == "text" and "Sentence Burstiness" not in c.prompt
     ]
 
-    assert len(writer_calls) == 2
+    assert len(writer_calls) == len(outline.sections)
     assert all(c.tier == "smart" and c.temperature == 0.35 for c in writer_calls)
-    assert len(critic_calls) == 2
+    assert len(critic_calls) == len(outline.sections)
     assert all(c.tier == "smart" and c.temperature == 0.0 for c in critic_calls)
     # Prose humanization runs 1 MODEL_FAST pass per drafted section
-    assert len(humanize_calls) == 2
+    assert len(humanize_calls) == len(outline.sections)
     assert all(c.tier == "fast" for c in humanize_calls)
     # Rolling summary is pure-Python (0 LLM calls) extracting leading/trailing words from sec_01
     assert len(summary_calls) == 0
@@ -965,5 +971,5 @@ async def test_mid_stage5_resume_skips_completed_sections_and_rejects_bad_outlin
     assert result.stage == StageStatus.EXPORTED
     assert "sec_01" not in mock_llm_resume.writer_attempts
     assert mock_llm_resume.writer_attempts.get("sec_02") == 1
-    assert len(result.drafts) == 2
+    assert len(result.drafts) == len(outline.sections)
     assert workspace.final_essay_md.is_file()

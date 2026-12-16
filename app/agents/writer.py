@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.config import (
+    PROJECT_ROOT,
     Settings,
     WorkspacePaths,
     load_domain_skill,
@@ -25,6 +26,7 @@ from app.schemas.pipeline import (
     Outline,
     OutlineSection,
     ResearchNote,
+    SectionRole,
 )
 from app.schemas.profile import ProfessorProfile
 from app.schemas.project import AssetCatalog, Project, SourceMetadata
@@ -41,6 +43,7 @@ from app.services.validators import (
     extract_image_paths_from_markdown,
     normalize_vietnamese_heading_case,
     sanitize_academic_markdown,
+    strip_english_parenthetical_glosses,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,8 +75,11 @@ WRITER_SYSTEM_INSTRUCTION = (
     "strawman opponents ('Nhiều người lầm tưởng rằng...'), vague authority ('Các chuyên gia cho rằng...' without [@CiteKey]), "
     "forced triads, stacked hedging, AI long dashes (`—`, `–`), and bold lead-in bullet lists (`- **Label:** ...`). "
     "Diversify citation placement by weaving citations naturally into the opening or middle of sentences.\n"
-    "1c. VIETNAMESE HEADING CAPITALIZATION: Capitalize ONLY the first letter of each heading, proper nouns, and uppercase acronyms "
-    "(correct: `Đường giới hạn sản xuất (PPF)`, `Đường Phillips`, `Kinh tế vĩ mô Việt Nam`; NEVER Title Case `Đường Giới Hạn Sản Xuất` and NEVER lowercase proper nouns/acronyms like `đường phillips` or `(ppf)`).\n"
+    "1c. VIETNAMESE HEADING CAPITALIZATION & ZERO ENGLISH GLOSSES: Capitalize ONLY the first letter of each heading, proper nouns, and uppercase acronyms "
+    "(correct: `Đường giới hạn sản xuất (PPF)`, `Đường Phillips`, `Kinh tế vĩ mô Việt Nam`; NEVER Title Case `Đường Giới Hạn Sản Xuất` and NEVER lowercase proper nouns/acronyms like `đường phillips` or `(ppf)`). "
+    "When writing in Vietnamese, STRICTLY FORBID parenthetical English translations/glosses after Vietnamese terms in both headings and prose "
+    "(NEVER write `chính sách tiền tệ (monetary policy)`, `tăng trưởng kinh tế (economic growth)`, `thị trường vốn (capital market)`, `biến động (volatility)`); "
+    "keep ONLY established all-uppercase global acronyms (`GDP`, `CPI`, `FDI`, `OLS`, `VAR`, `CAPM`, `ROE`, `ROA`, `PPF`, `IMF`, `WTO`) without full English phrases inside parentheses.\n"
     "2. MANDATORY FIGURE EMBEDDING: If `section.assigned_figures` is non-empty, you MUST embed and analytically discuss "
     "EVERY SINGLE image path in `section.assigned_figures` using Markdown image syntax `![Chú thích](assets/...)` "
     "(or the exact provided relative path). NEVER omit an assigned figure, NEVER invent unverified image paths, "
@@ -122,6 +128,112 @@ WRITER_GENERAL_SKILL_ADDENDUM = (
 
 _MD_IMAGE_STRIP_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)")
 _CODE_FENCE_STRIP_RE = re.compile(r"```.*?```", flags=re.DOTALL)
+_SKILL_FRONTMATTER_RE = re.compile(r"\A---\r?\n.*?\r?\n---\r?\n?", flags=re.DOTALL)
+
+
+def load_academic_paper_structure_skill(settings: Settings | None = None) -> str:
+    """Load `skills/core/academic-paper-structure/SKILL.md` (body without YAML frontmatter)."""
+    skills_root = (
+        settings.resolved_skills_dir
+        if settings is not None
+        else (PROJECT_ROOT / "skills")
+    )
+    skill_path = skills_root / "core" / "academic-paper-structure" / "SKILL.md"
+    if not skill_path.is_file():
+        return ""
+    raw = skill_path.read_text(encoding="utf-8")
+    return _SKILL_FRONTMATTER_RE.sub("", raw, count=1).strip()
+
+
+def build_section_role_instructions(
+    section_role: SectionRole,
+    *,
+    language: str = "vi",
+) -> str:
+    """Return mandatory role-specific writing discipline aligned with `skills/core/academic-paper-structure/SKILL.md`."""
+    is_vi = language == "vi"
+    if section_role == "abstract":
+        if is_vi:
+            return (
+                "# KỶ LUẬT VIẾT CHO VAI TRÒ `abstract` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+                "- Viết ĐÚNG 1 đoạn văn súc tích dài `180-250` từ tổng hợp tuần tự đủ 4 thành phần: "
+                "Bối cảnh vấn đề -> Mục tiêu nghiên cứu -> Phương pháp & nguồn dữ liệu -> Phát hiện chính và hàm ý.\n"
+                "- Ngay bên dưới đoạn tóm tắt (cách 1 dòng trống), thêm dòng từ khóa chuẩn: "
+                "`**Từ khóa:** cụm từ 1, cụm từ 2, cụm từ 3, cụm từ 4, cụm từ 5` (gồm 4-5 cụm từ chuyên ngành cách nhau bởi dấu phẩy).\n"
+                "- TUYỆT ĐỐI CẤM chèn mã trích dẫn `[@...]` trong phần Tóm tắt theo chuẩn học thuật quốc tế.\n"
+                "- Không dùng tiêu đề con (`###`), không chèn bảng, hình ảnh hay danh sách gạch đầu dòng."
+            )
+        return (
+            "# ROLE DISCIPLINE FOR `abstract` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+            "- Write EXACTLY ONE cohesive, concise paragraph of `180-250` words synthesizing all 4 elements in order: "
+            "Problem context -> Research objective -> Methodology & data sources -> Main findings and implications.\n"
+            "- Immediately below the paragraph (after one blank line), add the standard keywords line: "
+            "`**Keywords:** term 1, term 2, term 3, term 4, term 5` (4-5 domain terms separated by commas).\n"
+            "- STRICTLY FORBID `[@...]` citation keys anywhere in the Abstract per international academic journal standards.\n"
+            "- Do NOT include subheadings (`###`), tables, figures, or bullet lists."
+        )
+    if section_role == "introduction":
+        if is_vi:
+            return (
+                "# KỶ LUẬT VIẾT CHO VAI TRÒ `introduction` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+                "- Tập trung thiết lập bài toán nghiên cứu theo 4 tiểu mục rõ ràng (`### 1.1.`, `### 1.2.`, `### 1.3.`, `### 1.4.`): "
+                "(1.1) Bối cảnh và tính cấp thiết, (1.2) Mục tiêu và câu hỏi nghiên cứu, (1.3) Phạm vi, dữ liệu và phương pháp nghiên cứu, "
+                "(1.4) Đóng góp và kết cấu toàn bài.\n"
+                "- Kết thúc mục bằng đoạn dẫn nhập bố cục toàn bài (ví dụ: *\"Phần còn lại của bài nghiên cứu được tổ chức như sau: Mục 2 hệ thống hóa cơ sở lý thuyết...\"*).\n"
+                "- TUYỆT ĐỐI CẤM viết tràn lan sang phân tích chi tiết số liệu thực trạng hay tranh luận sâu vốn thuộc về Mục 2 và các Mục 3+."
+            )
+        return (
+            "# ROLE DISCIPLINE FOR `introduction` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+            "- Focus on problem framing across 4 clear subsections (`### 1.1.`, `### 1.2.`, `### 1.3.`, `### 1.4.`): "
+            "(1.1) Problem context & urgency, (1.2) Research objectives & research questions, "
+            "(1.3) Scope, data & methodology, (1.4) Contributions & paper roadmap.\n"
+            "- Conclude the section with an explicit roadmap paragraph (*\"The remainder of this paper is organized as follows: Section 2...\"*).\n"
+            "- STRICTLY FORBID sprawling into detailed empirical data tables or deep analytical debates that belong to Section 2 and Sections 3+."
+        )
+    if section_role == "theoretical_concepts":
+        if is_vi:
+            return (
+                "# KỶ LUẬT VIẾT CHO VAI TRÒ `theoretical_concepts` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+                "- Định nghĩa tường minh các khái niệm trung tâm trước khi đi vào phân tích thực tế.\n"
+                "- Giải thích khung lý thuyết, cơ chế truyền dẫn và mô hình kinh tế nền tảng (kèm công thức LaTeX `$ ... $` / `$$ ... $$` khi phù hợp).\n"
+                "- Tổng hợp và đối chiếu các nghiên cứu thực nghiệm đi trước (*Literature Review*) bằng các trích dẫn `[@CiteKey]` đã xác minh để làm nổi bật khoảng trống nghiên cứu."
+            )
+        return (
+            "# ROLE DISCIPLINE FOR `theoretical_concepts` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+            "- Explicitly define all core economic/financial concepts before empirical analysis.\n"
+            "- Explain the underlying theoretical framework, transmission mechanisms, and economic models (with LaTeX equations where appropriate).\n"
+            "- Synthesize and contrast prior empirical literature (*Literature Review*) with verified `[@CiteKey]` citations to identify the research gap."
+        )
+    if section_role == "conclusion":
+        if is_vi:
+            return (
+                "# KỶ LUẬT VIẾT CHO VAI TRÒ `conclusion` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+                "- Đối chiếu trực tiếp với các mục tiêu và câu hỏi nghiên cứu đã đặt ra ở Mục 1 để tổng kết các phát hiện chính "
+                "(chỉ truy xuất số liệu và kết quả đã xác minh từ `working_memory` và các chương trước; TUYỆT ĐỐI KHÔNG bịa số liệu mới).\n"
+                "- Trình bày đầy đủ 3 phần rõ ràng: (N.1) Tổng hợp các phát hiện nghiên cứu chính, "
+                "(N.2) Hàm ý chính sách và khuyến nghị quản trị cụ thể cho nhà hoạch định chính sách/doanh nghiệp, "
+                "(N.3) Hạn chế về dữ liệu/phương pháp của nghiên cứu và hướng phát triển tiếp theo."
+            )
+        return (
+            "# ROLE DISCIPLINE FOR `conclusion` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+            "- Directly reconcile findings against the objectives posed in Section 1 using ONLY verified results from `working_memory` and prior sections "
+            "(NEVER fabricate new statistics).\n"
+            "- Structure clearly into 3 parts: (N.1) Summary of key research findings, "
+            "(N.2) Concrete policy implications and managerial recommendations for policymakers/firms, "
+            "(N.3) Data/methodological limitations and directions for future research."
+        )
+    # Default: analysis
+    if is_vi:
+        return (
+            "# KỶ LUẬT VIẾT CHO VAI TRÒ `analysis` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+            "- Đi thẳng vào phân tích dữ liệu định lượng, bằng chứng thực nghiệm và lập luận phản biện theo đúng `sub_points` được giao.\n"
+            "- KHÔNG lặp lại phần định nghĩa khái niệm nền tảng đã trình bày ở Mục 2; tập trung vào cơ chế, bằng chứng, đánh đổi và diễn giải kinh tế."
+        )
+    return (
+        "# ROLE DISCIPLINE FOR `analysis` (`skills/core/academic-paper-structure/SKILL.md`)\n"
+        "- Dive directly into quantitative data analysis, empirical evidence, and dialectical counter-arguments strictly within assigned `sub_points`.\n"
+        "- Do NOT repeat foundational conceptual definitions already established in Section 2; focus on mechanisms, empirical evidence, and economic trade-offs."
+    )
 
 
 def build_writer_system_instruction(
@@ -630,9 +742,22 @@ async def humanize_prose(
     headings (proper nouns & acronyms), and image links.
     """
     if not content_md or count_words(content_md) < 20:
-        return sanitize_humanizer_tells(content_md) if content_md else content_md
+        if not content_md:
+            return content_md
+        short_clean = sanitize_humanizer_tells(content_md)
+        if (project.language or "").strip().lower() == "vi":
+            short_clean = strip_english_parenthetical_glosses(
+                short_clean, language=project.language
+            )
+        return short_clean
 
-    language_label = "Vietnamese" if project.language == "vi" else "English"
+    is_vi_project = (project.language or "").strip().lower() == "vi"
+    baseline_md = (
+        strip_english_parenthetical_glosses(content_md, language=project.language)
+        if is_vi_project
+        else content_md
+    )
+    language_label = "Vietnamese" if is_vi_project else "English"
     humanizer_skill_text = load_humanizer_skill(
         settings=settings, strip_frontmatter=True
     )
@@ -678,6 +803,21 @@ async def humanize_prose(
         else ""
     )
 
+    role_humanize_note = ""
+    if getattr(section, "section_role", "analysis") == "abstract":
+        role_humanize_note = (
+            "- ABSTRACT INVARIANT: Keep strictly 1 concise paragraph (180-250 words), "
+            "preserve the `Từ khóa:` / `Keywords:` line below it, and NEVER insert any `[@...]` citation.\n"
+        )
+
+    gloss_humanize_rule = (
+        "6. STRICTLY FORBID parenthetical English translations/glosses after Vietnamese terms in headings and prose "
+        "(NEVER `chính sách tiền tệ (monetary policy)`, `tăng trưởng kinh tế (economic growth)`, `biến động (volatility)`); "
+        "keep ONLY all-uppercase global acronyms (`GDP`, `CPI`, `FDI`, `OLS`, `VAR`, `CAPM`, `ROE`, `ROA`, `PPF`, `IMF`, `WTO`) without full English expansions.\n"
+        if is_vi_project
+        else ""
+    )
+
     prompt = (
         f"You are an expert {language_label} academic copy-editor applying the 26-pattern Humanizer standard "
         "to eliminate AI writing tells and elevate natural Sentence Burstiness without losing ANY factual content or length.\n\n"
@@ -696,9 +836,11 @@ async def humanize_prose(
         "3. Vary citation placement naturally at the start, middle, and end of sentences.\n"
         "4. Replace em-dashes/en-dashes (`—`, `–`, `―`) with commas, periods, ` - ` for clause breaks, or `-` for ranges.\n"
         "5. Headings MUST use Sentence case while preserving proper nouns and acronyms verbatim (e.g., `Đường Phillips`, `(PPF)`, `Việt Nam`).\n"
+        f"{gloss_humanize_rule}"
         f"{voice_block}"
         f"{skill_block}\n"
         "# STRICT INVARIANT RULES (ZERO VIOLATIONS ALLOWED)\n"
+        f"{role_humanize_note}"
         "- Preserve EVERY heading (`##`, `###`, `{#sec-...}`) structure and proper nouns/acronyms (`Đường Phillips`, `(PPF)`).\n"
         "- Preserve EVERY citation token `[@...]` verbatim (exact same keys and page locators like `[@Mankiw2021, tr. 18]`).\n"
         "- Preserve EVERY Markdown image `![...](...)` path verbatim.\n"
@@ -739,9 +881,13 @@ async def humanize_prose(
         cleaned = fence_m.group(1).strip()
 
     cleaned = sanitize_humanizer_tells(cleaned)
+    if is_vi_project:
+        cleaned = strip_english_parenthetical_glosses(
+            cleaned, language=project.language
+        )
 
     if not _verify_humanized_integrity(
-        content_md,
+        baseline_md,
         cleaned,
         target_words=section.target_words,
         preserve_word_count=preserve_word_count,
@@ -820,12 +966,21 @@ class WriterAgent:
         rubric_gaps: Sequence[str] | None = None,
         quant_results: Any | None = None,
         extracted_tables: Sequence[dict[str, Any]] | None = None,
+        working_memory: Sequence[str] | None = None,
     ) -> str:
         """Assemble the drafting or revision prompt for a single section."""
         language_label = (
             "Vietnamese (vi)" if project.language == "vi" else "English (en)"
         )
-        min_word_floor = int(section.target_words * 0.90)
+        section_role: SectionRole = getattr(section, "section_role", "analysis")
+        is_numbered = getattr(section, "is_numbered", section_role != "abstract")
+        min_word_floor = (
+            180 if section_role == "abstract" else int(section.target_words * 0.90)
+        )
+        role_discipline_block = build_section_role_instructions(
+            section_role,
+            language=project.language,
+        )
 
         # Map asset descriptions & page context so the Writer embeds and analyzes every assigned figure accurately.
         asset_desc_by_path = {
@@ -931,8 +1086,12 @@ class WriterAgent:
             "",
             "# Target Section Specification",
             f"- Section ID: {section.id}",
+            f"- Section Role: `{section_role}` (is_numbered={is_numbered})",
             f"- Heading: ## {section.title}",
             f"- Target Word Count: {section.target_words} words (HARD MINIMUM FLOOR: >= {min_word_floor} actual prose words; drafts below {min_word_floor} words automatically FAIL deterministic validation)",
+            "",
+            role_discipline_block,
+            "",
             "- Key Arguments to Cover:\n"
             + (
                 "\n".join(f"  - {arg}" for arg in section.key_arguments)
@@ -980,6 +1139,16 @@ class WriterAgent:
                 notes_block,
             ]
         )
+
+        if working_memory:
+            parts.extend(
+                [
+                    "",
+                    "# Working Memory (Verified Findings & Ledger from Prior Sections)",
+                    "Use ONLY these verified session facts/metrics when synthesizing findings (especially in Conclusion); NEVER fabricate new numbers:",
+                    *[f"- {item}" for item in working_memory],
+                ]
+            )
 
         # Inject Stage 4 Dialectical Bull vs. Bear analysis when attached to section
         if section.bull_points or section.bear_risks or section.dialectical_synthesis:
@@ -1087,21 +1256,33 @@ class WriterAgent:
             if previous_draft_md:
                 parts.extend(["", "## Previous Draft to Revise", previous_draft_md])
 
-        output_instructions = [
-            "",
-            "# Output Instructions",
-            f"Write the complete Markdown for section `{section.id}` starting with `## {section.title}`"
-            + (
-                " followed by an explicit English lowercase kebab-case Pandoc ID such as `{#sec-slug}`."
-                if (
-                    profile.enforce_academic_markdown_skill
-                    and profile.domain_mode == "stem_math"
-                )
-                else "."
-            ),
-            f"SUB-POINT & LENGTH REQUIREMENT: Develop every `sub_point` into 1-2 substantive analytical paragraphs (mechanism + FTS5/empirical data + concrete example + counter-argument/limitation) so the section reaches ~{section.target_words} words (strictly >= {min_word_floor} actual prose words).",
-            "Ensure a blank line appears before and after every bullet/numbered list, table, and `$$` display math block, with zero banned phrases and zero hallucinated citations.",
-        ]
+        if section_role == "abstract":
+            kw_label = "Từ khóa:" if project.language == "vi" else "Keywords:"
+            abs_heading = "Tóm tắt" if project.language == "vi" else "Abstract"
+            output_instructions = [
+                "",
+                "# Output Instructions (Abstract Role Lock)",
+                f"Write the complete Markdown for `{section.id}` starting with unnumbered `## {abs_heading}`.",
+                "Write EXACTLY 1 cohesive paragraph of 180-250 words covering Problem Context -> Research Objective -> Methodology & Data -> Main Findings & Implications.",
+                f"Immediately after a blank line below the paragraph, add `**{kw_label}**` followed by 4-5 specialized comma-separated domain terms.",
+                "STRICTLY FORBID any `[@...]` citation tokens, subheadings (`###`), tables, figures, or bullet lists inside the Abstract.",
+            ]
+        else:
+            output_instructions = [
+                "",
+                "# Output Instructions",
+                f"Write the complete Markdown for section `{section.id}` starting with `## {section.title}`"
+                + (
+                    " followed by an explicit English lowercase kebab-case Pandoc ID such as `{#sec-slug}`."
+                    if (
+                        profile.enforce_academic_markdown_skill
+                        and profile.domain_mode == "stem_math"
+                    )
+                    else "."
+                ),
+                f"SUB-POINT & LENGTH REQUIREMENT: Develop every `sub_point` into 1-2 substantive analytical paragraphs (mechanism + FTS5/empirical data + concrete example + counter-argument/limitation) so the section reaches ~{section.target_words} words (strictly >= {min_word_floor} actual prose words).",
+                "Ensure a blank line appears before and after every bullet/numbered list, table, and `$$` display math block, with zero banned phrases and zero hallucinated citations.",
+            ]
         if section.assigned_tables:
             output_instructions.append(
                 "MANDATORY TABLE REQUIREMENT: You MUST render EVERY assigned data table above as a standard Markdown pipe table (`| ... |`) "
@@ -1153,6 +1334,7 @@ class WriterAgent:
         enable_humanize: bool = True,
         quant_results: Any | None = None,
         extracted_tables: Sequence[dict[str, Any]] | None = None,
+        working_memory: Sequence[str] | None = None,
     ) -> DraftSection:
         """Generate (or revise) a single section draft using `MODEL_SMART` (`temperature=0.35`)."""
         prompt = self.build_prompt(
@@ -1174,6 +1356,7 @@ class WriterAgent:
             rubric_gaps=rubric_gaps,
             quant_results=quant_results,
             extracted_tables=extracted_tables,
+            working_memory=working_memory,
         )
 
         system_instruction = build_writer_system_instruction(
@@ -1198,7 +1381,9 @@ class WriterAgent:
             )
         if profile.enforce_academic_markdown_skill:
             content_md = sanitize_academic_markdown(
-                content_md, domain_mode=profile.domain_mode
+                content_md,
+                domain_mode=profile.domain_mode,
+                language=project.language,
             )
         else:
             content_md = "\n".join(
@@ -1207,13 +1392,22 @@ class WriterAgent:
                 else line
                 for line in content_md.splitlines()
             )
+        if (project.language or "").strip().lower() == "vi":
+            content_md = strip_english_parenthetical_glosses(
+                content_md, language=project.language
+            )
 
         bib_keys, local_refs = extract_citations_from_markdown(content_md)
         figures = extract_image_paths_from_markdown(content_md)
 
+        clean_section_title = (
+            strip_english_parenthetical_glosses(section.title, language=project.language)
+            if (project.language or "").strip().lower() == "vi"
+            else section.title
+        )
         return DraftSection(
             section_id=section.id,
-            title=normalize_vietnamese_heading_case(section.title),
+            title=normalize_vietnamese_heading_case(clean_section_title),
             content_md=content_md,
             word_count=count_prose_words(content_md),
             rolling_summary="",

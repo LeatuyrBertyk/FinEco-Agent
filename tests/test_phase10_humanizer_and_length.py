@@ -397,8 +397,14 @@ async def test_outliner_allocates_at_least_100_percent_budget_and_maps_rubric_cr
     assert "sub_points" in captured_outliner_prompts[0]
     assert "rubric_criteria" in captured_outliner_prompts[0]
 
-    # Total allocated words MUST be >= 100% of target_word_count (specifically 105% = 5250)
-    total_allocated = sum(sec.target_words for sec in outline.sections)
+    # Unnumbered Abstract is fixed at 200 words outside the numbered 105% word budget
+    assert outline.sections[0].section_role == "abstract"
+    assert outline.sections[0].is_numbered is False
+    assert outline.sections[0].target_words == 200
+
+    # Total allocated words across numbered chapters MUST equal 105% = 5250
+    numbered_sections = [sec for sec in outline.sections if sec.is_numbered]
+    total_allocated = sum(sec.target_words for sec in numbered_sections)
     expected_buffered = int(round(5000 * OUTLINE_WORD_BUDGET_MULTIPLIER))
     assert total_allocated >= project.target_word_count
     assert total_allocated == expected_buffered == 5250

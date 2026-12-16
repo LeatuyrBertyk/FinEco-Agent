@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -159,10 +160,14 @@ class _DeterministicPhase5LLM:
             ws = self._workspace_getter()
             catalog = load_asset_catalog(ws, project_id="tmp")
             fig_rel = f"../{catalog.assets[0].relative_path}" if catalog.assets else ""
-            if self._draft_calls == 1:
+            prompt_text = str(contents)
+            needs_fig = bool(fig_rel and catalog.assets[0].relative_path in prompt_text)
+            m_heading = re.search(r"^- Heading:\s*(.+)$", prompt_text, flags=re.MULTILINE)
+            sec_heading = m_heading.group(1).strip() if m_heading else "## Foundations of Self-Attention"
+            if needs_fig or "Foundations of Self-Attention" in sec_heading:
                 fig_md = (
                     f"\n\n![Self-attention architecture diagram]({fig_rel})"
-                    if fig_rel
+                    if needs_fig
                     else ""
                 )
                 sec1_body = " ".join(
@@ -179,7 +184,7 @@ class _DeterministicPhase5LLM:
                     * 2
                 )
                 md = (
-                    "## Foundations of Self-Attention\n\n"
+                    f"{sec_heading}\n\n"
                     "Course lectures define scaled dot-product attention as a parallel sequence operator [Slide 1]. "
                     "This formulation eliminates recurrent bottlenecks and enables global token interaction [@Vaswani2017Attention]. "
                     f"{sec1_body}"
@@ -203,14 +208,21 @@ class _DeterministicPhase5LLM:
                     ]
                     * 4
                 )
-                md = (
-                    "## Critical Trade-offs and Empirical Scaling\n\n"
-                    "Despite strong accuracy, standard attention incurs quadratic memory cost over sequence length. "
-                    "IO-aware tiling mitigates memory bandwidth bottlenecks without approximating exact attention [@Dao2022FlashAttention]. "
-                    f"{sec2_body}\n\n"
-                    "- Exact attention scores preserved\n"
-                    "- Reduced high-bandwidth memory reads"
-                )
+                if "Section Role: `abstract`" in prompt_text:
+                    md = (
+                        "## Abstract\n\n"
+                        + " ".join(sec2_body.split()[:200])
+                        + "\n\n**Keywords:** self-attention, FlashAttention, memory hierarchy, IO-aware tiling\n"
+                    )
+                else:
+                    md = (
+                        f"{sec_heading}\n\n"
+                        "Despite strong accuracy, standard attention incurs quadratic memory cost over sequence length. "
+                        "IO-aware tiling mitigates memory bandwidth bottlenecks without approximating exact attention [@Dao2022FlashAttention]. "
+                        f"{sec2_body}\n\n"
+                        "- Exact attention scores preserved\n"
+                        "- Reduced high-bandwidth memory reads"
+                    )
             return WriterDraftPayload(content_md=md)  # type: ignore[return-value]
 
         if response_schema is CriticAuditPayload:
@@ -544,17 +556,24 @@ def test_end_to_end_pipeline_outline_assets_and_exports(phase5_env: Any) -> None
         outline_res = client.get(f"/api/projects/{project_id}/outline")
         assert outline_res.status_code == 200
         outline_json = outline_res.json()
-        assert len(outline_json["sections"]) == 2
-        assert len(outline_json["sections"][0]["assigned_figures"]) == 1
+        assert len(outline_json["sections"]) == 6
+        assert outline_json["sections"][0]["section_role"] == "abstract"
+        assert outline_json["sections"][0]["is_numbered"] is False
+        fig_sec_idx = next(
+            idx
+            for idx, s in enumerate(outline_json["sections"])
+            if s.get("assigned_figures")
+        )
+        assert len(outline_json["sections"][fig_sec_idx]["assigned_figures"]) == 1
 
         bad_outline = json.loads(json.dumps(outline_json))
-        bad_outline["sections"][0]["assigned_cite_keys"].append("FakeHallucinated2099")
+        bad_outline["sections"][fig_sec_idx]["assigned_cite_keys"].append("FakeHallucinated2099")
         bad_put = client.put(f"/api/projects/{project_id}/outline", json=bad_outline)
         assert bad_put.status_code == 422
         assert "errors" in bad_put.json()["detail"]
 
         outline_json["title"] = "Evaluating Modern Transformer Attention Architectures"
-        outline_json["sections"][0]["target_words"] = 450
+        outline_json["sections"][fig_sec_idx]["target_words"] = 450
         good_put = client.put(f"/api/projects/{project_id}/outline", json=outline_json)
         assert good_put.status_code == 200
         assert (
@@ -562,7 +581,7 @@ def test_end_to_end_pipeline_outline_assets_and_exports(phase5_env: Any) -> None
             == "Evaluating Modern Transformer Attention Architectures"
         )
 
-        rel_fig = outline_json["sections"][0]["assigned_figures"][0]
+        rel_fig = outline_json["sections"][fig_sec_idx]["assigned_figures"][0]
         subpath = rel_fig.removeprefix("assets/")
         asset_res = client.get(f"/api/projects/{project_id}/assets/{subpath}")
         assert asset_res.status_code == 200
@@ -590,12 +609,15 @@ def test_end_to_end_pipeline_outline_assets_and_exports(phase5_env: Any) -> None
         assert state_body["exports"]["pdf"] is True
         assert state_body["exports"]["md"] is True
         assert state_body["exports"]["bib"] is True
-        assert len(state_body["drafts"]) == 2
-        assert len(state_body["critic_logs"]) == 2
+        assert len(state_body["drafts"]) == len(outline_json["sections"])
+        assert len(state_body["critic_logs"]) == len(outline_json["sections"])
         assert state_body["audit_summary"]["rubric_match"] == 95
         assert state_body["audit_summary"]["style_passed"] is True
-        assert state_body["audit_summary"]["citations_verified"] == 3
-        assert state_body["audit_summary"]["citations_total"] == 3
+        assert state_body["audit_summary"]["citations_verified"] >= 3
+        assert (
+            state_body["audit_summary"]["citations_verified"]
+            == state_body["audit_summary"]["citations_total"]
+        )
 
         preview_res = client.get(f"/api/projects/{project_id}/preview-html")
         assert preview_res.status_code == 200

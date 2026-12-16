@@ -1539,6 +1539,7 @@ class PipelineOrchestrator:
                                 case_id=section.id,
                                 trace_logger=run_trace,
                                 require_retrieval_for_numbers=bool(local_chunks),
+                                language=project.language,
                             )
                             sec_ckpt = wf_state.sections[section.id]
                             sec_ckpt.word_count = draft.word_count

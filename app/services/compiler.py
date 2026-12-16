@@ -63,6 +63,14 @@ _TABLE_SEP_RE = re.compile(
 )
 PANDOC_TYPST_FROM_FORMAT = "markdown+tex_math_dollars+fenced_divs+header_attributes"
 
+_ABSTRACT_HEADING_RE = re.compile(
+    r"^#{1,3}[ \t]+(?:tóm\s+tắt|abstract)(?:[ \t]+\{[^}\n]+\})?[ \t]*$",
+    flags=re.IGNORECASE | re.UNICODE,
+)
+_KEYWORDS_LINE_RE = re.compile(
+    r"^\s*[*_]{0,3}\s*(?P<label>Từ\s+khóa|Keywords?)\s*(?:[*_]{0,3}\s*[:：]|[:：]\s*[*_]{0,3})\s*(?P<terms>.+?)\s*$",
+    flags=re.IGNORECASE | re.UNICODE,
+)
 _REF_HEADING_RE = re.compile(
     r"^#{1,3}[ \t]+(?:references|tài liệu tham khảo|bibliography|works cited)(?:[ \t]+\{[^}\n]+\})?[ \t]*$",
     flags=re.IGNORECASE,
@@ -293,6 +301,152 @@ def ensure_markdown_list_spacing(markdown_text: str) -> str:
     return result.strip() + "\n"
 
 
+def extract_abstract_block(markdown_text: str) -> tuple[str, str, str, str]:
+    """Extract an unnumbered top-level `## Tóm tắt` / `## Abstract` block + `Từ khóa:`/`Keywords:` line.
+
+    Returns `(abstract_title, abstract_body, keywords_text, remaining_markdown)`.
+    If no leading Abstract section exists, returns `("", "", "", markdown_text)`.
+    """
+    if not markdown_text or not markdown_text.strip():
+        return "", "", "", markdown_text
+
+    lines = markdown_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    n = len(lines)
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+
+    abs_start = -1
+    abs_title = ""
+    for idx, line in enumerate(lines):
+        fence_match = _FENCE_LINE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(2)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+            continue
+        if in_fence:
+            continue
+
+        stripped = line.strip()
+        h_match = _HEADING_RE.match(stripped)
+        if not h_match:
+            continue
+        level = len(h_match.group(1))
+        if level == 1:
+            continue
+        if _ABSTRACT_HEADING_RE.match(stripped):
+            abs_start = idx
+            raw_h = _HEADING_ATTR_RE.sub(r"\1", h_match.group(2).strip()).strip()
+            abs_title = raw_h
+            break
+        # Encountered a non-abstract section first -> no leading abstract block
+        return "", "", "", markdown_text
+
+    if abs_start < 0:
+        return "", "", "", markdown_text
+
+    abs_end = n
+    in_fence = False
+    for idx in range(abs_start + 1, n):
+        line = lines[idx]
+        fence_match = _FENCE_LINE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(2)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+            continue
+        if in_fence:
+            continue
+        h_match = _HEADING_RE.match(line.strip())
+        if h_match and len(h_match.group(1)) <= 2:
+            abs_end = idx
+            break
+
+    block_lines = lines[abs_start + 1 : abs_end]
+    body_lines: list[str] = []
+    keywords_text = ""
+    for b_line in block_lines:
+        bs = b_line.strip()
+        if not bs or _HR_RE.match(bs):
+            continue
+        kw_match = _KEYWORDS_LINE_RE.match(bs)
+        if kw_match:
+            raw_terms = kw_match.group("terms").strip()
+            # Strip wrapping emphasis markers if the entire keywords line was italicized
+            raw_terms = raw_terms.strip("*_").strip()
+            keywords_text = raw_terms
+            continue
+        body_lines.append(bs)
+
+    abstract_body = " ".join(body_lines).strip()
+    remaining_lines = [*lines[:abs_start], *lines[abs_end:]]
+    remaining_md = re.sub(r"\n{3,}", "\n\n", "\n".join(remaining_lines)).strip() + "\n"
+    return abs_title, abstract_body, keywords_text, remaining_md
+
+
+def _render_typst_abstract_block(
+    *,
+    abstract_title: str,
+    abstract_body: str,
+    keywords_text: str,
+    is_vi: bool,
+    valid_bib_keys: set[str] | None = None,
+) -> str:
+    """Render an academic indented 10.5pt Abstract & italicized Keywords block with a thin bottom divider."""
+    if not abstract_body.strip():
+        return ""
+    heading_label = abstract_title.strip() or ("Tóm tắt" if is_vi else "Abstract")
+    kw_label = "Từ khóa:" if is_vi else "Keywords:"
+    body_typst = convert_inline_markdown_to_typst(
+        " ".join(abstract_body.split()),
+        valid_bib_keys=valid_bib_keys,
+    )
+    kw_block = ""
+    if keywords_text.strip():
+        kw_typst = convert_inline_markdown_to_typst(
+            keywords_text.strip(),
+            valid_bib_keys=valid_bib_keys,
+        )
+        kw_block = (
+            "\n  #v(0.4em)\n"
+            f'  #text(style: "italic")[*{escape_typst_text(kw_label)}* {kw_typst}]'
+        )
+    return (
+        "#block(\n"
+        "  width: 100%,\n"
+        "  inset: (x: 1.4em, y: 0.65em),\n"
+        "  above: 0.2em,\n"
+        "  below: 0.9em,\n"
+        ")[\n"
+        "  #set text(size: 10.5pt)\n"
+        "  #set par(justify: true, leading: 0.68em)\n"
+        "  #align(center)[#text(\n"
+        '    font: ("Fira Sans", "DejaVu Sans", "DejaVu Serif"),\n'
+        "    size: 10.5pt,\n"
+        '    weight: "bold",\n'
+        '    fill: rgb("#0f172a"),\n'
+        f"  )[{escape_typst_text(heading_label)}]]\n"
+        "  #v(0.35em)\n"
+        f"  {body_typst}{kw_block}\n"
+        "]\n"
+        '#line(length: 100%, stroke: 0.5pt + rgb("#cbd5e1"))\n'
+        "#v(0.8em)\n\n"
+    )
+
+
 def _normalize_section_headings(section_md: str, fallback_title: str) -> str:
     """Ensure every section starts with `##` (not duplicate H1 `#`) and keeps clean hierarchy."""
     lines = section_md.replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -385,7 +539,24 @@ def assemble_markdown_essay(
     cited_keys_ordered: list[str] = []
     seen_cited: set[str] = set()
 
+    # Order drafts so unnumbered Abstract always appears right after the Title, followed by numbered chapters
+    role_by_id = {
+        sec.id: getattr(sec, "section_role", "analysis")
+        for sec in (outline.sections or [])
+    }
+    abstract_drafts: list[DraftSection] = []
+    body_drafts: list[DraftSection] = []
     for draft in drafts:
+        role = role_by_id.get(draft.section_id)
+        is_abs = role == "abstract" or bool(
+            re.match(r"^(?:tóm\s+tắt|abstract)\s*$", (draft.title or "").strip(), re.IGNORECASE)
+        )
+        if is_abs:
+            abstract_drafts.append(draft)
+        else:
+            body_drafts.append(draft)
+
+    for draft in [*abstract_drafts, *body_drafts]:
         raw_body = draft.content_md.strip()
         if not raw_body:
             continue
@@ -1147,8 +1318,18 @@ def render_typst_document(
         else load_valid_bibtex_keys(workspace.references_bib)
     )
 
+    is_vi = project.language == "vi"
+    abs_title, abs_body, abs_keywords, body_source_md = extract_abstract_block(source_md)
+    abstract_typst_block = _render_typst_abstract_block(
+        abstract_title=abs_title,
+        abstract_body=abs_body,
+        keywords_text=abs_keywords,
+        is_vi=is_vi,
+        valid_bib_keys=bib_keys,
+    )
+
     body_typst = markdown_to_typst(
-        source_md,
+        body_source_md,
         valid_bib_keys=bib_keys,
         strip_top_title=True,
         strip_references_section=True,
@@ -1156,7 +1337,6 @@ def render_typst_document(
         settings=cfg,
     )
 
-    is_vi = project.language == "vi"
     title_text = normalize_vietnamese_heading_case((outline.title or project.title).strip())
 
     bib_style = CITATION_STYLE_MAP.get(profile.citation_style, "apa")
@@ -1170,6 +1350,7 @@ def render_typst_document(
         "{{AUTHOR}}": escape_typst_string(author_name),
         "{{HEADER_TITLE}}": escape_typst_text(title_text),
         "{{DISPLAY_TITLE}}": escape_typst_text(title_text),
+        "{{ABSTRACT_BLOCK}}": abstract_typst_block,
         "{{SUBTITLE_BLOCK}}": "",
         "{{META_LINE}}": "",
         "{{LANG}}": "vi" if is_vi else "en",

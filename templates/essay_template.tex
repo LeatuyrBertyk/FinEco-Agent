@@ -129,8 +129,26 @@ $endif$
 \begin{center}
   {\LARGE\bfseries $title$\par}
 \end{center}
-\vspace{1.2em}
+\vspace{1.0em}
 \thispagestyle{plain}
+
+$if(abstract_body)$
+\begin{quote}
+\fontsize{10.5pt}{13.5pt}\selectfont
+\begin{center}
+  {\bfseries $if(abstract_title)$$abstract_title$$else$$if(is_vi)$Tóm tắt$else$Abstract$endif$$endif$\par}
+\end{center}
+\vspace{0.25em}
+$abstract_body$
+$if(keywords)$
+\par\vspace{0.45em}
+\noindent\textit{\textbf{$if(keywords_label)$$keywords_label$$else$$if(is_vi)$Từ khóa:$else$Keywords:$endif$$endif$} $keywords$}
+$endif$
+\end{quote}
+\vspace{0.35em}
+\noindent\textcolor{gray!55}{\rule{\textwidth}{0.4pt}}
+\vspace{0.85em}
+$endif$
 
 $body$
 

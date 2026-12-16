@@ -110,11 +110,20 @@ class SkillManager:
             return found
 
         for child in sorted(self.skills_dir.iterdir()):
-            if not child.is_dir() or child.name in {"learned", "system"}:
+            if not child.is_dir() or child.name in {"learned", "system", "core"}:
                 continue
             skill_md = child / "SKILL.md"
             if skill_md.is_file():
                 found.append((skill_md, False))
+
+        core_dir = self.skills_dir / "core"
+        if core_dir.is_dir():
+            for child in sorted(core_dir.iterdir()):
+                if not child.is_dir():
+                    continue
+                skill_md = child / "SKILL.md"
+                if skill_md.is_file():
+                    found.append((skill_md, False))
 
         if self.learned_dir.is_dir():
             for child in sorted(self.learned_dir.iterdir()):

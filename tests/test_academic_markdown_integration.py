@@ -907,9 +907,15 @@ async def test_legacy_profile_fallback_and_all_agents_skill_sanitization(
     assert outline_val.passed is True
     assert "Academic Markdown Authoring & Rigor" in captured_sys["Outline"]
     assert outline.title == "Tổng quan về các phương pháp đếm trong toán rời rạc"
-    assert outline.sections[0].title == "1. Tổng quan về các phương pháp đếm"
+    # Phase 20: Outliner enforces the 5-tier academic skeleton (`Tóm tắt` -> `1. Giới thiệu` -> `2. ...` -> `N. Kết luận`)
+    assert outline.sections[0].section_role == "abstract"
+    assert outline.sections[0].is_numbered is False
+    target_sec = next(
+        s for s in outline.sections if "Tổng quan về các phương pháp đếm" in s.title
+    )
+    assert target_sec.title.endswith("Tổng quan về các phương pháp đếm")
     assert (
-        outline.sections[0].key_arguments[0]
+        target_sec.key_arguments[0]
         == r"Xét tập $x \in A$ và ma trận $m \times n$ với $n \le 10$"
     )
 
@@ -918,7 +924,7 @@ async def test_legacy_profile_fallback_and_all_agents_skill_sanitization(
         project=project,
         profile=loaded_legacy,
         outline=outline,
-        section=outline.sections[0],
+        section=target_sec,
         local_chunks=[],
         research_notes=[],
         asset_catalog=AssetCatalog(project_id=project.id, assets=[]),

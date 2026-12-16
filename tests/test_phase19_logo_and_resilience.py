@@ -444,15 +444,26 @@ async def test_outliner_activates_two_phase_mode_for_20000_word_essay(
                 }
             )
             if response_schema is ChapterSkeletonPlan:
-                # Return 8 chapters (within 7-10 range) with slightly rough weights to verify exact 105% lock
+                # Return 8 academic chapters (within 7-10 range) with slightly rough weights to verify exact 105% lock
+                role_specs = [
+                    ("1. Giới thiệu", "introduction"),
+                    ("2. Cơ sở lý thuyết và khái niệm cốt lõi", "theoretical_concepts"),
+                    ("3. Phân tích cấu trúc lãi suất điều hành", "analysis"),
+                    ("4. Kênh truyền dẫn tín dụng ngân hàng", "analysis"),
+                    ("5. Tác động tỷ giá và dòng vốn quốc tế", "analysis"),
+                    ("6. Phân tích rủi ro hệ thống và nợ xấu", "analysis"),
+                    ("7. Kiểm định thực nghiệm mô hình kinh tế lượng", "analysis"),
+                    ("8. Kết luận và hàm ý chính sách", "conclusion"),
+                ]
                 chapters = [
                     ChapterSkeletonItem(
                         id=f"sec_{idx:02d}",
-                        title=f"Chương {idx}: Phân tích cấu trúc chính sách tiền tệ phần {idx}",
+                        title=title,
+                        section_role=role,  # type: ignore[arg-type]
                         target_words=2400,
                         focus_summary=f"Trọng tâm phân tích thực nghiệm chương {idx}.",
                     )
-                    for idx in range(1, 9)
+                    for idx, (title, role) in enumerate(role_specs, start=1)
                 ]
                 return ChapterSkeletonPlan(
                     title="Chính sách tiền tệ và ổn định tài chính tại Việt Nam",
@@ -520,14 +531,18 @@ async def test_outliner_activates_two_phase_mode_for_20000_word_essay(
         and c["max_output_tokens"] <= TWO_PHASE_MAX_OUTPUT_TOKENS
         for c in recorded_calls
     )
-    assert 7 <= len(outline.sections) <= 10
+    assert outline.sections[0].section_role == "abstract"
+    assert outline.sections[0].is_numbered is False
+    assert outline.sections[0].target_words == 200
+    numbered_sections = [sec for sec in outline.sections if sec.is_numbered]
+    assert 7 <= len(numbered_sections) <= 10
     expected_buffered = int(round(20000 * OUTLINE_WORD_BUDGET_MULTIPLIER))
-    assert sum(sec.target_words for sec in outline.sections) == expected_buffered == 21000
+    assert sum(sec.target_words for sec in numbered_sections) == expected_buffered == 21000
     assert validation.passed, f"Validation failed: {validation.errors}"
     assert warnings == []
 
-    # Every section must have detailed 400-550 word sub_points and canonical rubric coverage
-    for sec in outline.sections:
+    # Every numbered section must have detailed 400-550 word sub_points and canonical rubric coverage
+    for sec in numbered_sections:
         assert len(sec.sub_points) >= 5
         assert len(sec.rubric_criteria) >= 1
     covered_rubric = {

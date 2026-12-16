@@ -156,6 +156,7 @@ from app.services.validators import (
     load_valid_local_citations,
     normalize_vietnamese_heading_case,
     resolve_workspace_asset_path,
+    strip_english_parenthetical_glosses,
     validate_outline,
 )
 from app.services.verifier import ProgrammaticVerifier
@@ -377,13 +378,16 @@ def _split_overused_semicolons(line: str) -> str:
     return split_text
 
 
-def _normalize_editor_markdown(markdown_text: str) -> str:
+def _normalize_editor_markdown(markdown_text: str, *, language: str = "vi") -> str:
     """1-click deterministic text cleanup: Sentence case headings (preserving proper nouns/acronyms),
-    split overused semicolon chains, replace em/en dashes with ` - ` / `-`, and clean AI clichés."""
+    strip redundant English parenthetical glosses (when Vietnamese), split overused semicolon chains,
+    replace em/en dashes with ` - ` / `-`, and clean AI clichés."""
     if not markdown_text or not markdown_text.strip():
         return markdown_text
 
     cleaned = sanitize_humanizer_tells(markdown_text)
+    if (language or "vi").strip().lower() == "vi":
+        cleaned = strip_english_parenthetical_glosses(cleaned, language=language)
     lines = cleaned.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out: list[str] = []
     in_fence = False
@@ -2564,6 +2568,7 @@ def create_app(
             draft_md=content_md,
             workspace=workspace,
             require_retrieval_for_numbers=False,
+            language=project.language,
         )
         actual_words = verifier_report.prose_words
 
@@ -2659,12 +2664,18 @@ def create_app(
             else "- Preserve any citation syntax `[@...]` verbatim if present.\n"
         )
 
+        is_vi_project = (project.language or "").strip().lower() == "vi"
         system_instruction = (
             f"You are an expert {language_label} financial & economic academic copy-editor (anti-ai-humanizer). "
             "Refine ONLY the provided excerpt according to the user's instruction. "
             "Eliminate AI writing clichés, enforce natural Sentence Burstiness, forbid em-dashes (`—`) and en-dashes (`–`), "
             "use Vietnamese Sentence case on any headings preserving proper nouns/acronyms (`Đường Phillips`, `(PPF)`), "
-            "NEVER fabricate numbers, and preserve EVERY citation token `[@...]` verbatim. "
+            + (
+                "STRICTLY FORBID parenthetical English translations/glosses after Vietnamese terms (never write `chính sách tiền tệ (monetary policy)` or `tăng trưởng kinh tế (economic growth)`; keep ONLY all-uppercase international acronyms like `(GDP)`, `(CPI)`, `(OLS)`, `(PPF)`), "
+                if is_vi_project
+                else ""
+            )
+            + "NEVER fabricate numbers, and preserve EVERY citation token `[@...]` verbatim. "
             "Return ONLY the revised excerpt text with no commentary or outer markdown fences."
         )
 
@@ -2675,7 +2686,12 @@ def create_app(
             f"{cite_lock_note}"
             "- Preserve all verified numbers, percentages, years, formulas (`$...$`), and image links verbatim.\n"
             "- Zero em-dashes (`—`) or en-dashes (`–`); use commas or ` - `.\n"
-            "- Output ONLY the revised passage.\n"
+            + (
+                "- Zero parenthetical English translation glosses after Vietnamese terms (keep only all-uppercase acronyms like GDP, CPI, OLS, PPF).\n"
+                if is_vi_project
+                else ""
+            )
+            + "- Output ONLY the revised passage.\n"
             f"{voice_block}"
             f"{humanizer_section}\n"
             f"# Original Selected Text\n{selected_text}"
@@ -2713,6 +2729,10 @@ def create_app(
             cleaned = selected_text
 
         cleaned = sanitize_humanizer_tells(cleaned)
+        if is_vi_project:
+            cleaned = strip_english_parenthetical_glosses(
+                cleaned, language=project.language
+            )
         revised_text, preserved_cites = _enforce_preserved_citations(
             selected_text, cleaned
         )
@@ -2730,10 +2750,10 @@ def create_app(
         project_id: str,
         payload: EditorNormalizeTextRequest,
     ) -> dict[str, Any]:
-        """1-click deterministic typography & prose cleaner (Vietnamese Sentence case headings, semicolon chains, long dashes)."""
-        _require_project(project_id)
+        """1-click deterministic typography & prose cleaner (Vietnamese Sentence case headings, strip English glosses, semicolon chains, long dashes)."""
+        project, _workspace = _require_project(project_id)
         raw_md = payload.markdown_content or ""
-        normalized = _normalize_editor_markdown(raw_md)
+        normalized = _normalize_editor_markdown(raw_md, language=project.language)
         return {
             "ok": True,
             "markdown_content": normalized,

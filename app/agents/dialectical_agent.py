@@ -78,11 +78,15 @@ class DialecticalDebatePayload(BaseModel):
 
 
 def _is_minor_boilerplate_section(section: OutlineSection) -> bool:
-    """Return True for pure bibliography/appendix sections that don't require Bull/Bear debate."""
+    """Return True for abstract/bibliography/appendix sections that don't require Bull/Bear debate."""
+    if getattr(section, "section_role", "analysis") == "abstract":
+        return True
     lower = section.title.strip().lower()
     return any(
         lower.startswith(prefix)
         for prefix in (
+            "tóm tắt",
+            "abstract",
             "tài liệu tham khảo",
             "references",
             "bibliography",

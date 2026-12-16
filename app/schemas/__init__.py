@@ -10,6 +10,7 @@ from app.schemas.pipeline import (
     Outline,
     OutlineSection,
     ResearchNote,
+    SectionRole,
     VisualPlanItem,
 )
 from app.schemas.profile import (
@@ -46,6 +47,7 @@ __all__ = [
     "ProjectCreate",
     "ResearchNote",
     "RubricCriterion",
+    "SectionRole",
     "StageStatus",
     "VisualPlanItem",
 ]

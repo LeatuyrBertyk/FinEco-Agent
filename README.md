@@ -10,7 +10,7 @@
 - [Tính năng nổi bật](#tính-năng-nổi-bật)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Yêu cầu hệ thống](#yêu-cầu-hệ-thống)
-- [Cài đặt và khởi chạy](#cài-đặt-và-khởi-chạy)
+- [Getting started](#getting-started)
 - [Cấu hình biến môi trường](#cấu-hình-biến-môi-trường)
 - [Danh sách lệnh](#danh-sách-lệnh)
 - [Đánh giá Offline & Bảo mật](#đánh-giá-offline--bảo-mật)
@@ -84,7 +84,6 @@ FinEco-Agent/
 ├── tests/                       # Bộ unit & integration tests (Phase 1 -> Phase 15)
 ├── AGENTS.md                    # Quy tắc bất biến của Harness (nạp vào Static Prefix)
 ├── Makefile                     # Tập lệnh chuẩn hóa cho phát triển, kiểm thử, eval & MCP
-├── requirements.txt             # Danh sách thư viện Python
 ├── pyproject.toml               # Cấu hình package, CLI entrypoints & pytest
 └── .env.example                 # Mẫu biến môi trường (an toàn, không chứa key thật)
 ```
@@ -102,19 +101,59 @@ FinEco-Agent/
 
 ---
 
-## Cài đặt và khởi chạy
+## Getting started
+
+Clone the repository:
 
 ```bash
-# 1. Create virtual environment and install dependencies
-python3 -m venv .venv
-source .venv/bin/activate
-pip install --upgrade pip
-pip install -r requirements.txt
+git clone https://github.com/LeatuyrBertyk/FinEco-Agent.git
+cd FinEco-Agent
+```
 
-# 2. Create .env file from example and fill your local API key
+All packaging metadata, runtime dependencies, and optional development dependencies are managed solely in [`pyproject.toml`](pyproject.toml). Requires **Python 3.11+**.
+
+Set up a local environment with **one** of the following:
+
+<details open>
+<summary><b>pip / venv (Recommended)</b></summary>
+
+```bash
+python -m venv .venv
+source .venv/bin/activate         # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"           # Use `pip install -e .` for runtime only
+```
+
+</details>
+
+<details>
+<summary><b>uv</b></summary>
+
+```bash
+uv venv
+source .venv/bin/activate         # Windows: .venv\Scripts\activate
+uv pip install -e ".[dev]"
+```
+
+</details>
+
+<details>
+<summary><b>Conda</b></summary>
+
+```bash
+conda create -n fineco-agent python=3.11 -y
+conda activate fineco-agent
+pip install -e ".[dev]"
+```
+
+</details>
+
+Sau khi cài đặt môi trường, tạo file `.env` từ mẫu và khởi chạy Web UI (mặc định tại `http://127.0.0.1:8000`):
+
+```bash
+# Create .env file from example and fill your local API key
 cp .env.example .env
 
-# 3. Start Web UI (default at http://127.0.0.1:8000)
+# Start Web UI (default at http://127.0.0.1:8000)
 make dev
 ```
 
@@ -154,7 +193,7 @@ Sau khi sao chép [`.env.example`](.env.example) thành `.env` và cấu hình t
 ```bash
 make help          # Show all supported commands
 make venv          # Create new virtual environment
-make install       # Install all dependencies from requirements.txt
+make install       # Install package and dependencies from pyproject.toml
 make dev           # Start Web UI with developer mode (auto-reload)
 make run           # Start Web UI with stable mode
 make test          # Run all pytest suite

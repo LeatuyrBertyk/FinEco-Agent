@@ -50,6 +50,12 @@ fineco-server = "app.main:main"
 fineco-mcp = "mcp_server:main"
 fineco-eval = "evals.run_eval:main"
 
+[tool.setuptools]
+py-modules = ["mcp_server"]
+
+[tool.setuptools.packages.find]
+include = ["app*", "evals*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"

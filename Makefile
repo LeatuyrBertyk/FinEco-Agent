@@ -26,9 +26,9 @@ venv:
 
 install:
 	@if [ -x "$(VENV_PY)" ]; then \
-		$(VENV_PY) -m pip install -r requirements.txt; \
+		$(VENV_PY) -m pip install -e ".[dev]"; \
 	else \
-		$(PYTHON) -m pip install -r requirements.txt; \
+		$(PYTHON) -m pip install -e ".[dev]"; \
 	fi
 
 dev:

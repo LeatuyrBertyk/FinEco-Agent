@@ -1,0 +1,26 @@
+# Render Blueprint for FinEco Agent Cloud Backend
+# Deploy directly from GitHub: https://dashboard.render.com/blueprints
+services:
+  - type: web
+    name: fineco-agent-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: USE_9ROUTER_FOR_PROSE
+        value: "false"
+      - key: CORS_ORIGINS
+        value: "https://leatuyrbertyk.github.io,http://localhost:4321,http://127.0.0.1:4321"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: MODEL_FAST
+        value: "gemini-2.5-flash"
+      - key: MODEL_SMART
+        value: "gemini-2.5-flash"
+      - key: MODEL_DATA_CODE
+        value: "gemini-2.5-flash"
+      - key: MODEL_FALLBACKS
+        value: "gemini-2.5-flash,gemini-2.5-flash-lite"

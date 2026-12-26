@@ -32,6 +32,13 @@ DEFAULT_NINE_ROUTER_BASE_URL = "http://localhost:20128/v1"
 DEFAULT_NINE_ROUTER_API_KEY = "9router"
 DEFAULT_HERMES_PROSE_MODEL = "nousresearch/hermes-3-llama-3.1-70b"
 DEFAULT_USE_9ROUTER_FOR_PROSE = True
+DEFAULT_CORS_ORIGINS = (
+    "https://leatuyrbertyk.github.io,"
+    "http://localhost:4321,"
+    "http://127.0.0.1:4321,"
+    "http://localhost:8000,"
+    "http://127.0.0.1:8000"
+)
 
 _NINE_ROUTER_INIT_KEYS = frozenset(
     {
@@ -239,6 +246,10 @@ class Settings(BaseSettings):
 
     host: str = Field(default="127.0.0.1", alias="HOST")
     port: int = Field(default=8000, alias="PORT")
+    cors_origins: str = Field(
+        default=DEFAULT_CORS_ORIGINS,
+        validation_alias=AliasChoices("CORS_ORIGINS", "cors_origins"),
+    )
 
     base_dir: Path = Field(default=PROJECT_ROOT)
     workspaces_dir: Path = Field(
@@ -422,6 +433,25 @@ class Settings(BaseSettings):
         if self.is_9router_prose_active:
             return "9router"
         return "openai_compat" if self.has_external_prose_writer else "gemini"
+
+    @property
+    def resolved_cors_origins(self) -> list[str]:
+        """Return deduplicated allowed CORS origins for cross-origin static frontends (e.g. GitHub Pages)."""
+        raw = (self.cors_origins or "").strip()
+        if not raw:
+            return []
+        seen: set[str] = set()
+        origins: list[str] = []
+        for token in re.split(r"[,\n]+", raw):
+            cleaned = token.strip().rstrip("/")
+            if not cleaned:
+                continue
+            if cleaned == "*":
+                return ["*"]
+            if cleaned not in seen:
+                seen.add(cleaned)
+                origins.append(cleaned)
+        return origins
 
     @property
     def resolved_workspaces_dir(self) -> Path:

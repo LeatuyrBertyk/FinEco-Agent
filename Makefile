@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 PORT ?= 8000
 MCP_PORT ?= 8765
 
-.PHONY: help venv install dev run test eval mcp-stdio mcp-http check-syntax clean
+.PHONY: help venv install dev run test eval mcp-stdio mcp-http sync-portfolio check-syntax clean
 
 help:
 	@echo "FinEco Agent — Available Commands:"
@@ -17,6 +17,7 @@ help:
 	@echo "  make eval          Run offline Agentic Harness eval suite (k=3 vs baseline)"
 	@echo "  make mcp-stdio     Run FinEco Agent MCP Server over stdio transport"
 	@echo "  make mcp-http      Run FinEco Agent MCP Server over streamable_http (port $(MCP_PORT))"
+	@echo "  make sync-portfolio Render static Web UI bundle into ../portfolio/public/fineco-agent/workbench"
 	@echo "  make check-syntax  Compile-check all Python modules"
 	@echo "  make clean         Remove Python bytecode and pytest caches"
 
@@ -71,6 +72,13 @@ mcp-http:
 		$(VENV_PY) mcp_server.py --transport streamable_http --host $(HOST) --port $(MCP_PORT); \
 	else \
 		$(PYTHON) mcp_server.py --transport streamable_http --host $(HOST) --port $(MCP_PORT); \
+	fi
+
+sync-portfolio:
+	@if [ -x "$(VENV_PY)" ]; then \
+		$(VENV_PY) scripts/sync_portfolio_ui.py; \
+	else \
+		$(PYTHON) scripts/sync_portfolio_ui.py; \
 	fi
 
 check-syntax:

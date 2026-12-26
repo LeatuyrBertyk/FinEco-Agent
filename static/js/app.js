@@ -2,6 +2,22 @@
  * FinEco Agent — Alpine.js + HTMX + EventSource SSE Frontend Controller
  */
 
+function finecoApiUrl(path) {
+  if (!path || typeof path !== "string") return path;
+  if (
+    /^https?:\/\//i.test(path) ||
+    path.startsWith("data:") ||
+    path.startsWith("blob:")
+  ) {
+    return path;
+  }
+  const resolver = window.__FINECO_RESOLVE_API_URL__;
+  if (typeof resolver === "function") {
+    return resolver(path);
+  }
+  return path;
+}
+
 const PIPELINE_STEPS = [
   { key: "input", num: 1, label: "Input", stages: ["INPUT", "INGESTING"] },
   { key: "planning", num: 2, label: "Planning", stages: ["PLANNING"] },
@@ -812,6 +828,28 @@ function scholarApp() {
           [vid]: Boolean(evt.detail.expanded),
         };
       });
+      window.addEventListener("fineco-backend-connected", () => {
+        this.reloadFromBackend();
+      });
+
+      const isStaticHost = Boolean(window.__FINECO_STATIC_HOST__);
+      const isBackendReady =
+        typeof window.__FINECO_IS_BACKEND_READY__ === "function"
+          ? Boolean(window.__FINECO_IS_BACKEND_READY__())
+          : !isStaticHost;
+
+      if (!isStaticHost || isBackendReady) {
+        await this.reloadFromBackend({ checkOAuthParams: true });
+      }
+
+      window.addEventListener("beforeunload", () => this.disconnectSSE());
+    },
+
+    async reloadFromBackend({ checkOAuthParams = false } = {}) {
+      if (window.__SCHOLAR_MODEL_CONFIG__ && typeof window.__SCHOLAR_MODEL_CONFIG__ === "object") {
+        Object.assign(this.modelConfig, window.__SCHOLAR_MODEL_CONFIG__);
+      }
+
       await Promise.all([
         this.loadApiKeyStatus(true),
         this.loadProjects(),
@@ -821,16 +859,18 @@ function scholarApp() {
         this.loadAvailableModels(false),
       ]);
 
-      // Surface Google OAuth callback result toast if redirected back from /api/auth/google/callback
-      const params = new URLSearchParams(window.location.search);
-      const googleAuthResult = params.get("google_auth");
-      if (googleAuthResult === "connected") {
-        this.showToast("Connected to Google Docs successfully.", "success");
-        window.history.replaceState({}, "", window.location.pathname);
-      } else if (googleAuthResult === "error") {
-        const msg = params.get("message") || "Google OAuth authorization failed.";
-        this.showToast(msg, "error", 5500);
-        window.history.replaceState({}, "", window.location.pathname);
+      if (checkOAuthParams) {
+        // Surface Google OAuth callback result toast if redirected back from /api/auth/google/callback
+        const params = new URLSearchParams(window.location.search);
+        const googleAuthResult = params.get("google_auth");
+        if (googleAuthResult === "connected") {
+          this.showToast("Connected to Google Docs successfully.", "success");
+          window.history.replaceState({}, "", window.location.pathname);
+        } else if (googleAuthResult === "error") {
+          const msg = params.get("message") || "Google OAuth authorization failed.";
+          this.showToast(msg, "error", 5500);
+          window.history.replaceState({}, "", window.location.pathname);
+        }
       }
 
       const savedId = window.localStorage.getItem(
@@ -840,9 +880,11 @@ function scholarApp() {
         this.projects.find((p) => p.id === savedId) || this.projects[0] || null;
       if (target) {
         await this.selectProject(target.id);
+      } else {
+        this.activeProjectId = null;
+        this.activeProject = null;
+        this.disconnectSSE();
       }
-
-      window.addEventListener("beforeunload", () => this.disconnectSSE());
     },
 
     showToast(message, type = "info", durationMs = 3800) {
@@ -2584,7 +2626,9 @@ function scholarApp() {
         .replace(/^\.\/assets\//, "")
         .replace(/^assets\//, "")
         .replace(/^\/+/, "");
-      return `/api/projects/${this.activeProjectId}/assets/${cleaned}?v=${this.assetCacheBust}`;
+      return finecoApiUrl(
+        `/api/projects/${this.activeProjectId}/assets/${cleaned}?v=${this.assetCacheBust}`,
+      );
     },
 
     normalizeAssetPath(rawPath) {
@@ -2987,9 +3031,12 @@ function scholarApp() {
           ? data.citations
           : [];
         this.splitEditor.figures = Array.isArray(data.figures)
-          ? data.figures
+          ? data.figures.map((fig) => ({
+              ...fig,
+              url: finecoApiUrl(fig?.url || ""),
+            }))
           : [];
-        this.splitEditor.pdfUrl = data.pdf_url || "";
+        this.splitEditor.pdfUrl = finecoApiUrl(data.pdf_url || "");
         this.splitEditor.hasMd = Boolean(data.has_md);
         this.splitEditor.hasDocx = Boolean(data.has_docx);
         if (data.preview && typeof data.preview === "object") {
@@ -3891,12 +3938,15 @@ function scholarApp() {
         if (res.ok) {
           const data = await res.json();
           this.splitEditor.figures = Array.isArray(data.figures)
-            ? data.figures
+            ? data.figures.map((fig) => ({
+                ...fig,
+                url: finecoApiUrl(fig?.url || ""),
+              }))
             : this.splitEditor.figures;
           if (data.preview && typeof data.preview === "object") {
             this.applyPreviewManifest(data.preview, this.activeProjectId);
           } else if (data.pdf_url) {
-            this.splitEditor.pdfUrl = data.pdf_url;
+            this.splitEditor.pdfUrl = finecoApiUrl(data.pdf_url);
             this.fetchPreviewManifest(this.activeProjectId);
           }
           // Sync updated image path in current section if not dirty
@@ -4299,7 +4349,9 @@ function scholarApp() {
 
     get pdfIframeSrc() {
       if (!this.activeProjectId || !this.exports.pdf) return "";
-      return `/api/projects/${this.activeProjectId}/export/pdf?v=${this.pdfCacheBust}`;
+      return finecoApiUrl(
+        `/api/projects/${this.activeProjectId}/export/pdf?v=${this.pdfCacheBust}`,
+      );
     },
 
     // -----------------------------------------------------------------
@@ -4985,7 +5037,7 @@ function scholarApp() {
         return;
       }
       this.showGoogleSetupModal = false;
-      window.location.href = "/api/auth/google/connect";
+      window.location.href = finecoApiUrl("/api/auth/google/connect");
     },
 
     async disconnectGoogleDocs() {
@@ -5056,7 +5108,9 @@ function scholarApp() {
     exportUrl(fmt, download = true) {
       if (!this.activeProjectId) return "#";
       const qs = fmt === "pdf" && download ? "?download=1" : "";
-      return `/api/projects/${this.activeProjectId}/export/${fmt}${qs}`;
+      return finecoApiUrl(
+        `/api/projects/${this.activeProjectId}/export/${fmt}${qs}`,
+      );
     },
 
     get hasProjectContent() {
@@ -5080,8 +5134,10 @@ function scholarApp() {
         project_id: String(projectId || manifest?.project_id || ""),
         page_count: Number(manifest?.page_count || (Array.isArray(manifest?.pages) ? manifest.pages.length : 0)),
         version: String(manifest?.version || ""),
-        pages: Array.isArray(manifest?.pages) ? [...manifest.pages] : [],
-        pdf_url: String(manifest?.pdf_url || ""),
+        pages: Array.isArray(manifest?.pages)
+          ? manifest.pages.map((p) => finecoApiUrl(p))
+          : [],
+        pdf_url: finecoApiUrl(String(manifest?.pdf_url || "")),
         compile_ms: Number(manifest?.compile_ms || 0),
       };
       this.previewManifest = normalized;

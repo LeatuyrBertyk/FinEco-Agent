@@ -32,6 +32,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -1389,6 +1390,17 @@ def create_app(
         lifespan=lifespan,
     )
 
+    cors_origins = cfg.resolved_cors_origins
+    if cors_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=["Content-Disposition"],
+        )
+
     application.state.settings = cfg
     application.state.db = database
     application.state.orchestrator = active_orchestrator
@@ -1639,10 +1651,13 @@ def create_app(
     def health_check() -> dict[str, Any]:
         return {
             "status": "ok",
+            "app": APP_NAME,
+            "version": "1.0.0",
             "phase": "5",
             "typst_available": find_typst_binary() is not None,
             "pandoc_available": bool(shutil.which("pandoc")),
             "xelatex_available": bool(shutil.which("xelatex")),
+            "model_config": cfg.get_model_config_dict(),
         }
 
     # ------------------------------------------------------------------

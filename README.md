@@ -11,6 +11,7 @@
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Yêu cầu hệ thống](#yêu-cầu-hệ-thống)
 - [Getting started](#getting-started)
+- [Triển khai Cloud & Tích hợp GitHub Pages Portfolio](#triển-khai-cloud--tích-hợp-github-pages-portfolio)
 - [Cấu hình biến môi trường](#cấu-hình-biến-môi-trường)
 - [Danh sách lệnh](#danh-sách-lệnh)
 - [Đánh giá Offline & Bảo mật](#đánh-giá-offline--bảo-mật)
@@ -79,9 +80,12 @@ FinEco-Agent/
 ├── mcp_server.py                # MCP Server (stdio & streamable_http) với SHA-256 Tool Pinning
 ├── evals/                       # Bộ kiểm thử hồi quy offline (cases.json, baseline.json, run_eval.py)
 ├── skills/                      # Kỹ năng Progressive Disclosure (finecon-academic-authoring, academic-prose-humanizer)
+├── scripts/                     # Tiện ích đồng bộ giao diện tĩnh sang Portfolio (sync_portfolio_ui.py)
 ├── templates/                   # Giao diện Web UI, template Typst/LaTeX/DOCX, Lua filter
 ├── static/                      # JS (Alpine.js + HTMX + SSE) & CSS giao diện Dark Slate
 ├── tests/                       # Bộ unit & integration tests (Phase 1 -> Phase 15)
+├── Dockerfile                   # Container Python 3.11 + Typst + Pandoc + Graphviz cho HF Spaces / Render
+├── render.yaml                  # Blueprint triển khai 1-click lên Render (Docker)
 ├── AGENTS.md                    # Quy tắc bất biến của Harness (nạp vào Static Prefix)
 ├── Makefile                     # Tập lệnh chuẩn hóa cho phát triển, kiểm thử, eval & MCP
 ├── pyproject.toml               # Cấu hình package, CLI entrypoints & pytest
@@ -165,6 +169,38 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --no-access-log
 
 ---
 
+## Triển khai Cloud & Tích hợp GitHub Pages Portfolio
+
+Do GitHub Pages chỉ host file tĩnh (HTML/CSS/JS), **FinEco Agent** hỗ trợ mô hình tách lớp **Static UI trên GitHub Pages + Python Docker Backend trên Cloud miễn phí**, giúp bạn dùng trực tiếp tại [`https://leatuyrbertyk.github.io/fineco-agent`](https://leatuyrbertyk.github.io/fineco-agent) (từ mục **Projects** của Portfolio) mà không cần chạy `127.0.0.1` cục bộ, vẫn giữ đầy đủ 100% tính năng Hybrid RAG, Python Quant Sandbox, Typst PDF và xuất DOCX/LaTeX:
+
+```mermaid
+flowchart LR
+    G["GitHub Pages Portfolio\nleatuyrbertyk.github.io/fineco-agent"] -- "HTTPS + CORS + SSE" --> B["Docker Backend\nHugging Face Spaces / Render\nFastAPI + SQLite FTS5 + Typst + Pandoc"]
+```
+
+### Cách 1: Deploy miễn phí lên Hugging Face Spaces (Docker — khuyến nghị, 16GB RAM)
+
+1. Tạo một Space mới trên [Hugging Face Spaces](https://huggingface.co/new-space) và chọn **SDK: Docker (Blank)**.
+2. Đẩy mã nguồn `FinEco-Agent` (có sẵn [`Dockerfile`](Dockerfile) đã cài sẵn Python 3.11, Typst CLI, Pandoc, Graphviz và font hỗ trợ tiếng Việt) lên Space.
+3. Trong **Space Settings → Variables and secrets**, thêm secret `GEMINI_API_KEY` (và tùy chọn `CORS_ORIGINS=https://leatuyrbertyk.github.io`).
+4. Sau khi Space chạy xong, lấy URL dạng `https://<user>-<space>.hf.space` và kết nối tại [`https://leatuyrbertyk.github.io/fineco-agent`](https://leatuyrbertyk.github.io/fineco-agent) (hoặc đặt làm mặc định trong `public/fineco-agent/config.js` của repo Portfolio).
+
+### Cách 2: Deploy 1-click lên Render (`render.yaml`)
+
+1. Mở [Render Blueprints](https://dashboard.render.com/blueprints) và kết nối repository `FinEco-Agent` (tự nhận diện [`render.yaml`](render.yaml)).
+2. Điền biến môi trường `GEMINI_API_KEY` khi được hỏi (`CORS_ORIGINS` đã được cấu hình sẵn cho `https://leatuyrbertyk.github.io`).
+3. Lấy URL dạng `https://<service>.onrender.com` và gắn vào trang `/fineco-agent` trên Portfolio.
+
+### Đồng bộ giao diện sang Portfolio sau khi chỉnh UI
+
+Mỗi khi cập nhật `templates/index.html` hoặc `static/`, chạy lệnh sau để xuất lại gói giao diện tĩnh sang repo `portfolio`:
+
+```bash
+make sync-portfolio
+```
+
+---
+
 ## Cấu hình biến môi trường
 
 Sau khi sao chép [`.env.example`](.env.example) thành `.env` và cấu hình theo nhu cầu, để an toàn, toàn bộ file `.env`, `.env.*`, `.secrets/` (gồm Google OAuth `google_credentials.json`, `google_token.json`), `workspaces/*.db` và `runs/` đều đã được chặn trong [`.gitignore`](.gitignore).
@@ -180,7 +216,8 @@ Sau khi sao chép [`.env.example`](.env.example) thành `.env` và cấu hình t
 | `NINE_ROUTER_API_KEY`                | `9router`                             | Token xác thực 9Router                                                                                         |
 | `HERMES_PROSE_MODEL`                 | `nousresearch/hermes-3-llama-3.1-70b` | Model Hermes dùng cho soạn thảo văn phong học thuật                                                            |
 | `OPENAI_COMPAT_*` / `PROSE_WRITER_*` | _(trống)_                             | Provider OpenAI-compatible tùy chọn dùng cho viết văn hoặc dự phòng                                            |
-| `HOST` / `PORT`                      | `127.0.0.1` / `8000`                  | Địa chỉ và cổng máy chủ FastAPI                                                                                |
+| `HOST` / `PORT`                      | `127.0.0.1` / `8000`                  | Địa chỉ và cổng máy chủ FastAPI (Docker mặc định `0.0.0.0` / `7860`)                                           |
+| `CORS_ORIGINS`                       | `https://leatuyrbertyk.github.io,...` | Danh sách origin được phép gọi API/SSE xuyên miền từ giao diện tĩnh GitHub Pages (cách nhau bởi dấu phẩy)      |
 
 > Bạn cũng có thể cập nhật API key và cấu hình model trực tiếp trên giao diện **Settings** của Web UI, được lưu vào SQLite cục bộ, ưu tiên cao hơn `.env`.
 
@@ -200,6 +237,7 @@ make test          # Run all pytest suite
 make eval          # Run offline regression evaluation (k=3)
 make mcp-stdio     # Start MCP Server via protocol stdio
 make mcp-http      # Start MCP Server via streamable_http (default port :8765)
+make sync-portfolio # Render static Web UI bundle into ../portfolio/public/fineco-agent/workbench
 make check-syntax  # Check syntax of all Python source code
 make clean         # Delete __pycache__ and test cache
 ```

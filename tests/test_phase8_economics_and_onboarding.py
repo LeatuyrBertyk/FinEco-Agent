@@ -40,7 +40,6 @@ def _make_settings(tmp_path: Path, **overrides: object) -> Settings:
         "openai_compat_model": "",
         "workspaces_dir": str(tmp_path / "workspaces"),
         "database_path": str(tmp_path / "test_phase8.db"),
-        "secrets_dir": str(tmp_path / "secrets"),
         "min_request_interval_sec": 0.0,
     }
     defaults.update(overrides)

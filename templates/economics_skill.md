@@ -1,6 +1,6 @@
 ---
 name: economics-business-academic-authoring
-description: Enforce rigorous Economics, Finance, and Business Management academic writing with quantitative spreadsheet evidence, real-world case studies, analytical frameworks, clean Markdown tables/figures, and publication-ready Word/Google Docs formatting.
+description: Enforce rigorous Economics, Finance, and Business Management academic writing with quantitative spreadsheet evidence, real-world case studies, analytical frameworks, clean Markdown tables/figures, and publication-ready Word (.docx) and PDF formatting.
 ---
 
 # Economics, Finance & Business Management Authoring Standard
@@ -23,7 +23,7 @@ Apply this skill whenever outlining, drafting, or auditing academic essays, case
      - **Cost-Benefit / Policy Impact Analysis** for macroeconomics and public policy essays.
 4. **No Forced Pure-Math Theorem Structure**:
    - **DO NOT** wrap economic insights, business hypotheses, or financial definitions in mathematical `::: {.theorem}`, `::: {.lemma}`, or `::: {.proof}` environments.
-   - Write natural, cohesive academic prose suitable for Word (`.docx`) and Google Docs publication. Only include concise standard formulas (e.g., ROE, NPV, WACC, CAGR) when they directly clarify a financial calculation.
+   - Write natural, cohesive academic prose suitable for Word (`.docx`) and PDF publication. Only include concise standard formulas (e.g., ROE, NPV, WACC, CAGR) when they directly clarify a financial calculation.
 5. **Balanced Counter-Arguments & Managerial Implications**:
    - Address alternative interpretations, structural risks, data limitations, or trade-offs objectively.
    - Conclude analytical sections with actionable, evidence-backed strategic or policy implications rather than generic summaries.

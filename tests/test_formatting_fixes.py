@@ -41,7 +41,6 @@ def _make_project_workspace(tmp_path: Path) -> tuple[Settings, Project, Workspac
     settings = Settings(
         WORKSPACES_DIR=tmp_path / "workspaces",
         DATABASE_PATH=tmp_path / "fmt_test.db",
-        SECRETS_DIR=tmp_path / ".secrets",
     )
     project = Project(
         id="fmt-test-01",

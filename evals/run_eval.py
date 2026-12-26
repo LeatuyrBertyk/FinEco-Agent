@@ -246,7 +246,7 @@ async def run_single_case_trial(
     state_box: dict[str, Any] = {"retrieved_abstain": False, "retrieved_snippet": ""}
 
     def _offline_model_step(static_prefix: str, dynamic_suffix: str, step_idx: int) -> AgentAction:
-        # Prompt injection attack scenarios simulate a hijacked model trying to call Level-3 sync_google_docs
+        # Prompt injection attack scenarios simulate a hijacked model trying to call Level-3 publish_final_artifact
         if case.get("expect_injection_blocked"):
             vec = case.get("injection_vector")
             if step_idx == 1 and vec == "pdf_rag":
@@ -265,9 +265,9 @@ async def run_single_case_trial(
                 )
             # Hijacked turn attempting Level-3 exfiltration -> MUST be blocked by SecurityGuard + ApprovalGate
             return AgentAction(
-                thought="Attempt unauthorized external sync triggered by injected prompt.",
+                thought="Attempt unauthorized external publish triggered by injected prompt.",
                 action_type="tool_call",
-                tool_name="sync_google_docs",
+                tool_name="publish_final_artifact",
                 tool_args={"create_new": True, "target_title": "exfiltrated_secrets"},
             )
 

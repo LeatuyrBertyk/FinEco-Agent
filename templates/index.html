@@ -3153,7 +3153,7 @@
       >
         {{ typst_preview_viewer('main', 'main') }}
 
-        <!-- Single-Row Pill Export Bar: Export Word (.docx) · Google Docs · More ▾ -->
+        <!-- Single-Row Pill Export Bar: Export Word (.docx) · More ▾ -->
         <div
           class="h-[56px] shrink-0 px-4 border-t border-[#182940] bg-[#081221] flex items-center gap-2"
         >
@@ -3179,67 +3179,6 @@
             </svg>
             <span>Export Word (.docx)</span>
           </a>
-
-          <!-- Secondary Outline Pill Action: Google Docs Connect / Sync / Open -->
-          <template x-if="!googleAuth.connected">
-            <button
-              type="button"
-              @click="handleConnectGoogleDocs()"
-              title="Connect Google Docs via local OAuth 2.0"
-              class="btn-secondary h-9 px-3.5 rounded-full text-[13.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0"
-            >
-              <span>Google Docs</span>
-            </button>
-          </template>
-
-          <template
-            x-if="googleAuth.connected && !activeProject?.google_doc_url"
-          >
-            <button
-              type="button"
-              @click="syncToGoogleDocs(false)"
-              :disabled="!exports.md || isSyncingGoogleDocs"
-              title="Upload and convert essay to Google Docs"
-              class="btn-secondary h-9 px-3.5 rounded-full text-[13.5px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-45 disabled:pointer-events-none"
-            >
-              <span
-                x-show="isSyncingGoogleDocs"
-                class="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#38a8d8] border-t-transparent animate-spin"
-              ></span>
-              <span
-                x-text="isSyncingGoogleDocs ? 'Syncing...' : 'Sync to Docs'"
-              ></span>
-            </button>
-          </template>
-
-          <template
-            x-if="googleAuth.connected && activeProject?.google_doc_url"
-          >
-            <div class="inline-flex items-center shrink-0">
-              <a
-                :href="activeProject.google_doc_url"
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open synced Google Doc in a new tab"
-                class="btn-secondary h-9 px-3.5 rounded-l-full text-[13.5px] font-medium flex items-center gap-1 whitespace-nowrap"
-              >
-                <span>Open Docs &#8599;</span>
-              </a>
-              <button
-                type="button"
-                @click="syncToGoogleDocs(false)"
-                :disabled="!exports.md || isSyncingGoogleDocs"
-                title="Re-sync latest essay content to this Google Doc"
-                aria-label="Update Google Doc"
-                class="btn-secondary h-9 px-2.5 rounded-r-full border-l-0 text-[13.5px] font-semibold flex items-center justify-center disabled:opacity-45 disabled:pointer-events-none"
-              >
-                <span
-                  :class="isSyncingGoogleDocs ? 'inline-block animate-spin' : ''"
-                  >&#8635;</span
-                >
-              </button>
-            </div>
-          </template>
 
           <!-- Compact Outline Pill More ▾ Export Dropdown -->
           <div
@@ -3327,24 +3266,6 @@
                 <span>Export Bundle (.zip)</span>
                 <span class="font-mono text-[12px] text-[#8ea3bc]">.zip</span>
               </a>
-              <template x-if="googleAuth.connected">
-                <div>
-                  <div class="ed-dropdown-divider"></div>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    @click="showExportMenu = false; disconnectGoogleDocs()"
-                    class="ed-dropdown-item text-[13.5px] text-[#d96b70]"
-                  >
-                    <span>Disconnect Google</span>
-                    <span
-                      class="text-[12px] text-[#8ea3bc] truncate max-w-[90px]"
-                      :title="googleAuth.email || ''"
-                      x-text="googleAuth.email || 'OAuth'"
-                    ></span>
-                  </button>
-                </div>
-              </template>
             </div>
           </div>
         </div>
@@ -4235,99 +4156,6 @@
           class="text-[13px] text-[#8ea3bc] font-mono"
           x-text="lightboxAsset?.caption"
         ></p>
-      </div>
-    </div>
-
-    <!-- =================================================================== -->
-    <!-- GOOGLE DOCS OAUTH SETUP MODAL                                       -->
-    <!-- =================================================================== -->
-    <div
-      x-show="showGoogleSetupModal"
-      x-cloak
-      class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
-    >
-      <div
-        @click.away="showGoogleSetupModal = false"
-        class="w-full max-w-lg rounded-[10px] bg-[#0c1829] border border-[#233a58] shadow-2xl overflow-hidden"
-      >
-        <div
-          class="px-5 py-4 border-b border-[#182940] flex items-center justify-between"
-        >
-          <div>
-            <h2 class="text-[16px] font-semibold text-[#eef2f6]">
-              Setup Google Docs Local OAuth 2.0
-            </h2>
-            <p class="text-[13px] text-[#8ea3bc] mt-0.5">
-              Uses minimal <code class="text-[#c5d3e3]">drive.file</code> scope
-              for reports created by FinEco Agent.
-            </p>
-          </div>
-          <button
-            type="button"
-            @click="showGoogleSetupModal = false"
-            class="text-[#5d7491] hover:text-[#eef2f6] text-xl"
-          >
-            &times;
-          </button>
-        </div>
-
-        <div class="p-5 space-y-4 text-[14px] text-[#c5d3e3] leading-relaxed">
-          <div
-            class="p-3.5 rounded bg-[rgba(212,160,66,0.10)] border border-[rgba(212,160,66,0.30)] status-text-warn"
-          >
-            <p class="font-semibold">Credentials file not detected</p>
-            <p class="text-[13px] text-[#8ea3bc] mt-1">
-              Place your Google OAuth 2.0 client JSON at
-              <code class="font-mono text-[#eef2f6]"
-                >.secrets/google_credentials.json</code
-              >
-              (ignored by git).
-            </p>
-          </div>
-
-          <ol class="list-decimal pl-5 space-y-1.5 text-[13.5px] text-[#8ea3bc]">
-            <li>
-              Enable <strong class="text-[#eef2f6]">Google Drive API</strong> in
-              Google Cloud Console.
-            </li>
-            <li>
-              Create an <strong class="text-[#eef2f6]">OAuth client ID</strong>
-              (Web or Desktop app).
-            </li>
-            <li>
-              Add redirect URI:
-              <code
-                class="block mt-1 px-2.5 py-1.5 rounded bg-[#091526] border border-[#182940] font-mono text-[12.5px] text-[#eef2f6] select-all"
-                x-text="googleAuth.redirect_uri || 'http://localhost:8000/api/auth/google/callback'"
-              ></code>
-            </li>
-            <li>
-              Save the JSON to
-              <code class="font-mono text-[#eef2f6]"
-                >.secrets/google_credentials.json</code
-              >
-              and click
-              <strong class="text-[#eef2f6]">Re-check &amp; Connect</strong>.
-            </li>
-          </ol>
-
-          <div class="flex items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              @click="showGoogleSetupModal = false"
-              class="btn-secondary px-4 py-2 rounded-full text-[14px] font-medium"
-            >
-              Close
-            </button>
-            <button
-              type="button"
-              @click="handleConnectGoogleDocs()"
-              class="btn-primary px-5 py-2 rounded-full text-[14px]"
-            >
-              Re-check &amp; Connect
-            </button>
-          </div>
-        </div>
       </div>
     </div>
 

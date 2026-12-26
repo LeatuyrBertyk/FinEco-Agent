@@ -11,7 +11,7 @@ This file defines non-negotiable architectural invariants loaded into the Static
 - **Level 0 (`LOCAL_READ`)**: `search_local_sources`, `query_financial_tables`, `verify_citation`, `load_skill` (free local lookups).
 - **Level 1 (`NETWORK_READ`)**: `search_academic_papers` (domain allowlist: Crossref, Semantic Scholar, arXiv, OpenAlex; 10s timeout; 128 KB cap). Disabled and blocked at the Harness `ToolRegistry` layer whenever `project.strict_local_only == True`.
 - **Level 2 (`ISOLATED_WRITE`)**: `run_quant_code` (AST-validated Python sandbox, 15s timeout, returns aggregated numeric summary), `record_memory_fact` (Session/Long-Term SQLite memory with conflict superseding).
-- **Level 3 (`EXTERNAL_WRITE`)**: `sync_google_docs` — strictly locked behind human **Approval Gate** and **Lethal Trifecta Breaker** whenever the run consumes `<untrusted_data>`.
+- **Level 3 (`EXTERNAL_WRITE`)**: `publish_final_artifact` — strictly locked behind human **Approval Gate** and **Lethal Trifecta Breaker** whenever the run consumes `<untrusted_data>`.
 - **SHA-256 Pinning**: All tool descriptions and JSON schemas (including MCP tools) are SHA-256 pinned to block Tool Poisoning / Rug Pull.
 
 ## 3. Grounding, Security & Programmatic Definition of Done (D1–D6)

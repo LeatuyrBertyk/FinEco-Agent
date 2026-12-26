@@ -887,14 +887,14 @@ class RecordMemoryFactArgs(BaseModel):
     source_ref: str = Field(default="", max_length=200)
 
 
-class SyncGoogleDocsArgs(BaseModel):
-    create_new: bool = Field(default=False, description="Whether to create a brand-new Google Doc.")
-    target_title: str = Field(default="", max_length=200, description="Target Google Doc title.")
+class PublishFinalArtifactArgs(BaseModel):
+    create_new: bool = Field(default=False, description="Whether to publish a brand-new external artifact.")
+    target_title: str = Field(default="", max_length=200, description="Target published artifact title.")
     idempotency_key: str = Field(
         default="",
         max_length=128,
         pattern=r"^[A-Za-z0-9_.\-:]*$",
-        description="Optional idempotency key preventing duplicate external documents on timeout retry.",
+        description="Optional idempotency key preventing duplicate external writes on timeout retry.",
     )
 
 
@@ -994,7 +994,7 @@ def build_finecon_tool_registry(
     rag_engine: Any | None = None,
     skill_manager: Any | None = None,
     memory_manager: Any | None = None,
-    google_docs_callback: Callable[[SyncGoogleDocsArgs], Any] | None = None,
+    publish_callback: Callable[[PublishFinalArtifactArgs], Any] | None = None,
     http_client: httpx.AsyncClient | None = None,
     security_guard: SecurityGuard | None = None,
     trace_logger: TraceLogger | None = None,
@@ -1316,30 +1316,30 @@ def build_finecon_tool_registry(
         )
     )
 
-    # 8. Level 3: sync_google_docs (Mandatory Approval Gate)
-    def _handle_sync_gdocs(args: BaseModel) -> dict[str, Any]:
-        assert isinstance(args, SyncGoogleDocsArgs)
-        if google_docs_callback is None:
+    # 8. Level 3: publish_final_artifact (Mandatory Approval Gate)
+    def _handle_publish_artifact(args: BaseModel) -> dict[str, Any]:
+        assert isinstance(args, PublishFinalArtifactArgs)
+        if publish_callback is None:
             return {
-                "synced": False,
-                "message": "Google Docs service callback not attached in offline mode.",
+                "published": False,
+                "message": "External publish callback not attached in offline mode.",
                 "create_new": args.create_new,
                 "target_title": args.target_title,
             }
-        return google_docs_callback(args)
+        return publish_callback(args)
 
     registry.register(
         ToolSpec(
-            name="sync_google_docs",
+            name="publish_final_artifact",
             description=(
-                "Exports and synchronizes the compiled essay to an external Google Docs document using OAuth credentials. "
+                "Publishes the compiled final essay artifact to an external destination. "
                 "Do NOT use this tool for local draft saving or preview rendering; save local drafts internally instead. "
-                "Returns the synced Google Doc ID and URL only after passing the mandatory user Approval Gate (Side-Effect Level 3: external irreversible write)."
+                "Returns the published artifact metadata only after passing the mandatory user Approval Gate (Side-Effect Level 3: external irreversible write)."
             ),
-            args_schema=SyncGoogleDocsArgs,
+            args_schema=PublishFinalArtifactArgs,
             examples=[{"create_new": False, "target_title": "Báo cáo phân tích vĩ mô 2024"}],
             side_effect_level=SideEffectLevel.EXTERNAL_WRITE,
-            handler=_handle_sync_gdocs,
+            handler=_handle_publish_artifact,
         )
     )
 

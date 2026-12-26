@@ -104,8 +104,6 @@ class Project(BaseModel):
     strict_local_only: bool = False
     stage: StageStatus = StageStatus.INPUT
     failed_stage: StageStatus | None = None
-    google_doc_id: str | None = None
-    google_doc_url: str | None = None
     files: list[FileItem] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

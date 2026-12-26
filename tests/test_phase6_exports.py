@@ -1,4 +1,4 @@
-"""Phase 6 Verification Tests: LaTeX/Overleaf Export, Word (.docx) Export, and Google Docs Sync."""
+"""Phase 6 Verification Tests: LaTeX/Overleaf Export, Word (.docx) Export, and Export API Routes."""
 
 from __future__ import annotations
 
@@ -17,18 +17,13 @@ from PIL import Image, ImageDraw
 
 from app.config import Settings, WorkspacePaths, init_project_workspace
 from app.database import Database
-from app.main import create_app
+from app.main import DOCX_MIME_TYPE, create_app
 from app.schemas.profile import ProfessorProfile
 from app.schemas.project import Project, ProjectCreate, StageStatus
 from app.services.exporters import (
     ensure_academic_reference_docx,
     export_docx,
     export_latex,
-)
-from app.services.google_docs import (
-    DOCX_MIME_TYPE,
-    GOOGLE_DOC_MIME_TYPE,
-    GoogleDocsService,
 )
 
 
@@ -96,7 +91,6 @@ def _setup_phase6_workspace(
         GEMINI_API_KEY="test-key",
         WORKSPACES_DIR=tmp_path / "workspaces",
         DATABASE_PATH=tmp_path / "phase6_test.db",
-        SECRETS_DIR=tmp_path / ".secrets",
     )
     db = Database(settings.resolved_database_path)
     db.init_db()
@@ -131,80 +125,6 @@ def _setup_phase6_workspace(
         _make_sample_png(300, 180)
     )
     return settings, db, project, workspace
-
-
-class _MockDriveRequest:
-    def __init__(self, payload: dict[str, Any]) -> None:
-        self._payload = payload
-
-    def execute(self) -> dict[str, Any]:
-        return self._payload
-
-
-class _MockDriveFilesResource:
-    def __init__(self) -> None:
-        self.create_calls: list[dict[str, Any]] = []
-        self.update_calls: list[dict[str, Any]] = []
-        self._counter = 0
-
-    def create(
-        self,
-        *,
-        body: dict[str, Any],
-        media_body: Any,
-        fields: str = "",
-    ) -> _MockDriveRequest:
-        self._counter += 1
-        doc_id = f"mock-gdoc-{self._counter:03d}"
-        doc_url = f"https://docs.google.com/document/d/{doc_id}/edit"
-        self.create_calls.append(
-            {
-                "body": body,
-                "media_body": media_body,
-                "fields": fields,
-                "doc_id": doc_id,
-            }
-        )
-        return _MockDriveRequest({"id": doc_id, "webViewLink": doc_url})
-
-    def update(
-        self,
-        *,
-        fileId: str,
-        body: dict[str, Any] | None = None,
-        media_body: Any = None,
-        fields: str = "",
-    ) -> _MockDriveRequest:
-        doc_url = f"https://docs.google.com/document/d/{fileId}/edit"
-        self.update_calls.append(
-            {
-                "fileId": fileId,
-                "body": body,
-                "media_body": media_body,
-                "fields": fields,
-            }
-        )
-        return _MockDriveRequest({"id": fileId, "webViewLink": doc_url})
-
-
-class _MockDriveAboutResource:
-    def __init__(self, email: str = "scholar.tester@example.com") -> None:
-        self._email = email
-
-    def get(self, *, fields: str = "") -> _MockDriveRequest:
-        return _MockDriveRequest({"user": {"emailAddress": self._email}})
-
-
-class _MockDriveService:
-    def __init__(self, email: str = "scholar.tester@example.com") -> None:
-        self.files_resource = _MockDriveFilesResource()
-        self.about_resource = _MockDriveAboutResource(email=email)
-
-    def files(self) -> _MockDriveFilesResource:
-        return self.files_resource
-
-    def about(self) -> _MockDriveAboutResource:
-        return self.about_resource
 
 
 # ---------------------------------------------------------------------------
@@ -374,7 +294,7 @@ def test_export_docx_pandoc_primary_and_python_docx_fallback(tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# 3. Google Docs Service (OAuth Status, SQLite Migration, Mock Create & Update)
+# 3. SQLite Migration & Export API Routes
 # ---------------------------------------------------------------------------
 
 
@@ -407,65 +327,17 @@ def test_sqlite_auto_migrates_legacy_projects_table(tmp_path: Path) -> None:
         cols = {
             row["name"] for row in c.execute("PRAGMA table_info(projects)").fetchall()
         }
-    assert "google_doc_id" in cols
-    assert "google_doc_url" in cols
+    assert "initial_prompt" in cols
+    assert "failed_stage" in cols
+    assert "strict_local_only" in cols
 
 
-def test_google_docs_sync_create_then_update_and_api_routes(tmp_path: Path) -> None:
-    settings, db, project, workspace = _setup_phase6_workspace(tmp_path)
-    mock_drive = _MockDriveService(email="researcher@university.edu")
-
-    # 1. Missing credentials must return clean status instead of crashing
-    gdocs_unconfigured = GoogleDocsService(settings=settings)
-    status_missing = gdocs_unconfigured.get_status()
-    assert status_missing.configured is False
-    assert status_missing.connected is False
-    assert status_missing.setup_instructions is not None
-    assert "google_credentials.json" in status_missing.setup_instructions
-
-    # 2. Configure mock credentials + token and inject mock Drive API factory
-    settings.google_credentials_path.parent.mkdir(parents=True, exist_ok=True)
-    settings.google_credentials_path.write_text(
-        json.dumps(
-            {
-                "installed": {
-                    "client_id": "test-client-id.apps.googleusercontent.com",
-                    "client_secret": "test-secret",
-                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-                    "token_uri": "https://oauth2.googleapis.com/token",
-                    "redirect_uris": ["http://localhost:8000/api/auth/google/callback"],
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    settings.google_token_path.write_text(
-        json.dumps(
-            {
-                "token": "mock-access-token",
-                "refresh_token": "mock-refresh-token",
-                "token_uri": "https://oauth2.googleapis.com/token",
-                "client_id": "test-client-id.apps.googleusercontent.com",
-                "client_secret": "test-secret",
-                "scopes": ["https://www.googleapis.com/auth/drive.file"],
-                "expiry": "2099-01-01T00:00:00Z",
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    gdocs_service = GoogleDocsService(
-        settings=settings,
-        drive_service_factory=lambda _creds: mock_drive,
-    )
-    app = create_app(
-        settings=settings,
-        db=db,
-        google_docs_service=gdocs_service,
-    )
+def test_export_api_routes_and_toolbar_ui(tmp_path: Path) -> None:
+    settings, db, project, _workspace = _setup_phase6_workspace(tmp_path)
+    app = create_app(settings=settings, db=db)
 
     with TestClient(app) as client:
-        # Check UI renders compact 1-row toolbar with new controls
+        # Check UI renders compact 1-row export toolbar without removed Google Docs controls
         index_res = client.get("/")
         assert index_res.status_code == 200
         html_body = index_res.text
@@ -473,11 +345,9 @@ def test_google_docs_sync_create_then_update_and_api_routes(tmp_path: Path) -> N
         assert "Word (.docx)" in html_body
         assert "LaTeX (.tex)" in html_body
         assert "Overleaf Bundle (.zip)" in html_body
-        assert "Connect Google Docs" in html_body
-        assert "Sync to Docs" in html_body
-        assert "Open Docs" in html_body
+        assert "Google Docs" not in html_body
 
-        # Check new export endpoints: tex, latex_zip, docx
+        # Check export endpoints: tex, latex_zip, docx
         tex_res = client.get(f"/api/projects/{project.id}/export/tex")
         assert tex_res.status_code == 200
         assert (
@@ -498,69 +368,3 @@ def test_google_docs_sync_create_then_update_and_api_routes(tmp_path: Path) -> N
         assert docx_res.headers["content-type"] == DOCX_MIME_TYPE
         doc_from_api = Document(io.BytesIO(docx_res.content))
         assert len(doc_from_api.inline_shapes) == 2
-
-        # Check Google OAuth status endpoint (configured + connected with mock token)
-        auth_status_res = client.get("/api/auth/google/status")
-        assert auth_status_res.status_code == 200
-        auth_json = auth_status_res.json()
-        assert auth_json["configured"] is True
-        assert auth_json["connected"] is True
-        assert auth_json["email"] == "researcher@university.edu"
-
-        # First sync -> calls Drive API `files().create(...)` and persists to SQLite
-        sync_1 = client.post(f"/api/projects/{project.id}/export/google-docs")
-        assert sync_1.status_code == 200
-        body_1 = sync_1.json()
-        assert body_1["doc_id"] == "mock-gdoc-001"
-        assert (
-            body_1["doc_url"] == "https://docs.google.com/document/d/mock-gdoc-001/edit"
-        )
-        assert body_1["updated"] is False
-        assert len(mock_drive.files_resource.create_calls) == 1
-        assert len(mock_drive.files_resource.update_calls) == 0
-        assert (
-            mock_drive.files_resource.create_calls[0]["body"]["mimeType"]
-            == GOOGLE_DOC_MIME_TYPE
-        )
-        assert (
-            mock_drive.files_resource.create_calls[0]["body"]["name"] == project.title
-        )
-
-        # Verify SQLite persistence
-        refreshed = db.get_project(project.id)
-        assert refreshed is not None
-        assert refreshed.google_doc_id == "mock-gdoc-001"
-        assert (
-            refreshed.google_doc_url
-            == "https://docs.google.com/document/d/mock-gdoc-001/edit"
-        )
-
-        # Second sync -> calls Drive API `files().update(fileId=...)` (NO duplicate create!)
-        sync_2 = client.post(f"/api/projects/{project.id}/export/google-docs")
-        assert sync_2.status_code == 200
-        body_2 = sync_2.json()
-        assert body_2["doc_id"] == "mock-gdoc-001"
-        assert (
-            body_2["doc_url"] == "https://docs.google.com/document/d/mock-gdoc-001/edit"
-        )
-        assert body_2["updated"] is True
-        assert len(mock_drive.files_resource.create_calls) == 1
-        assert len(mock_drive.files_resource.update_calls) == 1
-        assert mock_drive.files_resource.update_calls[0]["fileId"] == "mock-gdoc-001"
-
-        # Explicit `create_new=true` -> creates a new Google Doc and updates SQLite pointer
-        sync_3 = client.post(
-            f"/api/projects/{project.id}/export/google-docs",
-            json={"create_new": True},
-        )
-        assert sync_3.status_code == 200
-        body_3 = sync_3.json()
-        assert body_3["doc_id"] == "mock-gdoc-002"
-        assert body_3["updated"] is False
-        assert len(mock_drive.files_resource.create_calls) == 2
-
-        # Disconnect removes local token
-        disc = client.post("/api/auth/google/disconnect")
-        assert disc.status_code == 200
-        assert disc.json()["removed"] is True
-        assert not settings.google_token_path.exists()

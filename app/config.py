@@ -310,10 +310,6 @@ class Settings(BaseSettings):
         default=PROJECT_ROOT / "workspaces" / "scholar_agent.db",
         alias="DATABASE_PATH",
     )
-    secrets_dir: Path = Field(
-        default=PROJECT_ROOT / ".secrets",
-        alias="SECRETS_DIR",
-    )
 
     min_extracted_image_width: int = Field(default=150)
     min_extracted_image_height: int = Field(default=150)
@@ -542,18 +538,6 @@ class Settings(BaseSettings):
     @property
     def resolved_database_path(self) -> Path:
         return self.resolve_path(self.database_path)
-
-    @property
-    def resolved_secrets_dir(self) -> Path:
-        return self.resolve_path(self.secrets_dir)
-
-    @property
-    def google_credentials_path(self) -> Path:
-        return self.resolved_secrets_dir / "google_credentials.json"
-
-    @property
-    def google_token_path(self) -> Path:
-        return self.resolved_secrets_dir / "google_token.json"
 
     @property
     def templates_dir(self) -> Path:

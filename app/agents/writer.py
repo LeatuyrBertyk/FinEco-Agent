@@ -111,7 +111,7 @@ WRITER_ACADEMIC_SKILL_ADDENDUM = (
 
 WRITER_ECONOMICS_SKILL_ADDENDUM = (
     "\n\n# Mandatory Economics, Finance & Business Authoring Standard (`templates/economics_skill.md`)\n"
-    "You MUST write sharp, evidence-driven Economics, Finance, or Business Management academic prose ready for Word/Google Docs:\n"
+    "You MUST write sharp, evidence-driven Economics, Finance, or Business Management academic prose ready for Word (.docx) and PDF:\n"
     "- Ground arguments in exact quantitative figures from uploaded Excel/CSV datasets, financial statements, peer-reviewed studies (`[@CiteKey]`), and real-world case studies.\n"
     "- Apply analytical frameworks (PESTEL, SWOT, Porter's Five Forces, time-series growth/YoY/CAGR, financial ratios such as ROE/ROA/D/E/margins) purposefully when relevant to the prompt.\n"
     "- DO NOT wrap economic arguments in mathematical `::: {.theorem}` / `::: {.lemma}` / `::: {.proof}` fenced divs.\n"

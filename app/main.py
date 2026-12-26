@@ -115,13 +115,6 @@ from app.services.exporters import (
     export_latex,
     format_inline_citation_text,
 )
-from app.services.google_docs import (
-    DOCX_MIME_TYPE,
-    GoogleAuthError,
-    GoogleCredentialsMissingError,
-    GoogleDocsService,
-    GoogleNotConnectedError,
-)
 from app.services.ingestion import (
     extract_source_metadata_for_file,
     extract_source_metadata_sync,
@@ -178,6 +171,9 @@ logger = logging.getLogger(__name__)
 FileKind = Literal["pdf", "pptx", "md", "txt", "xlsx", "csv", "other"]
 ExportFormat = Literal["pdf", "md", "bib", "zip", "tex", "latex_zip", "docx"]
 SUPPORTED_EXPORT_FORMATS = {"pdf", "md", "bib", "zip", "tex", "latex_zip", "docx"}
+DOCX_MIME_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
 SSE_HEARTBEAT_INTERVAL_SECONDS = 10.0
 
 _BIBTEX_ENTRY_START_RE = re.compile(r"@([A-Za-z]+)\s*\{\s*([^,\s{}]+)\s*,")
@@ -262,12 +258,6 @@ class AssignFigureRequest(BaseModel):
     section_id: str
     figure_path: str
     action: Literal["add", "remove"] = "add"
-
-
-class GoogleDocsExportRequest(BaseModel):
-    """Optional payload for `POST /api/projects/{id}/export/google-docs`."""
-
-    create_new: bool = False
 
 
 class ModelSettingsUpdateRequest(BaseModel):
@@ -1185,7 +1175,6 @@ def create_app(
     settings: Settings | None = None,
     db: Database | None = None,
     orchestrator: PipelineOrchestrator | None = None,
-    google_docs_service: GoogleDocsService | None = None,
     llm_client: LLMClient | None = None,
     nine_router_http_client: Any | None = None,
     storage_sync: SupabaseStorageSync | None = None,
@@ -1232,7 +1221,6 @@ def create_app(
         model_discovery_client = active_orchestrator.llm
     else:
         model_discovery_client = LLMClient(settings=cfg)
-    active_google_docs = google_docs_service or GoogleDocsService(settings=cfg)
     running_tasks: dict[str, asyncio.Task[Any]] = {}
 
     def _sync_runtime_model_settings(
@@ -1430,7 +1418,6 @@ def create_app(
     application.state.db = database
     application.state.orchestrator = active_orchestrator
     application.state.llm_client = model_discovery_client
-    application.state.google_docs_service = active_google_docs
     application.state.running_tasks = running_tasks
     application.state.storage_sync = active_storage_sync
 
@@ -1441,7 +1428,6 @@ def create_app(
             not expected_key
             or request.method == "OPTIONS"
             or not request.url.path.startswith("/api/")
-            or request.url.path == "/api/auth/google/callback"
         ):
             return await call_next(request)
 
@@ -2064,70 +2050,6 @@ def create_app(
             "status": "saved",
             **status_snapshot,
         }
-
-    # ------------------------------------------------------------------
-    # Google Docs Local OAuth 2.0 Routes
-    # ------------------------------------------------------------------
-
-    @application.get("/api/auth/google/status")
-    def google_auth_status() -> dict[str, Any]:
-        return active_google_docs.get_status().model_dump(mode="json")
-
-    @application.get("/api/auth/google/connect")
-    def google_auth_connect(request: Request) -> Response:
-        redirect_uri = active_google_docs.default_redirect_uri
-        try:
-            auth_url, _state = active_google_docs.create_authorization_url(
-                redirect_uri=redirect_uri
-            )
-        except GoogleCredentialsMissingError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-            ) from exc
-        except GoogleAuthError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=str(exc),
-            ) from exc
-        return RedirectResponse(url=auth_url, status_code=status.HTTP_302_FOUND)
-
-    @application.get("/api/auth/google/callback")
-    def google_auth_callback(
-        code: str | None = Query(default=None),
-        state: str | None = Query(default=None),
-        error: str | None = Query(default=None),
-    ) -> RedirectResponse:
-        if error:
-            msg = urllib.parse.quote(error)
-            return RedirectResponse(
-                url=f"/?google_auth=error&message={msg}",
-                status_code=status.HTTP_302_FOUND,
-            )
-        if not code:
-            msg = urllib.parse.quote("Missing OAuth authorization code.")
-            return RedirectResponse(
-                url=f"/?google_auth=error&message={msg}",
-                status_code=status.HTTP_302_FOUND,
-            )
-        try:
-            active_google_docs.handle_oauth_callback(code=code, state=state)
-        except Exception as exc:
-            logger.exception("Google OAuth callback failed: %s", exc)
-            msg = urllib.parse.quote(str(exc))
-            return RedirectResponse(
-                url=f"/?google_auth=error&message={msg}",
-                status_code=status.HTTP_302_FOUND,
-            )
-        return RedirectResponse(
-            url="/?google_auth=connected",
-            status_code=status.HTTP_302_FOUND,
-        )
-
-    @application.post("/api/auth/google/disconnect")
-    def google_auth_disconnect() -> dict[str, Any]:
-        removed = active_google_docs.disconnect()
-        return {"status": "disconnected", "removed": removed}
 
     # ------------------------------------------------------------------
     # Projects CRUD & Hydrated Workspace State
@@ -3821,59 +3743,8 @@ def create_app(
         )
 
     # ------------------------------------------------------------------
-    # Export Routes: PDF, Markdown, BibTeX, Bundle, LaTeX, Overleaf ZIP, DOCX & Google Docs
+    # Export Routes: PDF, Markdown, BibTeX, Bundle, LaTeX, Overleaf ZIP & DOCX
     # ------------------------------------------------------------------
-
-    @application.post("/api/projects/{project_id}/export/google-docs")
-    def export_project_to_google_docs(
-        project_id: str,
-        create_new: bool = Query(default=False),
-        payload: GoogleDocsExportRequest | None = Body(default=None),
-    ) -> dict[str, Any]:
-        project, workspace = _require_project(project_id)
-        if not workspace.final_essay_md.is_file():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Final Markdown essay is not available yet.",
-            )
-
-        effective_create_new = create_new or bool(
-            payload.create_new if payload is not None else False
-        )
-        profile = load_or_init_professor_profile(workspace)
-        try:
-            result = active_google_docs.sync_project_to_google_docs(
-                project=project,
-                workspace=workspace,
-                db=database,
-                profile=profile,
-                create_new=effective_create_new,
-            )
-        except GoogleCredentialsMissingError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-            ) from exc
-        except GoogleNotConnectedError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=str(exc),
-            ) from exc
-        except FileNotFoundError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=str(exc),
-            ) from exc
-        except Exception as exc:
-            logger.exception(
-                "Google Docs export failed for project %s: %s", project_id, exc
-            )
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Google Docs synchronization failed: {exc}",
-            ) from exc
-
-        return result.model_dump(mode="json")
 
     @application.get("/api/projects/{project_id}/export/{fmt}")
     def export_project_artifact(

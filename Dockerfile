@@ -13,8 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CORS_ORIGINS=https://leatuyrbertyk.github.io,http://localhost:4321,http://127.0.0.1:4321,http://localhost:8000,http://127.0.0.1:8000 \
     WORKSPACES_DIR=/app/data/workspaces \
     RUNS_DIR=/app/data/runs \
-    DATABASE_PATH=/app/data/workspaces/scholar_agent.db \
-    SECRETS_DIR=/app/data/secrets
+    DATABASE_PATH=/app/data/workspaces/scholar_agent.db
 
 # Install Pandoc, Graphviz, and Vietnamese-compatible fonts for Typst PDF compilation
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -58,7 +57,7 @@ COPY static ./static
 RUN pip install --upgrade pip && pip install .
 
 # Prepare writable runtime directories for workspaces, SQLite DB, traces, and learned skills
-RUN mkdir -p /app/data/workspaces /app/data/runs /app/data/secrets /app/skills/learned \
+RUN mkdir -p /app/data/workspaces /app/data/runs /app/skills/learned \
     && chown -R appuser:appuser /app
 
 USER appuser

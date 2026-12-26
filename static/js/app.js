@@ -630,14 +630,6 @@ function scholarApp() {
     },
     typstAvailable: true,
     typstInstallInstructions: "",
-    googleAuth: {
-      configured: false,
-      connected: false,
-      email: null,
-      credentials_path: ".secrets/google_credentials.json",
-      redirect_uri: "http://localhost:8000/api/auth/google/callback",
-      setup_instructions: null,
-    },
     auditSummary: {
       citations_verified: 0,
       citations_total: 0,
@@ -765,9 +757,7 @@ function scholarApp() {
     isSavingProfile: false,
     isSavingOutline: false,
     isApprovingOutline: false,
-    isSyncingGoogleDocs: false,
     showExportMenu: false,
-    showGoogleSetupModal: false,
     showNewProjectModal: false,
     showProfileDrawer: false,
     showRubricEditor: true,
@@ -839,13 +829,13 @@ function scholarApp() {
           : !isStaticHost;
 
       if (!isStaticHost || isBackendReady) {
-        await this.reloadFromBackend({ checkOAuthParams: true });
+        await this.reloadFromBackend();
       }
 
       window.addEventListener("beforeunload", () => this.disconnectSSE());
     },
 
-    async reloadFromBackend({ checkOAuthParams = false } = {}) {
+    async reloadFromBackend() {
       if (window.__SCHOLAR_MODEL_CONFIG__ && typeof window.__SCHOLAR_MODEL_CONFIG__ === "object") {
         Object.assign(this.modelConfig, window.__SCHOLAR_MODEL_CONFIG__);
       }
@@ -855,23 +845,8 @@ function scholarApp() {
         this.loadProjects(),
         this.loadPresets(),
         this.loadBuiltinPresets(),
-        this.loadGoogleAuthStatus(),
         this.loadAvailableModels(false),
       ]);
-
-      if (checkOAuthParams) {
-        // Surface Google OAuth callback result toast if redirected back from /api/auth/google/callback
-        const params = new URLSearchParams(window.location.search);
-        const googleAuthResult = params.get("google_auth");
-        if (googleAuthResult === "connected") {
-          this.showToast("Connected to Google Docs successfully.", "success");
-          window.history.replaceState({}, "", window.location.pathname);
-        } else if (googleAuthResult === "error") {
-          const msg = params.get("message") || "Google OAuth authorization failed.";
-          this.showToast(msg, "error", 5500);
-          window.history.replaceState({}, "", window.location.pathname);
-        }
-      }
 
       const savedId = window.localStorage.getItem(
         "scholaragent_active_project",
@@ -1636,13 +1611,13 @@ function scholarApp() {
         this.pdfCacheBust = Date.now();
         if (this.exports.pdf) {
           this.showToast(
-            "PDF compiled. Ready to preview or export to Word (.docx) and Google Docs.",
+            "PDF compiled. Ready to preview or export to Word (.docx) and LaTeX.",
             "success",
             4500,
           );
         } else {
           this.showToast(
-            "Essay assembled. Ready to export to Word (.docx) or Google Docs.",
+            "Essay assembled. Ready to export to Word (.docx), PDF, or LaTeX.",
             "success",
             4800,
           );
@@ -5005,106 +4980,6 @@ function scholarApp() {
       }
     },
 
-    // -----------------------------------------------------------------
-    // Google Docs Local OAuth 2.0 & Synchronization
-    // -----------------------------------------------------------------
-
-    async loadGoogleAuthStatus() {
-      try {
-        const res = await fetch("/api/auth/google/status");
-        if (!res.ok) return;
-        const data = await res.json();
-        this.googleAuth = Object.assign(
-          {
-            configured: false,
-            connected: false,
-            email: null,
-            credentials_path: ".secrets/google_credentials.json",
-            redirect_uri: "http://localhost:8000/api/auth/google/callback",
-            setup_instructions: null,
-          },
-          data,
-        );
-      } catch (err) {
-        console.warn("Unable to check Google auth status:", err);
-      }
-    },
-
-    async handleConnectGoogleDocs() {
-      await this.loadGoogleAuthStatus();
-      if (!this.googleAuth.configured) {
-        this.showGoogleSetupModal = true;
-        return;
-      }
-      this.showGoogleSetupModal = false;
-      window.location.href = finecoApiUrl("/api/auth/google/connect");
-    },
-
-    async disconnectGoogleDocs() {
-      try {
-        const res = await fetch("/api/auth/google/disconnect", {
-          method: "POST",
-        });
-        if (!res.ok) throw new Error("Failed to disconnect Google Docs");
-        await this.loadGoogleAuthStatus();
-        this.showToast("Disconnected from Google Docs.", "info");
-      } catch (err) {
-        this.showToast(
-          err.message || "Could not disconnect Google Docs.",
-          "error",
-        );
-      }
-    },
-
-    async syncToGoogleDocs(createNew = false) {
-      if (!this.activeProjectId) return;
-      if (!this.exports.md) {
-        this.showToast(
-          "Assemble the final essay first before syncing to Google Docs.",
-          "warning",
-        );
-        return;
-      }
-      this.isSyncingGoogleDocs = true;
-      try {
-        const res = await fetch(
-          `/api/projects/${this.activeProjectId}/export/google-docs`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ create_new: Boolean(createNew) }),
-          },
-        );
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          if (res.status === 400 && !this.googleAuth.configured) {
-            this.showGoogleSetupModal = true;
-          }
-          if (res.status === 401) {
-            await this.loadGoogleAuthStatus();
-          }
-          throw new Error(err.detail || "Google Docs sync failed.");
-        }
-        const result = await res.json();
-        if (this.activeProject) {
-          this.activeProject.google_doc_id = result.doc_id;
-          this.activeProject.google_doc_url = result.doc_url;
-        }
-        await this.hydrateProjectState(this.activeProjectId);
-        this.showToast(
-          result.updated
-            ? "Updated Google Doc with latest essay content."
-            : "Synced essay to a new Google Doc!",
-          "success",
-          4500,
-        );
-      } catch (err) {
-        this.showToast(err.message || "Google Docs sync failed.", "error", 5000);
-      } finally {
-        this.isSyncingGoogleDocs = false;
-      }
-    },
-
     exportUrl(fmt, download = true) {
       if (!this.activeProjectId) return "#";
       const qs = fmt === "pdf" && download ? "?download=1" : "";
@@ -5821,10 +5696,6 @@ function scholarApp() {
       }
       if (this.showNewProjectModal) {
         this.showNewProjectModal = false;
-        return;
-      }
-      if (this.showGoogleSetupModal) {
-        this.showGoogleSetupModal = false;
         return;
       }
       if (this.showApiKeyModal && this.apiKeyStatus.configured) {

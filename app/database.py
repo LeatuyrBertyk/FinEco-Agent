@@ -105,8 +105,6 @@ class Database:
         migrations = (
             ("initial_prompt", "TEXT NOT NULL DEFAULT ''"),
             ("failed_stage", "TEXT DEFAULT NULL"),
-            ("google_doc_id", "TEXT DEFAULT NULL"),
-            ("google_doc_url", "TEXT DEFAULT NULL"),
             ("strict_local_only", "INTEGER DEFAULT 0"),
         )
         for col_name, col_def in migrations:
@@ -130,8 +128,6 @@ class Database:
                     strict_local_only INTEGER NOT NULL DEFAULT 0,
                     stage TEXT NOT NULL DEFAULT 'INPUT',
                     failed_stage TEXT DEFAULT NULL,
-                    google_doc_id TEXT DEFAULT NULL,
-                    google_doc_url TEXT DEFAULT NULL,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -830,25 +826,6 @@ class Database:
             )
             return cursor.rowcount > 0
 
-    def update_project_google_doc(
-        self,
-        project_id: str,
-        google_doc_id: str | None,
-        google_doc_url: str | None,
-    ) -> bool:
-        """Persist the synced Google Docs ID and webViewLink for a project."""
-        now = _utc_now_iso()
-        with self.connect() as conn:
-            cursor = conn.execute(
-                """
-                UPDATE projects
-                SET google_doc_id = ?, google_doc_url = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (google_doc_id, google_doc_url, now, project_id),
-            )
-            return cursor.rowcount > 0
-
     def delete_project(self, project_id: str) -> bool:
         """Delete a project, its files, its events, checkpoints, memory, approvals, and indexed chunks."""
         with self.connect() as conn:
@@ -917,10 +894,6 @@ class Database:
             ),
             stage=StageStatus(row["stage"]),
             failed_stage=failed_stage,
-            google_doc_id=row["google_doc_id"] if "google_doc_id" in row_keys else None,
-            google_doc_url=(
-                row["google_doc_url"] if "google_doc_url" in row_keys else None
-            ),
             files=files,
             created_at=_parse_dt(row["created_at"]),
             updated_at=_parse_dt(row["updated_at"]),

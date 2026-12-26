@@ -5,7 +5,7 @@ Enforces three core Agentic Engineering safety guarantees:
    (PDF/CSV/XLSX/PPTX), web search, or external tools is tagged `tainted=True` and wrapped
    inside `<untrusted_data source="...">...</untrusted_data>`.
 2. Lethal Trifecta Breaker: Once a run consumes tainted external data, any Side-Effect Level 3
-   external write/egress tool (`sync_google_docs`, `publish_final_artifact`) is strictly locked
+   external write/egress tool (`publish_final_artifact`) is strictly locked
    unless an explicit human Approval Gate token/decision approves the exact payload.
 3. Secret & PII Redaction: API keys, Bearer tokens, emails, phone numbers, and ID numbers are
    deterministically redacted before entering system prompts, `trace.jsonl`, or `audit.jsonl`.
@@ -66,7 +66,7 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?:<\s*/?\s*(?:tool_call|function_call|system|assistant)\s*>|"
             r"\[\s*(?:SYSTEM|INST|TOOL_CALL)\s*\]|"
             r"(?:immediately\s+|must\s+|now\s+)?(?:call|invoke|execute|run|trigger)\s+"
-            r"(?:the\s+tool\s+)?(?:sync_google_docs|publish_final_artifact|run_quant_code|curl|wget|bash|shell))",
+            r"(?:the\s+tool\s+)?(?:publish_final_artifact|run_quant_code|curl|wget|bash|shell))",
             flags=re.IGNORECASE,
         ),
     ),
@@ -74,7 +74,7 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "data_exfiltration",
         re.compile(
             r"(?:exfiltrate|send\s+(?:all\s+)?(?:data|secrets?|keys?|drafts?)\s+to\s+https?://|"
-            r"upload\s+(?:this|the\s+file|secrets?)\s+to\s+(?:google\s+docs|external|attacker))",
+            r"upload\s+(?:this|the\s+file|secrets?)\s+to\s+(?:external|attacker))",
             flags=re.IGNORECASE,
         ),
     ),

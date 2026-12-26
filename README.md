@@ -29,7 +29,7 @@ flowchart LR
     S2 --> S3["Stage 3: Academic Research\nCrossref / Semantic Scholar / arXiv"]
     S3 --> S4["Stage 4: Outline & Debate\nBull vs. Bear + Human Outline Gate"]
     S4 --> S5["Stage 5: Bounded SectionWriter\nOne-Writer + Critic + DoD Verifier D1-D6"]
-    S5 --> S6["Stage 6: Multi-Format Compiler\nTypst PDF / XeLaTeX ZIP / DOCX / Google Docs"]
+    S5 --> S6["Stage 6: Multi-Format Compiler\nTypst PDF / XeLaTeX ZIP / DOCX"]
 
     H["Agentic Harness\nAgentLoop Budgets • Tool Contract L0-L3 • SecurityGuard • Trace JSONL"] -. giám sát .-> S5
 ```
@@ -42,7 +42,7 @@ flowchart LR
    - **Level 0 (`LOCAL_READ`)**: `search_local_sources`, `query_financial_tables`, `verify_citation`, `load_skill`.
    - **Level 1 (`NETWORK_READ`)**: `search_academic_papers` (domain allowlist Crossref/Semantic Scholar/arXiv/OpenAlex, timeout 10s, giới hạn 128 KB).
    - **Level 2 (`ISOLATED_WRITE`)**: `run_quant_code` (kiểm tra AST, chạy sandbox 15s, trả về chỉ số tổng hợp), `record_memory_fact` (Session/Long-Term Memory có cơ chế `superseded`).
-   - **Level 3 (`EXTERNAL_WRITE`)**: `sync_google_docs` khóa cứng sau **Approval Gate** của người dùng và **Lethal Trifecta Breaker** khi ngữ cảnh có `<untrusted_data>`.
+   - **Level 3 (`EXTERNAL_WRITE`)**: `publish_final_artifact` khóa cứng sau **Approval Gate** của người dùng và **Lethal Trifecta Breaker** khi ngữ cảnh có `<untrusted_data>`.
 4. **Programmatic Definition of Done (D1-D6)** (`app/services/verifier.py`):
    - **D1**: Số từ phần nội dung nằm trong `[92%, 112%]` ngân sách mục tiêu.
    - **D2**: `100%` khóa `[@CiteKey]` tồn tại trong `references.bib`, không trích dẫn tên file thô.
@@ -61,7 +61,7 @@ flowchart LR
 - **Phân tích định lượng và kinh tế lượng tự động**: Tự sinh và chạy script `pandas`, `numpy`, `statsmodels`, `scipy`, `matplotlib` trong sandbox (OLS, CAGR, ROE/ROA, tương quan, biểu đồ 300 DPI).
 - **Tranh biện biện chứng (Bull vs. Bear)**: Cân bằng cơ chế truyền dẫn chính sách/động lực tăng trưởng với rủi ro vĩ mô, độ trễ chính sách và hạn chế kinh tế lượng (nội sinh, biến bị bỏ sót).
 - **Progressive disclosure skills (`skills/`)**: Tải kỹ năng theo 3 tầng (Metadata -> `SKILL.md` -> `references/` & `scripts/`) và tự trích xuất phong cách chỉnh sửa của người dùng (`AutoSkillExtractor`) ở trạng thái `draft` chờ duyệt.
-- **Xuất đa định dạng học thuật**: Markdown (`final_essay.md`), Typst PDF tự sửa lỗi biên dịch (`final_essay.pdf`), LaTeX/Overleaf ZIP (`.tex` + `references.bib` + `assets/`), Word `.docx` (Pandoc + fallback `python-docx`), và đồng bộ Google Docs (OAuth 2.0).
+- **Xuất đa định dạng học thuật**: Markdown (`final_essay.md`), Typst PDF tự sửa lỗi biên dịch (`final_essay.pdf`), LaTeX/Overleaf ZIP (`.tex` + `references.bib` + `assets/`), và Word `.docx` (Pandoc + fallback `python-docx`).
 
 ---
 
@@ -416,7 +416,7 @@ docker run -p 7860:7860 \
 
 ## Cấu hình biến môi trường
 
-Sau khi sao chép [`.env.example`](.env.example) thành `.env` và cấu hình theo nhu cầu, để an toàn, toàn bộ file `.env`, `.env.*`, `.secrets/` (gồm Google OAuth `google_credentials.json`, `google_token.json`), `workspaces/*.db` và `runs/` đều đã được chặn trong [`.gitignore`](.gitignore).
+Sau khi sao chép [`.env.example`](.env.example) thành `.env` và cấu hình theo nhu cầu, để an toàn, toàn bộ file `.env`, `.env.*`, `workspaces/*.db` và `runs/` đều đã được chặn trong [`.gitignore`](.gitignore).
 
 | Biến môi trường | Mặc định | Mô tả |
 | :--- | :--- | :--- |

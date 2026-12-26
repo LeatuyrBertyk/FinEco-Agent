@@ -93,7 +93,6 @@ def _setup_workspace(
         GEMINI_API_KEY="test-key",
         WORKSPACES_DIR=tmp_path / "workspaces",
         DATABASE_PATH=tmp_path / "academic_skill_test.db",
-        SECRETS_DIR=tmp_path / ".secrets",
     )
     db = Database(settings.resolved_database_path)
     db.init_db()

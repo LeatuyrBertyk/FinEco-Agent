@@ -39,7 +39,7 @@
               borderhov: "#304d73",
               ink: "#eef2f6",
               inksec: "#8ea3bc",
-              inkmuted: "#5d7491",
+              inkmuted: "#7d95b2",
               accentcobalt: "#245b8f",
               accentcyan: "#38a8d8",
             },
@@ -49,7 +49,7 @@
     </script>
 
     <!-- Deep Midnight Navy & Steel-Cobalt Workstation Styles -->
-    <link rel="stylesheet" href="/static/css/custom.css?v=navy4" />
+    <link rel="stylesheet" href="/static/css/custom.css?v=navy5" />
 
     <!-- Initial Runtime Model Config (hydrated from SQLite app_settings / .env) -->
     <script>
@@ -71,7 +71,7 @@
 
     <!-- HTMX & Alpine.js (CDN, Zero Build Step) -->
     <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
-    <script src="/static/js/app.js?v=navy3" defer></script>
+    <script src="/static/js/app.js?v=navy4" defer></script>
     <script
       src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"
       defer
@@ -425,10 +425,10 @@
               />
             </svg>
           </div>
-          <p class="text-[14.5px] font-medium text-[#eef2f6]">
+          <p class="text-[16px] font-semibold text-[#eef2f6]">
             No compiled document yet
           </p>
-          <p class="text-[13px] text-[#8ea3bc] max-w-xs leading-relaxed">
+          <p class="text-[13.5px] text-[#8ea3bc] max-w-xs leading-[1.55]">
             {% if mode == 'editor' %}
             Click <strong class="text-[#eef2f6]">Save &amp; Compile PDF</strong> to compile and preview here.
             {% else %}
@@ -449,12 +449,12 @@
     @keydown.window="handleGlobalKeydown($event)"
   >
     <!-- =================================================================== -->
-    <!-- TOP BAR: 58px Deep Midnight Navy Header                             -->
+    <!-- TOP BAR: 56px Unified Deep Midnight Navy Main Header                -->
     <!-- =================================================================== -->
     <header
-      class="h-[58px] shrink-0 bg-[#081221] border-b border-[#182940] px-4 flex items-center justify-between gap-3 z-30"
+      class="h-[56px] shrink-0 bg-[#081221] border-b border-[#182940] px-4 flex items-center justify-between gap-3 z-30"
     >
-      <!-- LEFT CLUSTER: Circular Sidebar Toggle + 32px Logo Badge + FinEco Agent + Ghost Pill Model & API Keys -->
+      <!-- LEFT CLUSTER: Sidebar Toggle + 32px Logo + FinEco Agent + Model & API Keys Pill -->
       <div class="flex items-center gap-2.5 shrink-0 min-w-0">
         <button
           type="button"
@@ -537,7 +537,7 @@
         </svg>
 
         <h1
-          class="brand-title text-[15px] font-bold tracking-[-0.025em] text-[#eef2f6] whitespace-nowrap"
+          class="brand-title text-[16px] font-bold tracking-[-0.025em] text-[#eef2f6] whitespace-nowrap"
         >
           FinEco Agent
         </h1>
@@ -559,7 +559,7 @@
             id="header-model-selector-btn"
             type="button"
             @click="openModelSettingsModal()"
-            class="h-8 inline-flex items-center gap-2 px-3.5 rounded-full border text-[13px] whitespace-nowrap transition-colors"
+            class="h-[32px] inline-flex items-center gap-2 px-3.5 rounded-full border text-[13px] whitespace-nowrap transition-colors"
             :class="!apiKeyStatus.configured
               ? 'status-badge-warn hover:brightness-110'
               : (showApiKeyModal
@@ -583,12 +583,12 @@
               >{% if use_9router_for_prose and prose_writer_active_provider == '9router' %}Hermes · Gemini{% else %}{{ model_data_code | default(model_smart) }}{% endif %}</span
             >
             <span
-              class="font-mono tabular-nums text-[11.5px] pl-2 border-l"
+              class="font-mono tabular-nums text-[12px] pl-2 border-l"
               :class="apiKeyStatus.configured ? 'text-[#8ea3bc] border-[#1d314b]' : 'status-text-warn border-[rgba(212,160,66,0.3)]'"
               x-text="apiKeyBadgeText"
             ></span>
             <svg
-              class="w-3.5 h-3.5 text-[#5d7491] shrink-0"
+              class="w-3.5 h-3.5 text-[#7d95b2] shrink-0"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -618,219 +618,220 @@
                 Active Model Assignment
               </span>
               <span
-                class="text-[11px] font-mono px-2 py-0.5 rounded-full border"
+                class="text-[12px] font-mono px-2 py-0.5 rounded-full border"
                 :class="headerModelAssignment.prose.is9Router ? 'status-badge-ok' : 'status-badge-neutral'"
                 x-text="headerModelAssignment.prose.is9Router ? 'Hybrid 9Router' : 'Gemini Mode'"
               ></span>
             </div>
-            <dl class="space-y-2 text-[12.5px]">
+            <dl class="space-y-2 text-[13px]">
               <div class="space-y-0.5">
-                <dt class="text-[11.5px] font-medium text-[#8ea3bc] flex items-center justify-between gap-2">
+                <dt class="text-[12px] font-medium text-[#8ea3bc] flex items-center justify-between gap-2">
                   <span>Prose Writer:</span>
                   <span
-                    class="font-mono text-[11px] text-[#5d7491]"
+                    class="font-mono text-[12px] text-[#7d95b2]"
                     x-text="headerModelAssignment.prose.via"
                   ></span>
                 </dt>
                 <dd class="text-[#eef2f6] font-semibold leading-snug break-words">
                   <span x-text="headerModelAssignment.prose.displayName"></span>
                   <span
-                    class="block font-mono text-[11.5px] font-normal text-[#8ea3bc] break-all"
+                    class="block font-mono text-[12px] font-normal text-[#8ea3bc] break-all"
                     x-text="headerModelAssignment.prose.id"
                   ></span>
                 </dd>
               </div>
               <div class="space-y-0.5 pt-1.5 border-t border-[#182940]">
-                <dt class="text-[11.5px] font-medium text-[#8ea3bc]">
+                <dt class="text-[12px] font-medium text-[#8ea3bc]">
                   Data &amp; Quant:
                 </dt>
                 <dd class="text-[#eef2f6] font-semibold leading-snug break-words">
                   <span x-text="headerModelAssignment.dataQuant.displayName"></span>
                   <span
-                    class="ml-1.5 font-mono text-[11.5px] font-normal text-[#8ea3bc]"
+                    class="ml-1.5 font-mono text-[12px] font-normal text-[#8ea3bc]"
                     x-text="headerModelAssignment.dataQuant.id"
                   ></span>
                 </dd>
               </div>
               <div class="space-y-0.5 pt-1.5 border-t border-[#182940]">
-                <dt class="text-[11.5px] font-medium text-[#8ea3bc]">
+                <dt class="text-[12px] font-medium text-[#8ea3bc]">
                   Fallback / Fast:
                 </dt>
                 <dd class="text-[#c5d3e3] leading-snug break-words space-y-0.5">
                   <div>
-                    <span class="text-[#5d7491] text-[11.5px]">Smart:</span>
+                    <span class="text-[#7d95b2] text-[12px]">Smart:</span>
                     <span class="font-medium text-[#eef2f6]" x-text="headerModelAssignment.smart.displayName"></span>
-                    <span class="font-mono text-[11.5px] text-[#8ea3bc] ml-1" x-text="`(${headerModelAssignment.smart.id})`"></span>
+                    <span class="font-mono text-[12px] text-[#8ea3bc] ml-1" x-text="`(${headerModelAssignment.smart.id})`"></span>
                   </div>
                   <div>
-                    <span class="text-[#5d7491] text-[11.5px]">Fast:</span>
+                    <span class="text-[#7d95b2] text-[12px]">Fast:</span>
                     <span class="font-medium text-[#eef2f6]" x-text="headerModelAssignment.fast.displayName"></span>
-                    <span class="font-mono text-[11.5px] text-[#8ea3bc] ml-1" x-text="`(${headerModelAssignment.fast.id})`"></span>
+                    <span class="font-mono text-[12px] text-[#8ea3bc] ml-1" x-text="`(${headerModelAssignment.fast.id})`"></span>
                   </div>
                 </dd>
               </div>
             </dl>
-            <div class="mt-2 pt-1.5 border-t border-[#182940] text-[11.5px] text-[#5d7491]">
+            <div class="mt-2 pt-1.5 border-t border-[#182940] text-[12px] text-[#7d95b2]">
               Click to configure models and API keys
             </div>
           </div>
         </div>
       </div>
 
-      <!-- CENTER CLUSTER: Compact Stage Indicator Seamless Pill (Stage 1 -> 6) -->
-      <div
-        class="relative flex items-center justify-center shrink-0"
-        @click.outside="showStagePopover = false"
-      >
-        <button
-          id="header-stage-progress-btn"
-          type="button"
-          @click="showStagePopover = !showStagePopover"
-          aria-label="Pipeline stage progress"
-          :aria-expanded="showStagePopover"
-          class="h-8 inline-flex items-center gap-2.5 px-3.5 rounded-full border text-[13px] font-medium whitespace-nowrap transition-colors"
-          :class="showStagePopover
-            ? 'bg-[#112036] border-[#304d73] text-[#eef2f6]'
-            : 'bg-[#0b1728] border-[#1e334f] text-[#d5e1ee] hover:border-[#304d73] hover:text-[#eef2f6] hover:bg-[#112036]'"
-        >
-          <!-- Flat 6-Step Segment Progress Strip -->
-          <span
-            class="hidden md:inline-flex items-center gap-1 shrink-0"
-            aria-hidden="true"
-          >
-            <template x-for="(step, idx) in steps" :key="`seg-${step.key}`">
-              <span
-                class="w-2.5 h-1.5 rounded-full transition-colors"
-                :class="{
-                  'stage-seg-done': getStepState(idx) === 'completed',
-                  'stage-seg-active': getStepState(idx) === 'active',
-                  'stage-seg-paused': getStepState(idx) === 'paused',
-                  'stage-seg-err': getStepState(idx) === 'error',
-                  'stage-seg-idle': getStepState(idx) === 'pending',
-                }"
-              ></span>
-            </template>
-          </span>
-          <span
-            class="md:hidden inline-block w-2 h-2 rounded-full shrink-0"
-            :class="{
-              'status-dot-ok': headerStageInfo.state === 'completed',
-              'status-dot-accent': headerStageInfo.state === 'active',
-              'status-dot-warn': headerStageInfo.state === 'paused',
-              'status-dot-err': headerStageInfo.state === 'error',
-              'status-dot-idle': headerStageInfo.state === 'pending',
-            }"
-          ></span>
-          <span
-            class="font-mono tabular-nums text-[12.5px]"
-            x-text="headerStageInfo.text"
-            >Stage 1/6 · Input</span
-          >
-          <svg
-            class="w-3.5 h-3.5 text-[#5d7491] transition-transform shrink-0"
-            :class="showStagePopover ? 'rotate-180 text-[#eef2f6]' : ''"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M19 9l-7 7-7-7"
-            />
-          </svg>
-        </button>
-
-        <!-- Vertical 6-Step Progress Popover -->
+      <!-- RIGHT CLUSTER: Stage Progress Pill + Primary Run Action + Owner Mode + GitHub -->
+      <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+        <!-- Compact Stage / Project Progress Pill -->
         <div
-          id="header-stage-popover"
-          x-show="showStagePopover"
-          x-cloak
-          x-transition.opacity.duration.100ms
-          class="ed-dropdown-menu absolute right-0 md:left-1/2 md:-translate-x-1/2 md:right-auto top-full mt-2 w-72 z-40"
+          class="relative flex items-center shrink-0"
+          @click.outside="showStagePopover = false"
         >
-          <div
-            class="px-3 py-2 border-b border-[#182940] flex items-center justify-between"
+          <button
+            id="header-stage-progress-btn"
+            type="button"
+            @click="showStagePopover = !showStagePopover; showOwnerPopover = false"
+            aria-label="Pipeline stage progress"
+            :aria-expanded="showStagePopover"
+            class="h-[32px] inline-flex items-center gap-2 px-3 rounded-full border text-[12.5px] font-medium whitespace-nowrap transition-colors"
+            :class="showStagePopover
+              ? 'bg-[#112036] border-[#304d73] text-[#eef2f6]'
+              : 'bg-[#0b1728] border-[#1e334f] text-[#d5e1ee] hover:border-[#304d73] hover:text-[#eef2f6] hover:bg-[#112036]'"
           >
-            <span class="prompt-context-label">
-              Pipeline Progress
+            <!-- Flat 6-Step Segment Progress Strip -->
+            <span
+              class="hidden xl:inline-flex items-center gap-1 shrink-0"
+              aria-hidden="true"
+            >
+              <template x-for="(step, idx) in steps" :key="`seg-${step.key}`">
+                <span
+                  class="w-2 h-1.5 rounded-full transition-colors"
+                  :class="{
+                    'stage-seg-done': getStepState(idx) === 'completed',
+                    'stage-seg-active': getStepState(idx) === 'active',
+                    'stage-seg-paused': getStepState(idx) === 'paused',
+                    'stage-seg-err': getStepState(idx) === 'error',
+                    'stage-seg-idle': getStepState(idx) === 'pending',
+                  }"
+                ></span>
+              </template>
             </span>
             <span
-              class="font-mono tabular-nums text-[12px] text-[#8ea3bc]"
-              x-text="activeProject ? `${headerStageInfo.stepNum}/${headerStageInfo.total}` : 'IDLE'"
+              class="xl:hidden inline-block w-2 h-2 rounded-full shrink-0"
+              :class="{
+                'status-dot-ok': headerStageInfo.state === 'completed',
+                'status-dot-accent': headerStageInfo.state === 'active',
+                'status-dot-warn': headerStageInfo.state === 'paused',
+                'status-dot-err': headerStageInfo.state === 'error',
+                'status-dot-idle': headerStageInfo.state === 'pending',
+              }"
             ></span>
-          </div>
-          <div class="pt-1 space-y-0.5">
-            <template x-for="(step, idx) in steps" :key="step.key">
-              <button
-                type="button"
-                @click="activeTab = (step.key === 'outline' ? 'outline' : 'pipeline'); showStagePopover = false"
-                class="ed-dropdown-item text-[13.5px]"
-                :class="getStepState(idx) === 'active' || getStepState(idx) === 'paused' ? 'is-selected' : ''"
-              >
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <span
-                    class="w-5 h-5 rounded-full flex items-center justify-center shrink-0 font-mono tabular-nums text-[11.5px]"
-                    :class="{
-                      'status-badge-ok': getStepState(idx) === 'completed',
-                      'bg-[#112036] text-[#eef2f6] border border-[#38a8d8]/60': getStepState(idx) === 'active',
-                      'status-badge-warn': getStepState(idx) === 'paused',
-                      'status-badge-err': getStepState(idx) === 'error',
-                      'text-[#5d7491] border border-[#182940]': getStepState(idx) === 'pending',
-                    }"
-                  >
-                    <template x-if="getStepState(idx) === 'completed'">
-                      <span>✓</span>
-                    </template>
-                    <template x-if="getStepState(idx) !== 'completed'">
-                      <span x-text="step.num"></span>
-                    </template>
-                  </span>
-                  <span
-                    class="truncate"
-                    :class="{
-                      'text-[#eef2f6] font-medium': getStepState(idx) === 'active' || getStepState(idx) === 'paused',
-                      'text-[#c5d3e3]': getStepState(idx) === 'completed',
-                      'status-text-err font-medium': getStepState(idx) === 'error',
-                      'text-[#8ea3bc]': getStepState(idx) === 'pending',
-                    }"
-                    x-text="`${step.num}. ${step.label}`"
-                  ></span>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <span
-                    class="text-[12px] font-mono"
-                    :class="{
-                      'status-text-ok': getStepState(idx) === 'completed',
-                      'status-text-accent': getStepState(idx) === 'active',
-                      'status-text-warn': getStepState(idx) === 'paused',
-                      'status-text-err': getStepState(idx) === 'error',
-                      'text-[#5d7491]': getStepState(idx) === 'pending',
-                    }"
-                    x-text="getStepState(idx) === 'completed' ? 'Done' : (getStepState(idx) === 'active' ? 'Active' : (getStepState(idx) === 'paused' ? 'Review' : (getStepState(idx) === 'error' ? 'Failed' : '—')))"
-                  ></span>
-                  <span
-                    x-show="headerStageInfo.stepNum === step.num"
-                    class="ed-dropdown-check"
-                    >✓</span
-                  >
-                </div>
-              </button>
-            </template>
+            <span
+              class="font-mono tabular-nums text-[12.5px]"
+              x-text="headerStageInfo.text"
+              >No Project</span
+            >
+            <svg
+              class="w-3.5 h-3.5 text-[#7d95b2] transition-transform shrink-0"
+              :class="showStagePopover ? 'rotate-180 text-[#eef2f6]' : ''"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M19 9l-7 7-7-7"
+              />
+            </svg>
+          </button>
+
+          <!-- Vertical 6-Step Progress Popover -->
+          <div
+            id="header-stage-popover"
+            x-show="showStagePopover"
+            x-cloak
+            x-transition.opacity.duration.100ms
+            class="ed-dropdown-menu absolute right-0 top-full mt-2 w-72 z-40"
+          >
+            <div
+              class="px-3 py-2 border-b border-[#182940] flex items-center justify-between"
+            >
+              <span class="prompt-context-label">
+                Pipeline Progress
+              </span>
+              <span
+                class="font-mono tabular-nums text-[12px] text-[#8ea3bc]"
+                x-text="activeProject ? `${headerStageInfo.stepNum}/${headerStageInfo.total}` : 'IDLE'"
+              ></span>
+            </div>
+            <div class="pt-1 space-y-0.5">
+              <template x-for="(step, idx) in steps" :key="step.key">
+                <button
+                  type="button"
+                  @click="activeTab = (step.key === 'outline' ? 'outline' : 'pipeline'); showStagePopover = false"
+                  class="ed-dropdown-item text-[13.5px]"
+                  :class="getStepState(idx) === 'active' || getStepState(idx) === 'paused' ? 'is-selected' : ''"
+                >
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span
+                      class="w-5 h-5 rounded-full flex items-center justify-center shrink-0 font-mono tabular-nums text-[12px]"
+                      :class="{
+                        'status-badge-ok': getStepState(idx) === 'completed',
+                        'bg-[#112036] text-[#eef2f6] border border-[#38a8d8]/60': getStepState(idx) === 'active',
+                        'status-badge-warn': getStepState(idx) === 'paused',
+                        'status-badge-err': getStepState(idx) === 'error',
+                        'text-[#7d95b2] border border-[#182940]': getStepState(idx) === 'pending',
+                      }"
+                    >
+                      <template x-if="getStepState(idx) === 'completed'">
+                        <span>✓</span>
+                      </template>
+                      <template x-if="getStepState(idx) !== 'completed'">
+                        <span x-text="step.num"></span>
+                      </template>
+                    </span>
+                    <span
+                      class="truncate"
+                      :class="{
+                        'text-[#eef2f6] font-medium': getStepState(idx) === 'active' || getStepState(idx) === 'paused',
+                        'text-[#c5d3e3]': getStepState(idx) === 'completed',
+                        'status-text-err font-medium': getStepState(idx) === 'error',
+                        'text-[#8ea3bc]': getStepState(idx) === 'pending',
+                      }"
+                      x-text="`${step.num}. ${step.label}`"
+                    ></span>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <span
+                      class="text-[12px] font-mono"
+                      :class="{
+                        'status-text-ok': getStepState(idx) === 'completed',
+                        'status-text-accent': getStepState(idx) === 'active',
+                        'status-text-warn': getStepState(idx) === 'paused',
+                        'status-text-err': getStepState(idx) === 'error',
+                        'text-[#7d95b2]': getStepState(idx) === 'pending',
+                      }"
+                      x-text="getStepState(idx) === 'completed' ? 'Done' : (getStepState(idx) === 'active' ? 'Active' : (getStepState(idx) === 'paused' ? 'Review' : (getStepState(idx) === 'error' ? 'Failed' : '—')))"
+                    ></span>
+                    <span
+                      x-show="headerStageInfo.stepNum === step.num"
+                      class="ed-dropdown-check"
+                      >✓</span
+                    >
+                  </div>
+                </button>
+              </template>
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- RIGHT CLUSTER: Solid Cobalt Pill Primary Action (Run / Rerun / Resume) -->
-      <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+        <!-- Primary Pipeline Action (Run / Rerun / Resume) -->
         <button
           id="header-primary-run-btn"
           type="button"
           @click="activeProject?.stage === 'FAILED' ? resumePipeline() : handlePrimaryPipelineAction()"
           :disabled="!activeProject || isRunning"
           :title="primaryPipelineAction.title"
-          class="px-[18px] py-[7px] rounded-full text-[14px] font-medium leading-none transition-colors flex items-center gap-1.5 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+          class="h-[32px] px-3.5 rounded-full text-[13px] font-medium leading-none transition-colors inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
           :class="isRunning
             ? 'bg-[#0c1829] border border-[#223854] text-[#8ea3bc]'
             : (primaryPipelineAction.mode === 'review' ? 'status-badge-warn font-medium hover:brightness-110' : 'btn-primary')"
@@ -865,6 +866,218 @@
           </svg>
           <span x-text="primaryPipelineAction.label">Run</span>
         </button>
+
+        <span
+          class="w-px h-5 bg-[#182940] mx-0.5 shrink-0"
+          aria-hidden="true"
+        ></span>
+
+        <!-- Minimal Owner Mode Button + Compact Popover -->
+        <div
+          class="relative flex items-center shrink-0"
+          @click.outside="closeOwnerPopover()"
+        >
+          <button
+            id="header-owner-btn"
+            type="button"
+            @click="toggleOwnerPopover()"
+            :title="ownerHeaderTooltip"
+            :aria-expanded="showOwnerPopover"
+            aria-haspopup="dialog"
+            class="h-[32px] inline-flex items-center gap-2 px-3 rounded-full border text-[12.5px] font-medium whitespace-nowrap transition-colors"
+            :class="showOwnerPopover
+              ? 'bg-[#112036] border-[#304d73] text-[#eef2f6]'
+              : (ownerAuth.authenticated
+                  ? 'bg-[#0b1728] border-[#1f3b4a] text-[#d5e1ee] hover:border-[#304d73] hover:text-[#eef2f6] hover:bg-[#112036]'
+                  : 'bg-[#0b1728] border-[#1e334f] text-[#8ea3bc] hover:border-[#304d73] hover:text-[#eef2f6] hover:bg-[#112036]')"
+          >
+            <span
+              id="header-owner-dot"
+              class="inline-block w-2 h-2 rounded-full shrink-0"
+              :class="ownerAuth.authenticated ? 'bg-[#34b88a]' : (ownerAuth.connecting ? 'bg-[#d4a042]' : 'bg-[#5d7491]')"
+              aria-hidden="true"
+            ></span>
+            <span>Owner</span>
+          </button>
+
+          <!-- Compact Owner Mode Popover (308px, 100% English, Flat Midnight Navy) -->
+          <div
+            id="owner-mode-popover"
+            x-show="showOwnerPopover"
+            x-cloak
+            x-transition.opacity.duration.100ms
+            role="dialog"
+            aria-modal="false"
+            aria-labelledby="owner-popover-title"
+            class="owner-popover-card absolute right-0 top-full mt-2 w-[308px] max-w-[calc(100vw-24px)] z-50 whitespace-normal text-left"
+          >
+            <!-- Popover Header Row -->
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2 min-w-0">
+                <span
+                  class="inline-block w-2 h-2 rounded-full shrink-0"
+                  :class="ownerAuth.authenticated ? 'bg-[#34b88a]' : (ownerAuth.connecting ? 'bg-[#d4a042]' : 'bg-[#5d7491]')"
+                  aria-hidden="true"
+                ></span>
+                <h2
+                  id="owner-popover-title"
+                  class="text-[14px] font-semibold text-[#eef2f6] leading-tight truncate"
+                >
+                  Owner Mode
+                </h2>
+              </div>
+              <button
+                id="owner-popover-close-btn"
+                type="button"
+                @click="closeOwnerPopover()"
+                aria-label="Close"
+                class="w-6 h-6 rounded-[6px] inline-flex items-center justify-center text-[#8ea3bc] hover:text-[#eef2f6] hover:bg-[#112036] border border-transparent hover:border-[#223854] text-[16px] leading-none transition-colors shrink-0"
+              >
+                &times;
+              </button>
+            </div>
+
+            <!-- Authenticated View: Single Compact Status Row -->
+            <div x-show="ownerAuth.authenticated" class="owner-status-card">
+              <div class="min-w-0 flex-1">
+                <div class="text-[13.5px] font-medium text-[#eef2f6] leading-tight">
+                  Signed in
+                </div>
+                <div
+                  class="text-[12px] text-[#8ea3bc] leading-tight mt-1 truncate"
+                  :title="ownerAuth.backendUrl"
+                  x-text="ownerStatusMeta"
+                >
+                  Typst · Supabase
+                </div>
+              </div>
+              <button
+                id="owner-signout-btn"
+                type="button"
+                @click="signOutOwner()"
+                class="owner-signout-btn"
+              >
+                Sign out
+              </button>
+            </div>
+
+            <!-- Guest View: Concise Prompt + Password Form -->
+            <div x-show="!ownerAuth.authenticated" class="space-y-2.5">
+              <p class="text-[13px] text-[#8ea3bc] leading-[1.45]">
+                Sign in to unlock private AI &amp; database.
+              </p>
+              <form
+                id="owner-signin-form"
+                @submit.prevent="signInOwner()"
+                class="flex items-center gap-2"
+              >
+                <input
+                  id="owner-password-input"
+                  type="password"
+                  x-model="ownerAuth.passwordInput"
+                  placeholder="Owner password..."
+                  autocomplete="current-password"
+                  class="ed-input flex-1 min-w-0 h-9 rounded-[8px] px-3 text-[13px] font-mono"
+                />
+                <button
+                  id="owner-signin-btn"
+                  type="submit"
+                  :disabled="ownerAuth.connecting"
+                  class="btn-primary h-9 px-3.5 rounded-full text-[13px] whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  <span x-text="ownerAuth.connecting ? 'Signing in...' : 'Sign in'">Sign in</span>
+                </button>
+              </form>
+            </div>
+
+            <!-- Concise Status / Validation Note -->
+            <p
+              id="owner-status-note"
+              x-show="ownerAuth.note"
+              x-cloak
+              class="mt-2.5 text-[12px] leading-[1.4]"
+              :class="ownerAuth.noteType === 'error' ? 'status-text-warn' : (ownerAuth.noteType === 'ok' ? 'status-text-ok' : 'text-[#8ea3bc]')"
+              x-text="ownerAuth.note"
+            ></p>
+
+            <!-- Collapsible Server URL Footer (Closed by Default) -->
+            <details
+              id="owner-server-url-details"
+              class="owner-server-details"
+              :open="ownerAuth.serverUrlExpanded"
+              @toggle="ownerAuth.serverUrlExpanded = $event.target.open"
+            >
+              <summary class="owner-server-summary">
+                <span class="owner-server-chevron" aria-hidden="true">&#9656;</span>
+                <span>Server URL</span>
+              </summary>
+              <div class="mt-2.5 space-y-2">
+                <div class="flex items-center gap-1.5">
+                  <input
+                    id="owner-server-url-input"
+                    type="url"
+                    x-model="ownerAuth.urlInput"
+                    @keydown.enter.prevent="saveOwnerServerUrl()"
+                    placeholder="https://fineco-agent-backend.onrender.com"
+                    autocomplete="url"
+                    class="ed-input flex-1 min-w-0 h-8 rounded-[8px] px-2.5 text-[12px] font-mono"
+                  />
+                  <button
+                    id="owner-server-save-btn"
+                    type="button"
+                    @click="saveOwnerServerUrl()"
+                    :disabled="ownerAuth.connecting"
+                    class="btn-primary h-8 px-3 rounded-[8px] text-[12.5px] whitespace-nowrap shrink-0 disabled:opacity-60"
+                  >
+                    Save
+                  </button>
+                </div>
+                <div class="flex items-center justify-between gap-2 text-[12px]">
+                  <button
+                    id="owner-use-local-btn"
+                    type="button"
+                    @click="useLocalOwnerServer()"
+                    class="text-[#38a8d8] hover:text-[#7ccce9] transition-colors"
+                  >
+                    Use local
+                  </button>
+                  <button
+                    id="owner-reset-url-btn"
+                    type="button"
+                    @click="resetOwnerServerUrl()"
+                    class="text-[#8ea3bc] hover:text-[#eef2f6] transition-colors"
+                  >
+                    Reset default
+                  </button>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- Compact Circular GitHub Icon Button (32x32) -->
+        <a
+          id="header-github-btn"
+          href="https://github.com/LeatuyrBertyk/FinEco-Agent"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="GitHub"
+          aria-label="GitHub repository"
+          class="w-[32px] h-[32px] rounded-full border border-[#223854] bg-[#0b1728] text-[#8ea3bc] hover:text-[#eef2f6] hover:border-[#304d73] hover:bg-[#112036] inline-flex items-center justify-center transition-colors shrink-0"
+        >
+          <svg
+            class="w-4 h-4"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path
+              fill-rule="evenodd"
+              clip-rule="evenodd"
+              d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
+            />
+          </svg>
+        </a>
       </div>
     </header>
 
@@ -976,7 +1189,7 @@
                 x-text="activeProject ? activeProject.title : 'No projects — click +'"
               ></span>
               <svg
-                class="w-3.5 h-3.5 text-[#5d7491] transition-transform shrink-0"
+                class="w-3.5 h-3.5 text-[#7d95b2] transition-transform shrink-0"
                 :class="isDropdownOpen('project') ? 'rotate-180 text-[#eef2f6]' : ''"
                 fill="none"
                 stroke="currentColor"
@@ -1016,11 +1229,11 @@
                 >
                   <div class="min-w-0 flex-1 space-y-0.5">
                     <div
-                      class="text-[13px] font-semibold text-[#eef2f6] truncate leading-snug"
+                      class="text-[13.5px] font-semibold text-[#eef2f6] truncate leading-snug"
                       x-text="proj.title"
                     ></div>
                     <div
-                      class="flex items-center gap-1 text-[11.5px] text-[#8ea3bc] leading-snug min-w-0"
+                      class="flex items-center gap-1 text-[12px] text-[#8ea3bc] leading-snug min-w-0"
                       :title="projectSecondaryMeta(proj)"
                     >
                       <span
@@ -1028,7 +1241,7 @@
                         x-text="projectShortTopic(proj)"
                       ></span>
                       <span
-                        class="shrink-0 font-mono text-[11px] text-[#5d7491] whitespace-nowrap"
+                        class="shrink-0 font-mono text-[12px] text-[#7d95b2] whitespace-nowrap"
                         x-text="`· ${(proj.language || 'vi').toUpperCase()} · ${proj.target_word_count}`"
                       ></span>
                     </div>
@@ -1111,9 +1324,9 @@
                 <div
                   x-show="isPromptExpanded && isPromptLong"
                   x-cloak
-                  class="mt-1.5 pt-1 border-t border-[#15253b] flex items-center justify-between text-[11px]"
+                  class="mt-1.5 pt-1 border-t border-[#15253b] flex items-center justify-between text-[12px]"
                 >
-                  <span class="text-[#5d7491]">Click to collapse</span>
+                  <span class="text-[#7d95b2]">Click to collapse</span>
                   <button
                     type="button"
                     @click.stop="startEditingPrompt()"
@@ -1131,14 +1344,14 @@
                   x-model="promptEditBuffer"
                   rows="3"
                   placeholder="Enter research topic or prompt requirements..."
-                  class="ed-input w-full rounded-[6px] px-2.5 py-1.5 text-[12.5px] leading-[1.45] resize-y"
+                  class="ed-input w-full rounded-[6px] px-2.5 py-1.5 text-[13px] leading-[1.45] resize-y"
                 ></textarea>
                 <div class="flex items-center justify-end gap-1.5">
                   <button
                     type="button"
                     @click="cancelEditingPrompt()"
                     :disabled="isSavingPrompt"
-                    class="btn-secondary px-2.5 py-1 rounded-full text-[11.5px] font-medium disabled:opacity-50"
+                    class="btn-secondary px-2.5 py-1 rounded-full text-[12px] font-medium disabled:opacity-50"
                   >
                     Cancel
                   </button>
@@ -1147,7 +1360,7 @@
                     type="button"
                     @click="saveEditedPrompt()"
                     :disabled="isSavingPrompt"
-                    class="btn-primary px-3 py-1 rounded-full text-[11.5px] disabled:opacity-50"
+                    class="btn-primary px-3 py-1 rounded-full text-[12px] disabled:opacity-50"
                   >
                     <span x-text="isSavingPrompt ? 'Saving...' : 'Save'"></span>
                   </button>
@@ -1225,7 +1438,7 @@
               <div class="dock-source-row">
                 <span class="dock-source-type" x-text="file.file_type"></span>
                 <span
-                  class="text-[12px] text-[#eef2f6] truncate flex-1 min-w-0 leading-tight"
+                  class="text-[12.5px] text-[#eef2f6] truncate flex-1 min-w-0 leading-tight"
                   :title="file.filename"
                   x-text="file.filename"
                 ></span>
@@ -1246,7 +1459,7 @@
           <!-- Local Only Toggle Switch (Contextual to Sources) -->
           <div class="pt-1 flex items-center justify-between gap-2">
             <span
-              class="text-[12.5px] text-[#8ea3bc] leading-none whitespace-nowrap"
+              class="text-[13px] text-[#8ea3bc] leading-none whitespace-nowrap"
               title="Use uploaded files only; disable external search"
               >Local only</span
             >
@@ -1300,7 +1513,7 @@
 
           <p
             id="dock-profile-name"
-            class="text-[13px] font-medium text-[#eef2f6] leading-snug truncate"
+            class="text-[13.5px] font-medium text-[#eef2f6] leading-snug truncate"
             :title="profile.profile_name || 'Standard Academic Professor'"
             x-text="profile.profile_name || 'Standard Academic Professor'"
           ></p>
@@ -1318,7 +1531,7 @@
             ></span>
             <span
               class="dock-profile-chip tabular-nums"
-              :class="(profile.rubric_criteria?.length || 0) > 0 ? 'dock-profile-chip-active' : 'text-[#5d7491]'"
+              :class="(profile.rubric_criteria?.length || 0) > 0 ? 'dock-profile-chip-active' : 'text-[#7d95b2]'"
               :title="profileRubricSummary"
             >
               <span
@@ -1355,21 +1568,21 @@
       >
         <!-- Workspace Rounded Pill Tab Bar -->
         <div
-          class="h-[52px] shrink-0 px-4 border-b border-[#182940] bg-[#081221] flex items-center justify-between gap-2"
+          class="h-[52px] shrink-0 px-3 border-b border-[#182940] bg-[#081221] flex items-center justify-between gap-1.5"
         >
           <div
-            class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1"
+            class="flex items-center gap-1 overflow-x-auto no-scrollbar py-1"
           >
             <button
               type="button"
               @click="activeTab = 'pipeline'"
-              class="h-8 px-3.5 rounded-full text-[13.5px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              class="h-[30px] px-2.5 rounded-full text-[13.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
               :class="activeTab === 'pipeline' ? 'workspace-tab-active' : 'workspace-tab-idle'"
             >
               <span>Pipeline</span>
               <span
-                class="font-mono tabular-nums text-[12px]"
-                :class="activeTab === 'pipeline' ? 'text-[#eef2f6]/80' : 'text-[#5d7491]'"
+                class="font-mono tabular-nums text-[12.5px]"
+                :class="activeTab === 'pipeline' ? 'text-[#eef2f6]/85' : 'text-[#7d95b2]'"
                 x-text="`(${drafts.length})`"
               ></span>
             </button>
@@ -1377,7 +1590,7 @@
             <button
               type="button"
               @click="activeTab = 'outline'"
-              class="h-8 px-3.5 rounded-full text-[13.5px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              class="h-[30px] px-2.5 rounded-full text-[13.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
               :class="activeTab === 'outline' ? 'workspace-tab-active' : 'workspace-tab-idle'"
             >
               <span>Outline</span>
@@ -1390,13 +1603,13 @@
             <button
               type="button"
               @click="activeTab = 'citations'"
-              class="h-8 px-3.5 rounded-full text-[13.5px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              class="h-[30px] px-2.5 rounded-full text-[13.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
               :class="activeTab === 'citations' ? 'workspace-tab-active' : 'workspace-tab-idle'"
             >
               <span>Sources</span>
               <span
-                class="font-mono tabular-nums text-[12px]"
-                :class="activeTab === 'citations' ? 'text-[#eef2f6]/80' : 'text-[#5d7491]'"
+                class="font-mono tabular-nums text-[12.5px]"
+                :class="activeTab === 'citations' ? 'text-[#eef2f6]/85' : 'text-[#7d95b2]'"
                 x-text="`(${(activeProject?.files?.length || 0) + bibtexEntries.length + (assetCatalog.assets?.length || 0)})`"
               ></span>
             </button>
@@ -1404,13 +1617,13 @@
             <button
               type="button"
               @click="activeTab = 'critic'"
-              class="h-8 px-3.5 rounded-full text-[13.5px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              class="h-[30px] px-2.5 rounded-full text-[13.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
               :class="activeTab === 'critic' ? 'workspace-tab-active' : 'workspace-tab-idle'"
             >
               <span>Audit</span>
               <span
                 x-show="auditSummary.rubric_match !== null"
-                class="font-mono tabular-nums text-[12px]"
+                class="font-mono tabular-nums text-[12.5px]"
                 :class="activeTab === 'critic' ? 'text-[#eef2f6]' : rubricTextClass(auditSummary.rubric_match)"
                 x-text="`(${auditSummary.rubric_match}%)`"
               ></span>
@@ -1465,10 +1678,10 @@
                   />
                 </svg>
               </div>
-              <h2 class="brand-title text-[16px] text-[#eef2f6]">
+              <h2 class="brand-title text-[16.5px] text-[#eef2f6]">
                 Start a Finance &amp; Economics Research Project
               </h2>
-              <p class="text-[14px] text-[#8ea3bc] max-w-md mt-2 leading-relaxed">
+              <p class="text-[14px] text-[#8ea3bc] max-w-md mt-2 leading-[1.55]">
                 Upload source files, configure your profile, and run the 6-stage
                 pipeline.
               </p>
@@ -1524,7 +1737,7 @@
                   <span class="kicker-rule"></span>
                   <span class="kicker-dot"></span>
                 </span>
-                <span class="text-[12.5px] text-[#5d7491] whitespace-nowrap shrink-0">
+                <span class="text-[12.5px] text-[#7d95b2] whitespace-nowrap shrink-0">
                   <span
                     class="font-mono tabular-nums text-[#eef2f6]"
                     x-text="`${drafts.filter(d => d.status === 'approved').length}/${drafts.length}`"
@@ -1535,7 +1748,7 @@
 
               <template x-if="drafts.length === 0">
                 <div
-                  class="ed-card p-6 text-center text-[14px] text-[#5d7491]"
+                  class="ed-card p-6 text-center text-[14px] text-[#7d95b2]"
                 >
                   Draft sections will appear here after Stage 4 and Stage 5.
                 </div>
@@ -1561,7 +1774,7 @@
                             'status-text-accent': sec.status === 'drafting',
                             'status-text-warn': sec.status === 'revising',
                             'status-text-err': sec.status === 'failed',
-                            'text-[#5d7491]': sec.status === 'pending',
+                            'text-[#7d95b2]': sec.status === 'pending',
                           }"
                         >
                           <template x-if="sec.status === 'approved'">
@@ -1607,7 +1820,7 @@
                           x-text="`${sec.rubric_score}%`"
                         ></span>
                         <svg
-                          class="w-4 h-4 text-[#5d7491] transition-transform shrink-0"
+                          class="w-4 h-4 text-[#7d95b2] transition-transform shrink-0"
                           :class="expandedSections[sec.section_id] ? 'rotate-180 text-[#eef2f6]' : ''"
                           fill="none"
                           stroke="currentColor"
@@ -1716,7 +1929,7 @@
                               class="flex items-center justify-between gap-1.5 px-0.5"
                             >
                               <span
-                                class="text-[12px] font-mono text-[#5d7491] truncate"
+                                class="text-[12px] font-mono text-[#7d95b2] truncate"
                                 :title="fig"
                                 x-text="fig.split('/').pop()"
                               ></span>
@@ -2001,7 +2214,7 @@
                             <button
                               type="button"
                               @click="removeSectionArgument(sIdx, aIdx)"
-                              class="text-[#5d7491] hover:text-[#d96b70] px-1.5 text-[14px]"
+                              class="text-[#7d95b2] hover:text-[#d96b70] px-1.5 text-[14px]"
                             >
                               &times;
                             </button>
@@ -2153,7 +2366,7 @@
                 <button
                   type="button"
                   @click="addOutlineSection()"
-                  class="w-full py-2.5 rounded-md border border-dashed border-[#223854] hover:border-[#5d7491] text-[14px] font-medium text-[#8ea3bc] hover:text-[#eef2f6] transition-colors"
+                  class="w-full py-2.5 rounded-md border border-dashed border-[#223854] hover:border-[#7d95b2] text-[14px] font-medium text-[#8ea3bc] hover:text-[#eef2f6] transition-colors"
                 >
                   + Add Outline Section
                 </button>
@@ -2208,7 +2421,7 @@
 
               <template x-if="(activeProject?.files?.length || 0) === 0">
                 <div
-                  class="ed-card rounded-md p-5 text-center text-[14px] text-[#5d7491]"
+                  class="ed-card rounded-md p-5 text-center text-[14px] text-[#7d95b2]"
                 >
                   No source files yet. Upload PDF, CSV, XLSX, or PPTX to index
                   and cite.
@@ -2293,7 +2506,7 @@
 
               <template x-if="filteredBibtexEntries.length === 0">
                 <div
-                  class="ed-card rounded-md p-5 text-center text-[14px] text-[#5d7491]"
+                  class="ed-card rounded-md p-5 text-center text-[14px] text-[#7d95b2]"
                 >
                   No BibTeX entries yet. Stage 3 Research populates
                   <code class="text-[#c5d3e3]">references.bib</code>
@@ -2315,7 +2528,7 @@
                             x-text="`@${entry.cite_key}`"
                           ></span>
                           <span
-                            class="text-[12.5px] font-mono uppercase text-[#5d7491]"
+                            class="text-[12.5px] font-mono uppercase text-[#7d95b2]"
                             x-text="entry.entry_type"
                           ></span>
                           <span
@@ -2396,7 +2609,7 @@
 
               <template x-if="(assetCatalog.assets?.length || 0) === 0">
                 <div
-                  class="ed-card rounded-md p-5 text-center text-[14px] text-[#5d7491]"
+                  class="ed-card rounded-md p-5 text-center text-[14px] text-[#7d95b2]"
                 >
                   Quantitative charts and extracted figures in
                   <code class="text-[#c5d3e3]">assets/</code> will appear here.
@@ -2548,7 +2761,7 @@
                         </div>
                       </div>
                       <div
-                        class="flex items-center justify-between pt-2 text-[12.5px] text-[#5d7491]"
+                        class="flex items-center justify-between pt-2 text-[12.5px] text-[#7d95b2]"
                       >
                         <span
                           class="truncate"
@@ -2573,7 +2786,7 @@
                           <button
                             type="button"
                             @click="deleteAsset(asset.relative_path)"
-                            class="text-[#5d7491] hover:text-[#d96b70] shrink-0 transition-colors"
+                            class="text-[#7d95b2] hover:text-[#d96b70] shrink-0 transition-colors"
                           >
                             Delete
                           </button>
@@ -2696,7 +2909,7 @@
                   </div>
                   <div
                     x-show="!(projectMemory.session_memory?.length || projectMemory.long_term_memory?.length)"
-                    class="text-[13px] text-[#5d7491]"
+                    class="text-[13px] text-[#7d95b2]"
                   >
                     No memory records yet.
                   </div>
@@ -2757,7 +2970,7 @@
 
             <template x-if="criticGroupedBySection.length === 0">
               <div
-                class="ed-card rounded-md p-6 text-center text-[14px] text-[#5d7491]"
+                class="ed-card rounded-md p-6 text-center text-[14px] text-[#7d95b2]"
               >
                 No audit reports yet. Stage 5 validates every section against
                 deterministic checks and your rubric.
@@ -2781,7 +2994,7 @@
                         x-text="group.title"
                       ></h4>
                     </div>
-                    <p class="text-[13px] text-[#5d7491]">
+                    <p class="text-[13px] text-[#7d95b2]">
                       <span
                         class="font-mono tabular-nums"
                         x-text="group.history.length"
@@ -2993,7 +3206,7 @@
                 x-text="logsExpanded ? 'Hide' : 'Log'"
               ></span>
               <svg
-                class="w-4 h-4 text-[#5d7491] transition-transform shrink-0"
+                class="w-4 h-4 text-[#7d95b2] transition-transform shrink-0"
                 :class="logsExpanded ? 'rotate-180' : ''"
                 fill="none"
                 stroke="currentColor"
@@ -3017,7 +3230,7 @@
             class="sse-console max-h-60 overflow-y-auto px-4 py-3 border-t border-[#182940] space-y-1.5"
           >
             <template x-if="visibleLogs.length === 0">
-              <div class="text-[13px] text-[#5d7491] py-3 text-center">
+              <div class="text-[13px] text-[#7d95b2] py-3 text-center">
                 No activity yet. Click
                 <span class="text-[#eef2f6] font-medium">Run</span> to stream
                 live progress.
@@ -3033,7 +3246,7 @@
                     :title="entry.summary"
                   >
                     <span
-                      class="font-mono tabular-nums text-[#5d7491] shrink-0"
+                      class="font-mono tabular-nums text-[#7d95b2] shrink-0"
                       x-text="entry.shortTime || '--:--'"
                     ></span>
                     <span
@@ -3066,11 +3279,11 @@
                 <template x-for="entry in logs" :key="`raw-${entry.uid}`">
                   <div class="flex items-start gap-2 leading-snug">
                     <span
-                      class="text-[#5d7491] tabular-nums shrink-0"
+                      class="text-[#7d95b2] tabular-nums shrink-0"
                       x-text="entry.time || '--:--:--'"
                     ></span>
                     <span
-                      class="px-1.5 py-0.5 rounded-[5px] text-[11px] uppercase shrink-0"
+                      class="px-1.5 py-0.5 rounded-[5px] text-[12px] uppercase shrink-0"
                       :class="{
                         'status-badge-ok': entry.level === 'success',
                         'status-badge-warn': entry.level === 'warning',
@@ -3104,7 +3317,7 @@
           class="h-10 shrink-0 px-4 border-t border-[#182940] bg-[#081221] flex items-center justify-between text-[13px] whitespace-nowrap"
         >
           <div class="flex items-center gap-1.5">
-            <span class="text-[#5d7491]">Citations:</span>
+            <span class="text-[#8ea3bc]">Citations:</span>
             <span
               class="font-mono tabular-nums font-semibold"
               :class="auditSummary.citations_total > 0 && auditSummary.citations_verified === auditSummary.citations_total ? 'status-text-ok' : 'text-[#eef2f6]'"
@@ -3113,7 +3326,7 @@
           </div>
 
           <div class="flex items-center gap-1.5">
-            <span class="text-[#5d7491]">Rubric:</span>
+            <span class="text-[#8ea3bc]">Rubric:</span>
             <span
               class="font-mono tabular-nums font-semibold"
               :class="rubricTextClass(auditSummary.rubric_match)"
@@ -3122,10 +3335,10 @@
           </div>
 
           <div class="flex items-center gap-1.5">
-            <span class="text-[#5d7491]">Style:</span>
+            <span class="text-[#8ea3bc]">Style:</span>
             <span
-              class="px-2 py-0.5 rounded-full text-[12px] font-medium leading-none"
-              :class="auditSummary.style_passed === null ? 'text-[#5d7491]' : (auditSummary.style_passed ? 'status-badge-ok' : 'status-badge-err')"
+              class="px-2 py-0.5 rounded-full text-[12.5px] font-medium leading-none"
+              :class="auditSummary.style_passed === null ? 'text-[#8ea3bc]' : (auditSummary.style_passed ? 'status-badge-ok' : 'status-badge-err')"
               x-text="auditSummary.style_passed === null ? 'Pending' : (auditSummary.style_passed ? 'Passed' : 'Failed')"
             ></span>
           </div>
@@ -3161,7 +3374,7 @@
           <a
             id="export-word-primary-btn"
             :href="exports.md ? exportUrl('docx', true) : '#'"
-            :class="exports.md ? 'btn-primary' : 'bg-[#091526] border border-[#182940] text-[#5d7491] pointer-events-none'"
+            :class="exports.md ? 'btn-primary' : 'bg-[#091526] border border-[#182940] text-[#7d95b2] pointer-events-none'"
             class="flex-1 min-w-0 h-9 px-4 rounded-full text-[13.5px] font-medium text-center flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <svg
@@ -3314,7 +3527,7 @@
               <label class="block text-[14px] font-medium text-[#c5d3e3]"
                 >Domain Presets</label
               >
-              <span class="text-[12.5px] font-mono text-[#5d7491]"
+              <span class="text-[12.5px] font-mono text-[#7d95b2]"
                 >1-Click Setup</span
               >
             </div>
@@ -3512,7 +3725,7 @@
                 Domain Mode
               </div>
               <span
-                class="text-[12.5px] font-mono text-[#5d7491]"
+                class="text-[12.5px] font-mono text-[#7d95b2]"
                 x-text="activeSkillFileLabel"
               ></span>
             </div>
@@ -3699,7 +3912,7 @@
               >
                 <div
                   x-show="isLoadingAuthoringSkill"
-                  class="text-[13px] text-[#5d7491] font-mono"
+                  class="text-[13px] text-[#7d95b2] font-mono"
                   x-text="`Loading ${activeSkillFileLabel}...`"
                 ></div>
                 <pre
@@ -3745,7 +3958,7 @@
                 >Voice Sample (Optional)</label
               >
               <span
-                class="text-[13px] font-mono tabular-nums text-[#5d7491]"
+                class="text-[13px] font-mono tabular-nums text-[#7d95b2]"
                 x-text="`${(profile.voice_sample || '').trim() ? (profile.voice_sample || '').trim().split(/\s+/).length : 0} words`"
               ></span>
             </div>
@@ -3770,7 +3983,7 @@
                 >Banned Cliché Phrases</span
               >
               <span
-                class="text-[13px] font-mono tabular-nums text-[#5d7491]"
+                class="text-[13px] font-mono tabular-nums text-[#7d95b2]"
                 x-text="`${profile.banned_phrases.length} active`"
               ></span>
             </div>
@@ -3802,7 +4015,7 @@
                   <button
                     type="button"
                     @click="removeBannedPhrase(pIdx)"
-                    class="text-[#5d7491] hover:text-[#d96b70]"
+                    class="text-[#7d95b2] hover:text-[#d96b70]"
                   >
                     &times;
                   </button>
@@ -3847,11 +4060,11 @@
                       x-model.number="item.weight_percent"
                       class="ed-input w-16 rounded text-[13.5px] font-mono tabular-nums text-center py-1"
                     />
-                    <span class="text-[13px] text-[#5d7491]">%</span>
+                    <span class="text-[13px] text-[#7d95b2]">%</span>
                     <button
                       type="button"
                       @click="removeRubricCriterion(rIdx)"
-                      class="text-[#5d7491] hover:text-[#d96b70] text-base px-1"
+                      class="text-[#7d95b2] hover:text-[#d96b70] text-base px-1"
                     >
                       &times;
                     </button>
@@ -3955,7 +4168,7 @@
           <button
             type="button"
             @click="showNewProjectModal = false"
-            class="text-[#5d7491] hover:text-[#eef2f6] text-xl"
+            class="text-[#7d95b2] hover:text-[#eef2f6] text-xl"
           >
             &times;
           </button>
@@ -4215,7 +4428,7 @@
               type="button"
               @click="showApiKeyModal = false; closeDropdown()"
               aria-label="Close Models and API Keys dialog"
-              class="text-[#5d7491] hover:text-[#eef2f6] text-xl leading-none px-1"
+              class="text-[#7d95b2] hover:text-[#eef2f6] text-xl leading-none px-1"
             >
               &times;
             </button>
@@ -4242,7 +4455,7 @@
                 </span>
                 <span
                   x-show="availableModels.length > 0"
-                  class="px-1.5 py-0.5 rounded bg-[#112036] border border-[#182940] text-[11.5px] font-mono tabular-nums text-[#8ea3bc]"
+                  class="px-1.5 py-0.5 rounded bg-[#112036] border border-[#182940] text-[12px] font-mono tabular-nums text-[#8ea3bc]"
                   :title="excludedModels.length > 0 ? `Filtered out ${excludedModels.length} unsupported/unusable model(s)` : 'Usable models verified for your API key'"
                   x-text="`${availableModels.length} usable`"
                 ></span>
@@ -4273,7 +4486,7 @@
                     :key="`mk-${idx}`"
                   >
                     <code
-                      class="px-1.5 py-0.5 rounded bg-[#112036] border border-[#182940] font-mono text-[11.5px] status-text-ok"
+                      class="px-1.5 py-0.5 rounded bg-[#112036] border border-[#182940] font-mono text-[12px] status-text-ok"
                       x-text="mk"
                     ></code>
                   </template>
@@ -4684,7 +4897,7 @@
                   <span>Fallback Models</span>
                 </span>
                 <span
-                  class="font-mono tabular-nums text-[12px] text-[#5d7491]"
+                  class="font-mono tabular-nums text-[12px] text-[#7d95b2]"
                   x-text="`${modelDraft.model_fallbacks.length} configured`"
                 ></span>
               </button>
@@ -4692,7 +4905,7 @@
               <div x-show="showFallbackModels" x-cloak class="mt-2 space-y-2">
                 <div
                   x-show="modelDraft.model_fallbacks.length === 0"
-                  class="rounded border border-dashed border-[#223854] px-3 py-1.5 text-[12.5px] text-[#5d7491] text-center"
+                  class="rounded border border-dashed border-[#223854] px-3 py-1.5 text-[12.5px] text-[#7d95b2] text-center"
                 >
                   No fallback models configured.
                 </div>
@@ -4710,7 +4923,7 @@
                     >
                       <div class="flex items-center gap-1.5 min-w-0">
                         <span
-                          class="text-[12px] font-mono tabular-nums text-[#5d7491] w-4 shrink-0"
+                          class="text-[12px] font-mono tabular-nums text-[#7d95b2] w-4 shrink-0"
                           x-text="`${idx + 1}.`"
                         ></span>
                         <span
@@ -4823,7 +5036,7 @@
                                   x-text="item.display_name"
                                 ></span>
                                 <span
-                                  class="font-mono text-[11.5px] text-[#8ea3bc] break-all"
+                                  class="font-mono text-[12px] text-[#8ea3bc] break-all"
                                   x-text="item.id"
                                 ></span>
                               </div>
@@ -4963,7 +5176,7 @@
                   >Hermes Model ID</label
                 >
                 <span
-                  class="text-[11.5px] font-mono text-[#8ea3bc]"
+                  class="text-[12px] font-mono text-[#8ea3bc]"
                   x-text="nineRouterModels.length > 0 ? `${nineRouterModels.length} model(s) from 9Router` : 'Quick select or enter custom ID'"
                 ></span>
               </div>
@@ -4974,7 +5187,7 @@
                   type="button"
                   @click="select9RouterModel('nousresearch/hermes-3-llama-3.1-70b')"
                   title="Hermes-3 70B · Recommended for prose"
-                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
+                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[12px] font-medium transition-colors whitespace-nowrap"
                   :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-3-llama-3.1-70b' ? 'is-active' : ''"
                 >
                   Hermes-3 70B · Recommended for prose
@@ -4983,7 +5196,7 @@
                   type="button"
                   @click="select9RouterModel('nousresearch/hermes-3-llama-3.1-8b')"
                   title="Hermes-3 8B · Fast / Local"
-                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
+                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[12px] font-medium transition-colors whitespace-nowrap"
                   :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-3-llama-3.1-8b' ? 'is-active' : ''"
                 >
                   Hermes-3 8B · Fast / Local
@@ -4992,7 +5205,7 @@
                   type="button"
                   @click="select9RouterModel('nousresearch/hermes-4-70b')"
                   title="Hermes-4 70B · Deep reasoning"
-                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[11.5px] font-medium transition-colors whitespace-nowrap"
+                  class="hermes-preset-btn px-2.5 py-1 rounded border text-[12px] font-medium transition-colors whitespace-nowrap"
                   :class="modelDraft.hermes_prose_model === 'nousresearch/hermes-4-70b' ? 'is-active' : ''"
                 >
                   Hermes-4 70B · Deep reasoning
@@ -5327,7 +5540,7 @@
           <button
             type="button"
             @click="showSourceMetaModal = false"
-            class="text-[#5d7491] hover:text-[#eef2f6] text-xl leading-none px-1"
+            class="text-[#7d95b2] hover:text-[#eef2f6] text-xl leading-none px-1"
           >
             &times;
           </button>
@@ -5458,7 +5671,7 @@
                       <div class="min-w-0 flex-1 flex items-center justify-between gap-2">
                         <span class="truncate" x-text="opt.label"></span>
                         <span
-                          class="font-mono text-[11.5px] text-[#8ea3bc] shrink-0"
+                          class="font-mono text-[12px] text-[#8ea3bc] shrink-0"
                           x-text="opt.badge"
                         ></span>
                       </div>
@@ -5607,7 +5820,7 @@
                       >
                     </div>
                     <div
-                      class="text-[11.5px] font-mono tabular-nums text-[#8ea3bc]"
+                      class="text-[12px] font-mono tabular-nums text-[#8ea3bc]"
                       x-text="`${(sec.actual_words || 0).toLocaleString('en-US')}${sec.target_words ? ' / ' + sec.target_words.toLocaleString('en-US') : ''} words · ${sec.section_id}`"
                     ></div>
                   </div>
@@ -5805,7 +6018,7 @@
 
                 <div class="max-h-64 overflow-y-auto divide-y divide-[#182940]">
                   <template x-if="filteredSplitEditorCitations.length === 0">
-                    <div class="py-4 text-center text-[13px] text-[#5d7491]">
+                    <div class="py-4 text-center text-[13px] text-[#7d95b2]">
                       No matching entries in references.bib.
                     </div>
                   </template>
@@ -5903,7 +6116,7 @@
                   </div>
                   <div
                     x-show="splitEditor.figures.length === 0"
-                    class="py-3 text-center text-[12.5px] text-[#5d7491]"
+                    class="py-3 text-center text-[12.5px] text-[#7d95b2]"
                   >
                     No project figures yet. Upload one above.
                   </div>
@@ -5930,7 +6143,7 @@
                             x-text="fig.filename"
                           ></div>
                           <div
-                            class="text-[11.5px] text-[#8ea3bc] truncate"
+                            class="text-[12px] text-[#8ea3bc] truncate"
                             x-text="fig.description || fig.category"
                           ></div>
                         </div>
@@ -6027,7 +6240,7 @@
                   </template>
                 </div>
 
-                <div class="text-[11.5px] text-[#8ea3bc] flex items-center justify-between">
+                <div class="text-[12px] text-[#8ea3bc] flex items-center justify-between">
                   <span
                     x-text="`${activeTablePickerDims.rows} rows × ${activeTablePickerDims.cols} cols (1 header + ${activeTablePickerDims.rows - 1} data)`"
                   ></span>
@@ -6083,7 +6296,7 @@
               <span>AI Refine Selection</span>
               <span
                 x-show="splitEditor.selection.text"
-                class="px-1.5 py-0.2 rounded bg-[#38a8d8]/20 text-[#38a8d8] font-mono text-[11px]"
+                class="px-1.5 py-0.2 rounded bg-[#38a8d8]/20 text-[#38a8d8] font-mono text-[12px]"
                 x-text="`${splitEditor.selection.wordCount} words`"
               ></span>
             </button>
@@ -6120,14 +6333,14 @@
                     AI Refine Selection (Hermes)
                   </span>
                   <span
-                    class="text-[11.5px] font-mono text-[#8ea3bc] shrink-0"
+                    class="text-[12px] font-mono text-[#8ea3bc] shrink-0"
                     x-text="`(${splitEditor.selection.wordCount} words)`"
                   ></span>
                 </div>
                 <button
                   type="button"
                   @click="splitEditor.showSelectionMenu = false"
-                  class="text-[#5d7491] hover:text-[#eef2f6] text-base leading-none px-1"
+                  class="text-[#7d95b2] hover:text-[#eef2f6] text-base leading-none px-1"
                 >
                   &times;
                 </button>
@@ -6200,14 +6413,14 @@
                   </span>
                   <span
                     x-show="(splitEditor.refineResult?.preserved_citations?.length || 0) > 0"
-                    class="status-badge-ok px-2 py-0.5 rounded text-[11.5px] font-mono"
+                    class="status-badge-ok px-2 py-0.5 rounded text-[12px] font-mono"
                     x-text="`${splitEditor.refineResult?.preserved_citations?.length || 0} citation(s) preserved`"
                   ></span>
                 </div>
                 <button
                   type="button"
                   @click="cancelRefinedSelection()"
-                  class="text-[#5d7491] hover:text-[#eef2f6] text-lg leading-none px-1"
+                  class="text-[#7d95b2] hover:text-[#eef2f6] text-lg leading-none px-1"
                 >
                   &times;
                 </button>
@@ -6215,7 +6428,7 @@
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-h-0 overflow-y-auto">
                 <div class="rounded bg-[#091526] border border-[#182940] p-3 space-y-1.5">
-                  <div class="text-[11.5px] font-mono uppercase tracking-wider text-[#8ea3bc]">
+                  <div class="text-[12px] font-mono uppercase tracking-wider text-[#8ea3bc]">
                     Original
                   </div>
                   <div
@@ -6224,7 +6437,7 @@
                   ></div>
                 </div>
                 <div class="rounded bg-[#091526] border border-[#38a8d8]/45 p-3 space-y-1.5">
-                  <div class="text-[11.5px] font-mono uppercase tracking-wider text-[#34b88a]">
+                  <div class="text-[12px] font-mono uppercase tracking-wider text-[#34b88a]">
                     Proposed
                   </div>
                   <div
@@ -6305,7 +6518,7 @@
       <button
         type="button"
         @click="toast.visible = false"
-        class="ml-2 text-[#5d7491] hover:text-[#eef2f6] text-base"
+        class="ml-2 text-[#7d95b2] hover:text-[#eef2f6] text-base"
       >
         &times;
       </button>

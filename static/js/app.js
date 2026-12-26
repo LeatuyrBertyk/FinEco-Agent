@@ -726,6 +726,22 @@ function scholarApp() {
     activeTab: "pipeline",
     openDropdown: null,
     showStagePopover: false,
+    showOwnerPopover: false,
+    ownerAuth: {
+      authenticated: false,
+      requiresAuth: true,
+      connecting: false,
+      offline: false,
+      backendUrl: "",
+      defaultUrl: "",
+      urlInput: "",
+      passwordInput: "",
+      typstAvailable: false,
+      supabaseEnabled: false,
+      note: "",
+      noteType: "info", // info | ok | error
+      serverUrlExpanded: false,
+    },
     pdfCacheBust: Date.now(),
     isRefreshingPdf: false,
     previewManifest: {
@@ -821,18 +837,463 @@ function scholarApp() {
       window.addEventListener("fineco-backend-connected", () => {
         this.reloadFromBackend();
       });
+      window.addEventListener("fineco-owner-need-auth", () => {
+        this.ownerAuth.authenticated = false;
+        this.ownerAuth.note = "Sign in to unlock private AI & database.";
+        this.ownerAuth.noteType = "error";
+        this.showOwnerPopover = true;
+        this.$nextTick(() => {
+          const inp = document.getElementById("owner-password-input");
+          if (inp) inp.focus();
+        });
+      });
+      window.addEventListener("fineco-owner-need-backend", () => {
+        this.ownerAuth.authenticated = false;
+        this.ownerAuth.note = "Configure a backend server URL to continue.";
+        this.ownerAuth.noteType = "error";
+        this.ownerAuth.serverUrlExpanded = true;
+        this.showOwnerPopover = true;
+      });
 
       const isStaticHost = Boolean(window.__FINECO_STATIC_HOST__);
-      const isBackendReady =
-        typeof window.__FINECO_IS_BACKEND_READY__ === "function"
-          ? Boolean(window.__FINECO_IS_BACKEND_READY__())
-          : !isStaticHost;
-
-      if (!isStaticHost || isBackendReady) {
+      if (isStaticHost) {
+        this.initOwnerSession();
+      } else {
+        this.initOwnerSession();
         await this.reloadFromBackend();
       }
 
       window.addEventListener("beforeunload", () => this.disconnectSSE());
+    },
+
+    // -----------------------------------------------------------------
+    // Owner Mode Authentication & Backend Server Controls
+    // -----------------------------------------------------------------
+
+    normalizeOwnerBackendUrl(raw) {
+      const cleaned = String(raw || "").trim().replace(/\/+$/, "");
+      if (!cleaned) return "";
+      if (!/^https?:\/\//i.test(cleaned)) {
+        return `https://${cleaned}`;
+      }
+      return cleaned;
+    },
+
+    get ownerShortHost() {
+      const raw = String(this.ownerAuth.backendUrl || "").trim();
+      if (!raw) return "";
+      try {
+        return new URL(raw).host;
+      } catch (_) {
+        return raw;
+      }
+    },
+
+    get ownerHeaderTooltip() {
+      const url = String(this.ownerAuth.backendUrl || "").trim();
+      if (this.ownerAuth.authenticated) {
+        return url ? `Owner · ${url}` : "Owner · Signed in";
+      }
+      if (this.ownerAuth.connecting) {
+        return url ? `Connecting · ${url}` : "Connecting to server...";
+      }
+      return url ? `Owner Mode · ${url}` : "Owner Mode";
+    },
+
+    get ownerStatusMeta() {
+      const caps = [];
+      if (this.ownerAuth.typstAvailable) caps.push("Typst");
+      if (this.ownerAuth.supabaseEnabled) caps.push("Supabase");
+      if (caps.length > 0) return caps.join(" · ");
+      return this.ownerShortHost || "Connected";
+    },
+
+    toggleOwnerPopover() {
+      this.showStagePopover = false;
+      this.openDropdown = null;
+      this.showOwnerPopover = !this.showOwnerPopover;
+      if (this.showOwnerPopover && !this.ownerAuth.authenticated) {
+        this.$nextTick(() => {
+          const inp = document.getElementById("owner-password-input");
+          if (inp) inp.focus();
+        });
+      }
+    },
+
+    closeOwnerPopover() {
+      this.showOwnerPopover = false;
+    },
+
+    async ownerFetchWithTimeout(url, options, timeoutMs) {
+      const nativeFetch =
+        typeof window.__FINECO_NATIVE_FETCH__ === "function"
+          ? window.__FINECO_NATIVE_FETCH__
+          : window.fetch.bind(window);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await nativeFetch(
+          url,
+          Object.assign({}, options || {}, { signal: controller.signal }),
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
+    async initOwnerSession() {
+      const URL_KEY = "fineco_agent_backend_url_v1";
+      const AUTH_KEY = "fineco_agent_owner_key_v1";
+      const isStaticHost = Boolean(window.__FINECO_STATIC_HOST__);
+
+      const defaultUrl = this.normalizeOwnerBackendUrl(
+        typeof window.__FINECO_GET_DEFAULT_BACKEND_URL__ === "function"
+          ? window.__FINECO_GET_DEFAULT_BACKEND_URL__()
+          : window.__FINECO_DEFAULT_BACKEND_URL__ ||
+              (!isStaticHost ? window.location.origin : ""),
+      );
+      this.ownerAuth.defaultUrl = defaultUrl;
+
+      let initialUrl = "";
+      if (isStaticHost) {
+        if (typeof window.__FINECO_GET_API_BASE__ === "function") {
+          initialUrl = this.normalizeOwnerBackendUrl(
+            window.__FINECO_GET_API_BASE__(),
+          );
+        }
+        if (!initialUrl) {
+          try {
+            const params = new URLSearchParams(window.location.search);
+            initialUrl = this.normalizeOwnerBackendUrl(params.get("backend"));
+          } catch (_) {}
+        }
+        if (!initialUrl) {
+          try {
+            initialUrl = this.normalizeOwnerBackendUrl(
+              window.localStorage.getItem(URL_KEY),
+            );
+          } catch (_) {}
+        }
+        if (!initialUrl) initialUrl = defaultUrl;
+      } else {
+        initialUrl = window.location.origin;
+      }
+
+      let savedKey = "";
+      if (typeof window.__FINECO_GET_ACCESS_KEY__ === "function") {
+        savedKey = String(window.__FINECO_GET_ACCESS_KEY__() || "").trim();
+      } else {
+        try {
+          savedKey = String(window.localStorage.getItem(AUTH_KEY) || "").trim();
+        } catch (_) {}
+      }
+
+      this.ownerAuth.backendUrl = initialUrl;
+      this.ownerAuth.urlInput = initialUrl;
+
+      if (initialUrl) {
+        await this.connectOwnerBackend(initialUrl, savedKey, {
+          silent: true,
+          timeoutMs: isStaticHost ? 65000 : 8000,
+        });
+      }
+    },
+
+    async connectOwnerBackend(
+      rawUrl,
+      accessKey,
+      { silent = false, timeoutMs = 65000 } = {},
+    ) {
+      const URL_KEY = "fineco_agent_backend_url_v1";
+      const AUTH_KEY = "fineco_agent_owner_key_v1";
+      const isStaticHost = Boolean(window.__FINECO_STATIC_HOST__);
+      const url = this.normalizeOwnerBackendUrl(rawUrl);
+
+      if (!url) {
+        this.ownerAuth.authenticated = false;
+        this.ownerAuth.connecting = false;
+        if (!silent) {
+          this.ownerAuth.note = "Enter a valid backend server URL.";
+          this.ownerAuth.noteType = "error";
+        }
+        return false;
+      }
+
+      this.ownerAuth.backendUrl = url;
+      this.ownerAuth.urlInput = url;
+      this.ownerAuth.connecting = true;
+      this.ownerAuth.offline = false;
+      if (!silent) {
+        this.ownerAuth.note = "Connecting to server...";
+        this.ownerAuth.noteType = "info";
+      }
+
+      try {
+        const healthUrl =
+          !isStaticHost && url === window.location.origin
+            ? "/health"
+            : `${url}/health`;
+        const healthRes = await this.ownerFetchWithTimeout(
+          healthUrl,
+          {
+            method: "GET",
+            mode: healthUrl.startsWith("/") ? "same-origin" : "cors",
+            cache: "no-store",
+          },
+          timeoutMs,
+        );
+        if (!healthRes.ok) throw new Error(`HTTP ${healthRes.status}`);
+        const health = await healthRes.json();
+
+        if (isStaticHost) {
+          try {
+            window.localStorage.setItem(URL_KEY, url);
+          } catch (_) {}
+        }
+
+        const requiresAuth = Boolean(health?.auth_required);
+        this.ownerAuth.requiresAuth = requiresAuth;
+        this.ownerAuth.typstAvailable = Boolean(health?.typst_available);
+        this.ownerAuth.supabaseEnabled = Boolean(health?.storage_sync?.enabled);
+
+        if (!requiresAuth) {
+          this.ownerAuth.authenticated = true;
+          this.ownerAuth.note = "";
+          this.ownerAuth.noteType = "info";
+          if (typeof window.__FINECO_SET_API_BASE__ === "function") {
+            window.__FINECO_SET_API_BASE__(url, {
+              accessKey: "",
+              modelConfig: health?.model_config || null,
+              ready: true,
+              notify: true,
+            });
+          }
+          if (!silent) {
+            setTimeout(() => {
+              this.showOwnerPopover = false;
+            }, 350);
+          }
+          return true;
+        }
+
+        const key = String(accessKey || "").trim();
+        if (!key) {
+          this.ownerAuth.authenticated = false;
+          if (!silent) {
+            this.ownerAuth.note = "Enter your owner password to sign in.";
+            this.ownerAuth.noteType = "error";
+          } else {
+            this.ownerAuth.note = "";
+          }
+          if (typeof window.__FINECO_SET_API_BASE__ === "function") {
+            window.__FINECO_SET_API_BASE__(url, {
+              accessKey: "",
+              modelConfig: null,
+              ready: false,
+              notify: false,
+            });
+          }
+          return false;
+        }
+
+        const verifyUrl =
+          !isStaticHost && url === window.location.origin
+            ? "/api/auth/verify"
+            : `${url}/api/auth/verify`;
+        const verifyRes = await this.ownerFetchWithTimeout(
+          verifyUrl,
+          {
+            method: "GET",
+            mode: verifyUrl.startsWith("/") ? "same-origin" : "cors",
+            cache: "no-store",
+            headers: { Authorization: `Bearer ${key}` },
+          },
+          15000,
+        );
+
+        if (verifyRes.status === 401) {
+          try {
+            window.localStorage.removeItem(AUTH_KEY);
+          } catch (_) {}
+          this.ownerAuth.authenticated = false;
+          this.ownerAuth.note = "Incorrect password. Please try again.";
+          this.ownerAuth.noteType = "error";
+          if (typeof window.__FINECO_SET_API_BASE__ === "function") {
+            window.__FINECO_SET_API_BASE__(url, {
+              accessKey: "",
+              modelConfig: null,
+              ready: false,
+              notify: false,
+            });
+          }
+          return false;
+        }
+
+        if (!verifyRes.ok) throw new Error(`HTTP ${verifyRes.status}`);
+        const verified = await verifyRes.json();
+
+        try {
+          window.localStorage.setItem(AUTH_KEY, key);
+        } catch (_) {}
+
+        this.ownerAuth.passwordInput = "";
+        this.ownerAuth.authenticated = true;
+        this.ownerAuth.typstAvailable = Boolean(verified?.typst_available);
+        this.ownerAuth.supabaseEnabled = Boolean(
+          verified?.storage_sync?.enabled,
+        );
+        this.ownerAuth.note = "";
+        this.ownerAuth.noteType = "ok";
+
+        if (typeof window.__FINECO_SET_API_BASE__ === "function") {
+          window.__FINECO_SET_API_BASE__(url, {
+            accessKey: key,
+            modelConfig: verified?.model_config || null,
+            ready: true,
+            notify: true,
+          });
+        } else if (!isStaticHost) {
+          await this.reloadFromBackend();
+        }
+        if (!silent) {
+          setTimeout(() => {
+            this.showOwnerPopover = false;
+          }, 300);
+        }
+        return true;
+      } catch (_) {
+        this.ownerAuth.authenticated = false;
+        this.ownerAuth.offline = true;
+        if (!silent) {
+          this.ownerAuth.note =
+            "Could not reach server. Check URL or wait for startup.";
+          this.ownerAuth.noteType = "error";
+        }
+        return false;
+      } finally {
+        this.ownerAuth.connecting = false;
+      }
+    },
+
+    async signInOwner() {
+      if (this.ownerAuth.connecting) return;
+      const targetUrl =
+        this.ownerAuth.backendUrl ||
+        this.ownerAuth.urlInput ||
+        this.ownerAuth.defaultUrl;
+      await this.connectOwnerBackend(targetUrl, this.ownerAuth.passwordInput, {
+        silent: false,
+        timeoutMs: 65000,
+      });
+    },
+
+    signOutOwner() {
+      const AUTH_KEY = "fineco_agent_owner_key_v1";
+      try {
+        window.localStorage.removeItem(AUTH_KEY);
+      } catch (_) {}
+
+      this.ownerAuth.authenticated = false;
+      this.ownerAuth.passwordInput = "";
+      this.ownerAuth.note = "Signed out.";
+      this.ownerAuth.noteType = "info";
+
+      if (typeof window.__FINECO_SET_API_BASE__ === "function") {
+        window.__FINECO_SET_API_BASE__(this.ownerAuth.backendUrl, {
+          accessKey: "",
+          ready: false,
+          notify: false,
+        });
+      }
+
+      // Reset loaded workspace state when leaving Owner Mode
+      this.disconnectSSE();
+      this.projects = [];
+      this.activeProjectId = "";
+      this.activeProject = null;
+      this.outline = null;
+      this.drafts = [];
+      this.bibtexEntries = [];
+      this.researchNotes = [];
+      this.criticLogs = [];
+      this.logs = [];
+      this.exports = {
+        pdf: false,
+        md: false,
+        bib: false,
+        typ: false,
+        tex: false,
+        latex_zip: false,
+        docx: false,
+      };
+      this.auditSummary = {
+        citations_verified: 0,
+        citations_total: 0,
+        rubric_match: null,
+        style_passed: null,
+      };
+      this.applyPreviewManifest(
+        { page_count: 0, version: "", pages: [], pdf_url: "", compile_ms: 0 },
+        "",
+      );
+      this.$nextTick(() => {
+        const inp = document.getElementById("owner-password-input");
+        if (inp) inp.focus();
+      });
+    },
+
+    async saveOwnerServerUrl() {
+      const next = this.normalizeOwnerBackendUrl(this.ownerAuth.urlInput);
+      if (!next) {
+        this.ownerAuth.note = "Enter a valid server URL.";
+        this.ownerAuth.noteType = "error";
+        return;
+      }
+      let savedKey = "";
+      try {
+        savedKey = String(
+          window.localStorage.getItem("fineco_agent_owner_key_v1") || "",
+        ).trim();
+      } catch (_) {}
+      const ok = await this.connectOwnerBackend(next, savedKey, {
+        silent: false,
+        timeoutMs: 65000,
+      });
+      if (ok) {
+        this.showToast("Server URL saved.", "success", 3000);
+      }
+    },
+
+    async useLocalOwnerServer() {
+      this.ownerAuth.urlInput = "http://127.0.0.1:8000";
+      let savedKey = "";
+      try {
+        savedKey = String(
+          window.localStorage.getItem("fineco_agent_owner_key_v1") || "",
+        ).trim();
+      } catch (_) {}
+      await this.connectOwnerBackend("http://127.0.0.1:8000", savedKey, {
+        silent: false,
+        timeoutMs: 4500,
+      });
+    },
+
+    async resetOwnerServerUrl() {
+      try {
+        window.localStorage.removeItem("fineco_agent_backend_url_v1");
+      } catch (_) {}
+      const fallback = this.ownerAuth.defaultUrl || window.location.origin;
+      this.ownerAuth.urlInput = fallback;
+      let savedKey = "";
+      try {
+        savedKey = String(
+          window.localStorage.getItem("fineco_agent_owner_key_v1") || "",
+        ).trim();
+      } catch (_) {}
+      await this.connectOwnerBackend(fallback, savedKey, {
+        silent: false,
+        timeoutMs: 65000,
+      });
     },
 
     async reloadFromBackend() {
@@ -5672,6 +6133,10 @@ function scholarApp() {
       }
       if (this.openDropdown) {
         this.openDropdown = null;
+        return;
+      }
+      if (this.showOwnerPopover) {
+        this.showOwnerPopover = false;
         return;
       }
       if (this.showStagePopover) {

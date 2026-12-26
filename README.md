@@ -178,18 +178,39 @@ flowchart LR
     G["GitHub Pages Portfolio\nleatuyrbertyk.github.io/fineco-agent"] -- "HTTPS + CORS + SSE" --> B["Docker Backend\nHugging Face Spaces / Render\nFastAPI + SQLite FTS5 + Typst + Pandoc"]
 ```
 
-### Cách 1: Deploy miễn phí lên Hugging Face Spaces (Docker — khuyến nghị, 16GB RAM)
+### Cách 1: Deploy miễn phí 1-click lên Render (`render.yaml` — khuyến nghị, không cần thẻ tín dụng)
 
-1. Tạo một Space mới trên [Hugging Face Spaces](https://huggingface.co/new-space) và chọn **SDK: Docker (Blank)**.
-2. Đẩy mã nguồn `FinEco-Agent` (có sẵn [`Dockerfile`](Dockerfile) đã cài sẵn Python 3.11, Typst CLI, Pandoc, Graphviz và font hỗ trợ tiếng Việt) lên Space.
-3. Trong **Space Settings → Variables and secrets**, thêm secret `GEMINI_API_KEY` (và tùy chọn `CORS_ORIGINS=https://leatuyrbertyk.github.io`).
-4. Sau khi Space chạy xong, lấy URL dạng `https://<user>-<space>.hf.space` và kết nối tại [`https://leatuyrbertyk.github.io/fineco-agent`](https://leatuyrbertyk.github.io/fineco-agent) (hoặc đặt làm mặc định trong `public/fineco-agent/config.js` của repo Portfolio).
+1. Mở [Render Blueprints](https://dashboard.render.com/blueprints) và kết nối repository `FinEco-Agent` (tự nhận diện [`render.yaml`](render.yaml) và [`Dockerfile`](Dockerfile) đã cài sẵn Python 3.11, Typst CLI, Pandoc, Graphviz và font tiếng Việt).
+2. Điền biến môi trường `GEMINI_API_KEY` và `APP_ACCESS_KEY` (mật khẩu chủ sở hữu để khóa toàn bộ `/api/*` khỏi người lạ; `CORS_ORIGINS` đã cấu hình sẵn cho `https://leatuyrbertyk.github.io`).
+3. Sau khi build xong, lấy URL dạng `https://fineco-agent-backend.onrender.com` và đặt làm mặc định trong `public/fineco-agent/config.js` của repo Portfolio.
+4. *Lưu ý:* Gói Free Web Service của Render miễn phí vĩnh viễn (750 giờ/tháng, không dùng Render Postgres nên không hết hạn sau 30 ngày), tự ngủ sau 15 phút không dùng và bật lại trong ~40–50 giây. Để **tự động giữ và đồng bộ toàn bộ dự án (`fineco_agent.db` + `workspace/`)** qua mỗi lần Render restart mà **không cần thẻ tín dụng**, cấu hình thêm **Supabase Storage** (1 GB miễn phí vĩnh viễn) bên dưới.
 
-### Cách 2: Deploy 1-click lên Render (`render.yaml`)
+### Lưu trữ vĩnh viễn miễn phí với Supabase Storage (1 GB, login GitHub, không cần thẻ)
 
-1. Mở [Render Blueprints](https://dashboard.render.com/blueprints) và kết nối repository `FinEco-Agent` (tự nhận diện [`render.yaml`](render.yaml)).
-2. Điền biến môi trường `GEMINI_API_KEY` khi được hỏi (`CORS_ORIGINS` đã được cấu hình sẵn cho `https://leatuyrbertyk.github.io`).
-3. Lấy URL dạng `https://<service>.onrender.com` và gắn vào trang `/fineco-agent` trên Portfolio.
+Khi cấu hình `SUPABASE_URL` và `SUPABASE_SECRET_KEY` (hoặc `SUPABASE_SERVICE_ROLE_KEY`) trên Render (và trong `.env` nếu muốn push/pull từ máy local):
+- **Khi Render khởi động:** tự động tải `fineco_agent.db` và toàn bộ `workspace/` từ private bucket `fineco-agent` về container.
+- **Trong lúc chạy:** tự động backup tăng dần (so khớp MD5, dùng `sqlite3.backup()` an toàn cho WAL) sau mỗi lần ghi, định kỳ mỗi `30s` và flush lần cuối khi container tắt (`SIGTERM`).
+- **Đẩy toàn bộ project cũ từ máy local lên cloud trong 1 lệnh:**
+  ```bash
+  make push-supabase   # Upload workspaces/ + scholar_agent.db lên Supabase Storage
+  make pull-supabase   # Tải bản mới nhất từ Supabase Storage về lại máy local
+  ```
+
+Các bước lấy khóa Supabase (~2 phút, không cần thẻ):
+1. Đăng nhập [supabase.com](https://supabase.com) bằng GitHub → **New project** (gói Free).
+2. Copy **Project URL** (`https://<project-ref>.supabase.co`) ở **Project Settings → Data API** (hoặc nhìn thanh địa chỉ `supabase.com/dashboard/project/<project-ref>/...`) → đặt làm `SUPABASE_URL`.
+3. Copy **Secret key** (`sb_secret_...`, *không* dùng Publishable key) ở **Project Settings → API Keys** → đặt làm `SUPABASE_SECRET_KEY`.
+4. Thêm 2 biến đó (cùng `APP_ACCESS_KEY`) vào **Render → Environment** (bucket private `fineco-agent` sẽ tự động được tạo nếu chưa có).
+*(Lưu ý: gói Free của Supabase sẽ tạm dừng project nếu hoàn toàn không có truy cập trong 7 ngày liên tiếp; mở dashboard bấm Restore 1 lần là hoạt động lại.)*
+
+### Cách 2: Deploy Docker trên VPS / Cloud khác (hoặc Hugging Face Spaces PRO)
+
+Bạn có thể chạy trực tiếp [`Dockerfile`](Dockerfile) trên bất kỳ máy chủ Docker nào (VPS, Fly.io, Railway, hoặc Hugging Face Spaces gói PRO):
+
+```bash
+docker build -t fineco-agent .
+docker run -p 7860:7860 -e GEMINI_API_KEY=... -e CORS_ORIGINS=https://leatuyrbertyk.github.io fineco-agent
+```
 
 ### Đồng bộ giao diện sang Portfolio sau khi chỉnh UI
 
@@ -218,6 +239,9 @@ Sau khi sao chép [`.env.example`](.env.example) thành `.env` và cấu hình t
 | `OPENAI_COMPAT_*` / `PROSE_WRITER_*` | _(trống)_                             | Provider OpenAI-compatible tùy chọn dùng cho viết văn hoặc dự phòng                                            |
 | `HOST` / `PORT`                      | `127.0.0.1` / `8000`                  | Địa chỉ và cổng máy chủ FastAPI (Docker mặc định `0.0.0.0` / `7860`)                                           |
 | `CORS_ORIGINS`                       | `https://leatuyrbertyk.github.io,...` | Danh sách origin được phép gọi API/SSE xuyên miền từ giao diện tĩnh GitHub Pages (cách nhau bởi dấu phẩy)      |
+| `APP_ACCESS_KEY`                     | _(trống)_                             | Mật khẩu chủ sở hữu khóa toàn bộ `/api/*` (Bearer token / `?access_key=`) khi deploy công khai trên cloud      |
+| `SUPABASE_URL` / `SUPABASE_SECRET_KEY` | _(trống)_                     | Thông tin Supabase Storage (`sb_secret_...` hoặc legacy `service_role`) để đồng bộ tự động `fineco_agent.db` + `workspace/` |
+| `SUPABASE_BUCKET`                    | `fineco-agent`                        | Tên private bucket Supabase dùng lưu `fineco_agent.db` + `workspace/`                                          |
 
 > Bạn cũng có thể cập nhật API key và cấu hình model trực tiếp trên giao diện **Settings** của Web UI, được lưu vào SQLite cục bộ, ưu tiên cao hơn `.env`.
 
@@ -238,6 +262,8 @@ make eval          # Run offline regression evaluation (k=3)
 make mcp-stdio     # Start MCP Server via protocol stdio
 make mcp-http      # Start MCP Server via streamable_http (default port :8765)
 make sync-portfolio # Render static Web UI bundle into ../portfolio/public/fineco-agent/workbench
+make push-supabase  # Upload local SQLite DB & workspaces/ to Supabase Storage
+make pull-supabase  # Download latest SQLite DB & workspaces/ from Supabase Storage
 make check-syntax  # Check syntax of all Python source code
 make clean         # Delete __pycache__ and test cache
 ```

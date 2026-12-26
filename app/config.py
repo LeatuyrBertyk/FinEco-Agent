@@ -250,6 +250,51 @@ class Settings(BaseSettings):
         default=DEFAULT_CORS_ORIGINS,
         validation_alias=AliasChoices("CORS_ORIGINS", "cors_origins"),
     )
+    app_access_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("APP_ACCESS_KEY", "app_access_key"),
+    )
+
+    # Optional Supabase Storage persistent sync (1 GB free, GitHub login, no credit card)
+    supabase_sync_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("SUPABASE_SYNC_ENABLED", "supabase_sync_enabled"),
+    )
+    supabase_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("SUPABASE_URL", "supabase_url"),
+    )
+    supabase_service_role_key: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "SUPABASE_SERVICE_ROLE_KEY",
+            "SUPABASE_SECRET_KEY",
+            "supabase_service_role_key",
+        ),
+    )
+    supabase_bucket: str = Field(
+        default="fineco-agent",
+        validation_alias=AliasChoices("SUPABASE_BUCKET", "supabase_bucket"),
+    )
+    supabase_prefix: str = Field(
+        default="",
+        validation_alias=AliasChoices("SUPABASE_PREFIX", "supabase_prefix"),
+    )
+    supabase_db_key: str = Field(
+        default="fineco_agent.db",
+        validation_alias=AliasChoices("SUPABASE_DB_KEY", "supabase_db_key"),
+    )
+    supabase_workspace_folder: str = Field(
+        default="workspace",
+        validation_alias=AliasChoices("SUPABASE_WORKSPACE_FOLDER", "supabase_workspace_folder"),
+    )
+    supabase_sync_interval_sec: float = Field(
+        default=30.0,
+        ge=5.0,
+        validation_alias=AliasChoices(
+            "SUPABASE_SYNC_INTERVAL_SEC", "supabase_sync_interval_sec"
+        ),
+    )
 
     base_dir: Path = Field(default=PROJECT_ROOT)
     workspaces_dir: Path = Field(
@@ -435,6 +480,16 @@ class Settings(BaseSettings):
         return "openai_compat" if self.has_external_prose_writer else "gemini"
 
     @property
+    def resolved_app_access_key(self) -> str:
+        """Return optional owner access key protecting `/api/*` when deployed publicly."""
+        return (self.app_access_key or "").strip()
+
+    @property
+    def is_owner_auth_enabled(self) -> bool:
+        """Return True when `APP_ACCESS_KEY` is configured."""
+        return bool(self.resolved_app_access_key)
+
+    @property
     def resolved_cors_origins(self) -> list[str]:
         """Return deduplicated allowed CORS origins for cross-origin static frontends (e.g. GitHub Pages)."""
         raw = (self.cors_origins or "").strip()
@@ -452,6 +507,21 @@ class Settings(BaseSettings):
                 seen.add(cleaned)
                 origins.append(cleaned)
         return origins
+
+    @property
+    def resolved_supabase_url(self) -> str:
+        """Return normalized Supabase project URL (no trailing slash)."""
+        return (self.supabase_url or "").strip().rstrip("/")
+
+    @property
+    def has_supabase_sync_config(self) -> bool:
+        """Return True when Supabase Storage persistent sync is enabled and configured."""
+        return bool(
+            self.supabase_sync_enabled
+            and self.resolved_supabase_url
+            and (self.supabase_service_role_key or "").strip()
+            and (self.supabase_bucket or "").strip()
+        )
 
     @property
     def resolved_workspaces_dir(self) -> Path:

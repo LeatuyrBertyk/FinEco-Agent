@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import html
 import io
 import json
@@ -145,6 +146,7 @@ from app.services.research import (
     parse_bibtex_entries,
     save_research_notes,
 )
+from app.services.supabase_sync import SupabaseStorageClient, SupabaseStorageSync
 from app.services.skill_manager import (
     AutoSkillExtractor,
     SkillManager,
@@ -1186,10 +1188,38 @@ def create_app(
     google_docs_service: GoogleDocsService | None = None,
     llm_client: LLMClient | None = None,
     nine_router_http_client: Any | None = None,
+    storage_sync: SupabaseStorageSync | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     cfg = settings or get_settings()
     database = db or Database(cfg.resolved_database_path)
+    if storage_sync is not None:
+        active_storage_sync = storage_sync
+    elif cfg.has_supabase_sync_config:
+        supa_client = SupabaseStorageClient(
+            supabase_url=cfg.resolved_supabase_url,
+            service_role_key=cfg.supabase_service_role_key,
+            bucket=cfg.supabase_bucket,
+        )
+        active_storage_sync = SupabaseStorageSync(
+            db_path=cfg.resolved_database_path,
+            workspaces_dir=cfg.resolved_workspaces_dir,
+            client=supa_client,
+            prefix=cfg.supabase_prefix,
+            db_key_name=cfg.supabase_db_key,
+            workspace_folder=cfg.supabase_workspace_folder,
+            sync_interval_sec=cfg.supabase_sync_interval_sec,
+        )
+    else:
+        active_storage_sync = SupabaseStorageSync(
+            db_path=cfg.resolved_database_path,
+            workspaces_dir=cfg.resolved_workspaces_dir,
+            client=None,
+            prefix=cfg.supabase_prefix,
+            db_key_name=cfg.supabase_db_key,
+            workspace_folder=cfg.supabase_workspace_folder,
+            sync_interval_sec=cfg.supabase_sync_interval_sec,
+        )
     active_orchestrator = orchestrator or PipelineOrchestrator(
         db=database,
         settings=cfg,
@@ -1358,6 +1388,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         cfg.resolved_workspaces_dir.mkdir(parents=True, exist_ok=True)
+        if active_storage_sync.enabled:
+            await asyncio.to_thread(active_storage_sync.restore_all_sync)
         _hydrate_persisted_settings()
         try:
             recovered = database.reconcile_workspaces(cfg.resolved_workspaces_dir)
@@ -1373,6 +1405,8 @@ def create_app(
             ensure_academic_reference_docx(settings=cfg)
         except Exception as exc:
             logger.warning("Could not pre-generate academic_reference.docx: %s", exc)
+        if active_storage_sync.enabled:
+            active_storage_sync.start_periodic_sync()
         try:
             yield
         finally:
@@ -1382,6 +1416,8 @@ def create_app(
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
             running_tasks.clear()
+            if active_storage_sync.enabled:
+                await active_storage_sync.stop_and_flush()
 
     application = FastAPI(
         title=APP_NAME,
@@ -1390,6 +1426,55 @@ def create_app(
         lifespan=lifespan,
     )
 
+    application.state.settings = cfg
+    application.state.db = database
+    application.state.orchestrator = active_orchestrator
+    application.state.llm_client = model_discovery_client
+    application.state.google_docs_service = active_google_docs
+    application.state.running_tasks = running_tasks
+    application.state.storage_sync = active_storage_sync
+
+    @application.middleware("http")
+    async def owner_access_key_middleware(request: Request, call_next: Any) -> Response:
+        expected_key = cfg.resolved_app_access_key
+        if (
+            not expected_key
+            or request.method == "OPTIONS"
+            or not request.url.path.startswith("/api/")
+            or request.url.path == "/api/auth/google/callback"
+        ):
+            return await call_next(request)
+
+        provided = ""
+        auth_header = request.headers.get("authorization", "").strip()
+        if auth_header.lower().startswith("bearer "):
+            provided = auth_header[7:].strip()
+        if not provided:
+            provided = request.headers.get("x-access-key", "").strip()
+        if not provided:
+            provided = request.query_params.get("access_key", "").strip()
+
+        if not provided or not hmac.compare_digest(provided, expected_key):
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={"detail": "Owner access key required."},
+            )
+        return await call_next(request)
+
+    @application.middleware("http")
+    async def storage_post_write_sync_middleware(request: Request, call_next: Any) -> Response:
+        response = await call_next(request)
+        if (
+            active_storage_sync.enabled
+            and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and request.url.path.startswith("/api/")
+            and request.url.path != "/api/storage/sync"
+            and response.status_code < 400
+        ):
+            active_storage_sync.schedule_sync(delay_sec=2.0)
+        return response
+
+    # Register CORSMiddleware LAST so it wraps auth & sync middlewares (ensuring CORS headers even on 401).
     cors_origins = cfg.resolved_cors_origins
     if cors_origins:
         application.add_middleware(
@@ -1400,13 +1485,6 @@ def create_app(
             allow_headers=["*"],
             expose_headers=["Content-Disposition"],
         )
-
-    application.state.settings = cfg
-    application.state.db = database
-    application.state.orchestrator = active_orchestrator
-    application.state.llm_client = model_discovery_client
-    application.state.google_docs_service = active_google_docs
-    application.state.running_tasks = running_tasks
 
     cfg.static_dir.mkdir(parents=True, exist_ok=True)
     application.mount(
@@ -1613,6 +1691,8 @@ def create_app(
                 current = running_tasks.get(project_id)
                 if current is asyncio.current_task():
                     running_tasks.pop(project_id, None)
+                if active_storage_sync.enabled:
+                    active_storage_sync.schedule_sync(delay_sec=0.5)
 
         task = asyncio.create_task(_runner(), name=f"pipeline-{project_id}")
         running_tasks[project_id] = task
@@ -1649,16 +1729,52 @@ def create_app(
 
     @application.get("/health")
     def health_check() -> dict[str, Any]:
-        return {
+        auth_required = cfg.is_owner_auth_enabled
+        payload: dict[str, Any] = {
             "status": "ok",
             "app": APP_NAME,
             "version": "1.0.0",
             "phase": "5",
+            "auth_required": auth_required,
+            "typst_available": find_typst_binary() is not None,
+            "pandoc_available": bool(shutil.which("pandoc")),
+            "xelatex_available": bool(shutil.which("xelatex")),
+            "storage_sync": (
+                {"enabled": active_storage_sync.enabled, "provider": "supabase"}
+                if auth_required
+                else active_storage_sync.status_dict()
+            ),
+        }
+        if not auth_required:
+            payload["model_config"] = cfg.get_model_config_dict()
+        return payload
+
+    @application.get("/api/auth/verify")
+    def verify_owner_access() -> dict[str, Any]:
+        """Verify owner access key (protected by `owner_access_key_middleware`) and return runtime metadata."""
+        return {
+            "authenticated": True,
+            "auth_required": cfg.is_owner_auth_enabled,
+            "app": APP_NAME,
+            "version": "1.0.0",
             "typst_available": find_typst_binary() is not None,
             "pandoc_available": bool(shutil.which("pandoc")),
             "xelatex_available": bool(shutil.which("xelatex")),
             "model_config": cfg.get_model_config_dict(),
+            "storage_sync": active_storage_sync.status_dict(),
         }
+
+    @application.post("/api/storage/sync")
+    async def trigger_storage_sync() -> dict[str, Any]:
+        """Trigger an immediate Supabase Storage sync of `fineco_agent.db` and `workspace/`."""
+        if not active_storage_sync.enabled:
+            return {
+                "synced": False,
+                "reason": "supabase_disabled",
+                "status": active_storage_sync.status_dict(),
+            }
+        result = await asyncio.to_thread(active_storage_sync.sync_all_sync)
+        return {**result, "status": active_storage_sync.status_dict()}
 
     # ------------------------------------------------------------------
     # Dynamic Gemini Model Discovery & Runtime Model Settings

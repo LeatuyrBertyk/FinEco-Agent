@@ -16,6 +16,8 @@ services:
         value: "https://leatuyrbertyk.github.io,http://localhost:4321,http://127.0.0.1:4321"
       - key: GEMINI_API_KEY
         sync: false
+      - key: APP_ACCESS_KEY
+        sync: false
       - key: MODEL_FAST
         value: "gemini-2.5-flash"
       - key: MODEL_SMART
@@ -24,3 +26,16 @@ services:
         value: "gemini-2.5-flash"
       - key: MODEL_FALLBACKS
         value: "gemini-2.5-flash,gemini-2.5-flash-lite"
+      # Optional Supabase Storage persistent sync (1 GB free, GitHub login, no credit card)
+      - key: SUPABASE_SYNC_ENABLED
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: "fineco-agent"
+      - key: SUPABASE_DB_KEY
+        value: "fineco_agent.db"
+      - key: SUPABASE_WORKSPACE_FOLDER
+        value: "workspace"

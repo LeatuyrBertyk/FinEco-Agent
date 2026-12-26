@@ -396,7 +396,9 @@ def test_editor_normalize_text_upload_figure_and_split_editor_ui_markup(tmp_path
         assert "split-editor-section-dropdown" in html_doc
         assert "split-editor-textarea" in html_doc
         assert "split-editor-resizer" in html_doc
-        assert "split-editor-pdf-iframe" in html_doc
+        assert "typst-preview-editor" in html_doc
+        assert "split-editor-pdf-iframe" not in html_doc
+        assert "<iframe" not in html_doc
         assert "split-editor-export-docx-btn" not in html_doc
         assert "Save &amp; Compile PDF (Ctrl+S)" not in html_doc
         assert "'Save & Compile PDF'" in html_doc

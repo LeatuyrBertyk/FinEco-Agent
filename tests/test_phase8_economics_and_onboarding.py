@@ -512,7 +512,8 @@ def test_docx_export_contains_tables_embedded_charts_and_document_view_ui(
     assert "More Formats" in index_html
     assert "PDF PREVIEW" not in index_html
     assert "pdf-preview-toolbar" in index_html
-    assert "pdf-preview-iframe" in index_html
+    assert "typst-preview-main" in index_html
+    assert "<iframe" not in index_html
     assert "api-key-setup-modal" in index_html
     assert ".xlsx,.csv" in index_html
 

@@ -36,16 +36,292 @@ const RUNNING_STAGES = new Set([
   "EXPORTING",
 ]);
 
-const PANE_STORAGE_KEY = "fineco_agent_pane_widths_v2";
-const SPLIT_EDITOR_STORAGE_KEY = "fineco_split_editor_left_pct_v1";
-const DEFAULT_PANE_WIDTHS = { left: 292, center: 520 };
+const PANE_STORAGE_KEY = "fineco_agent_pane_widths_v4";
+const SPLIT_EDITOR_STORAGE_KEY = "fineco_split_editor_left_pct_v2";
+const DEFAULT_LEFT_WIDTH = 248;
+const DEFAULT_CENTER_RATIO = 0.36;
+const DEFAULT_SPLIT_EDITOR_LEFT_PCT = 52;
+const DEFAULT_PANE_WIDTHS = { left: DEFAULT_LEFT_WIDTH, center: 420 };
 const PANE_LIMITS = {
-  leftMin: 260,
-  leftMax: 440,
-  centerMin: 360,
-  centerMax: 740,
-  rightMin: 320,
+  leftMin: 228,
+  leftMax: 400,
+  centerMin: 320,
+  centerMax: 760,
+  rightMin: 460,
 };
+
+function typstPreviewViewer(config = {}) {
+  return {
+    viewerId: config.viewerId || "main",
+    mode: config.mode || "main",
+    projectId: "",
+    pages: [],
+    pageCount: 0,
+    version: "",
+    pdfUrl: "",
+    compileMs: 0,
+    currentPage: 1,
+    pageInput: "1",
+    zoomMode: "fit",
+    zoom: 1.0,
+    expanded: false,
+    twoPageMode: false,
+    _observer: null,
+    _visibilityMap: {},
+    _isProgrammaticScroll: false,
+    _programmaticTimer: null,
+    _onPreviewUpdated: null,
+    _onCollapseAll: null,
+
+    init() {
+      const initial = this.previewManifest;
+      if (initial && (initial.project_id || (initial.pages && initial.pages.length))) {
+        this.applyManifest(initial, { forceReset: true });
+      }
+
+      this._onPreviewUpdated = (evt) => {
+        if (evt && evt.detail) {
+          this.applyManifest(evt.detail);
+        }
+      };
+      this._onCollapseAll = () => {
+        if (this.expanded) {
+          this.setExpanded(false);
+        }
+      };
+      window.addEventListener("fineco-preview-updated", this._onPreviewUpdated);
+      window.addEventListener("fineco-preview-collapse-all", this._onCollapseAll);
+
+      this.$nextTick(() => {
+        this.setupIntersectionObserver();
+      });
+    },
+
+    destroy() {
+      if (this._observer) {
+        this._observer.disconnect();
+        this._observer = null;
+      }
+      if (this._programmaticTimer) {
+        clearTimeout(this._programmaticTimer);
+        this._programmaticTimer = null;
+      }
+      if (this._onPreviewUpdated) {
+        window.removeEventListener("fineco-preview-updated", this._onPreviewUpdated);
+      }
+      if (this._onCollapseAll) {
+        window.removeEventListener("fineco-preview-collapse-all", this._onCollapseAll);
+      }
+    },
+
+    get hasPages() {
+      return Array.isArray(this.pages) && this.pages.length > 0;
+    },
+
+    get zoomLabel() {
+      if (this.zoomMode === "fit") return "Fit";
+      return `${Math.round(this.zoom * 100)}%`;
+    },
+
+    get pageFrameStyle() {
+      if (this.zoomMode === "fit") return {};
+      const pct = Math.round(this.zoom * 100);
+      return { width: `${pct}%`, maxWidth: "none" };
+    },
+
+    applyManifest(manifest, { forceReset = false } = {}) {
+      const nextProjectId = String(manifest?.project_id || "");
+      const nextPages = Array.isArray(manifest?.pages) ? [...manifest.pages] : [];
+      const nextCount = Number(manifest?.page_count || nextPages.length || 0);
+      const nextVersion = String(manifest?.version || "");
+      const nextPdfUrl = String(manifest?.pdf_url || "");
+      const nextCompileMs = Number(manifest?.compile_ms || 0);
+
+      const stage = this.$refs.stage;
+      const sameProject =
+        !forceReset &&
+        Boolean(nextProjectId) &&
+        nextProjectId === this.projectId &&
+        this.pages.length > 0;
+
+      const savedScrollTop = sameProject && stage ? stage.scrollTop : 0;
+      const savedScrollLeft = sameProject && stage ? stage.scrollLeft : 0;
+      const savedPage = sameProject ? this.currentPage : 1;
+
+      this.projectId = nextProjectId;
+      this.pages = nextPages;
+      this.pageCount = nextCount;
+      this.version = nextVersion;
+      this.pdfUrl = nextPdfUrl;
+      this.compileMs = nextCompileMs;
+
+      if (!sameProject) {
+        this.currentPage = 1;
+        this.pageInput = "1";
+      } else {
+        const clampedPage = Math.max(1, Math.min(savedPage, Math.max(1, nextCount)));
+        this.currentPage = clampedPage;
+        this.pageInput = String(clampedPage);
+      }
+
+      this.$nextTick(() => {
+        this.setupIntersectionObserver();
+        const stageEl = this.$refs.stage;
+        if (!stageEl) return;
+        if (!sameProject) {
+          stageEl.scrollTop = 0;
+          stageEl.scrollLeft = 0;
+          return;
+        }
+        const restoreScroll = () => {
+          const maxScroll = Math.max(0, stageEl.scrollHeight - stageEl.clientHeight);
+          stageEl.scrollTop = Math.min(savedScrollTop, maxScroll);
+          stageEl.scrollLeft = savedScrollLeft;
+        };
+        restoreScroll();
+        window.requestAnimationFrame(restoreScroll);
+      });
+    },
+
+    setupIntersectionObserver() {
+      if (this._observer) {
+        this._observer.disconnect();
+        this._observer = null;
+      }
+      this._visibilityMap = {};
+
+      const stage = this.$refs.stage;
+      if (!stage || !this.hasPages || typeof IntersectionObserver === "undefined") {
+        return;
+      }
+
+      const frames = stage.querySelectorAll("[data-page-num]");
+      if (!frames.length) return;
+
+      this._observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const pageNum = Number(entry.target.getAttribute("data-page-num") || 0);
+            if (pageNum > 0) {
+              this._visibilityMap[pageNum] = entry.isIntersecting
+                ? entry.intersectionRatio
+                : 0;
+            }
+          }
+          if (this._isProgrammaticScroll) return;
+
+          let bestPage = this.currentPage;
+          let bestRatio = -1;
+          for (const [k, ratio] of Object.entries(this._visibilityMap)) {
+            const num = Number(k);
+            if (ratio > bestRatio || (ratio === bestRatio && ratio > 0 && num < bestPage)) {
+              bestRatio = ratio;
+              bestPage = num;
+            }
+          }
+          if (bestRatio > 0 && bestPage !== this.currentPage) {
+            this.currentPage = bestPage;
+            this.pageInput = String(bestPage);
+          }
+        },
+        {
+          root: stage,
+          threshold: [0, 0.1, 0.25, 0.5, 0.75, 1.0],
+        },
+      );
+
+      frames.forEach((el) => this._observer.observe(el));
+    },
+
+    goToPage(rawNum) {
+      if (!this.hasPages) return;
+      const total = Math.max(1, this.pageCount);
+      const parsed = Math.max(1, Math.min(total, Number.parseInt(rawNum, 10) || 1));
+      this.currentPage = parsed;
+      this.pageInput = String(parsed);
+
+      const stage = this.$refs.stage;
+      if (!stage) return;
+      const target = stage.querySelector(`[data-page-num="${parsed}"]`);
+      if (!target) return;
+
+      this._isProgrammaticScroll = true;
+      if (this._programmaticTimer) {
+        clearTimeout(this._programmaticTimer);
+      }
+      const targetTop = Math.max(0, target.offsetTop - 10);
+      stage.scrollTo({ top: targetTop, behavior: "smooth" });
+      this._programmaticTimer = setTimeout(() => {
+        this._isProgrammaticScroll = false;
+      }, 420);
+    },
+
+    prevPage() {
+      if (this.currentPage > 1) {
+        this.goToPage(this.currentPage - 1);
+      }
+    },
+
+    nextPage() {
+      if (this.currentPage < this.pageCount) {
+        this.goToPage(this.currentPage + 1);
+      }
+    },
+
+    commitPageInput() {
+      const parsed = Number.parseInt(String(this.pageInput || "").trim(), 10);
+      if (Number.isNaN(parsed)) {
+        this.pageInput = String(this.currentPage);
+        return;
+      }
+      this.goToPage(parsed);
+    },
+
+    setFitWidth() {
+      this.zoomMode = "fit";
+      this.zoom = 1.0;
+    },
+
+    zoomIn() {
+      this.zoomMode = "custom";
+      this.zoom = Math.min(2.2, Math.round((this.zoom + 0.15) * 100) / 100);
+    },
+
+    zoomOut() {
+      this.zoomMode = "custom";
+      this.zoom = Math.max(0.5, Math.round((this.zoom - 0.15) * 100) / 100);
+    },
+
+    toggleExpand() {
+      this.setExpanded(!this.expanded);
+    },
+
+    setExpanded(flag) {
+      const next = Boolean(flag);
+      if (this.expanded === next) return;
+      this.expanded = next;
+      if (!next) {
+        this.twoPageMode = false;
+      }
+      window.dispatchEvent(
+        new CustomEvent("fineco-preview-expand-state", {
+          detail: { viewerId: this.viewerId, expanded: next },
+        }),
+      );
+      this.$nextTick(() => {
+        this.setupIntersectionObserver();
+      });
+    },
+
+    toggleTwoPage() {
+      if (!this.expanded) return;
+      this.twoPageMode = !this.twoPageMode;
+      this.$nextTick(() => {
+        this.setupIntersectionObserver();
+      });
+    },
+  };
+}
 
 function defaultProfileObject() {
   return {
@@ -232,7 +508,7 @@ function scholarApp() {
       isNormalizing: false,
       isRefining: false,
       isUploadingFigure: false,
-      leftPct: 58,
+      leftPct: DEFAULT_SPLIT_EDITOR_LEFT_PCT,
       resizing: false,
       _resizeCleanup: null,
       pdfUrl: "",
@@ -444,6 +720,15 @@ function scholarApp() {
     showStagePopover: false,
     pdfCacheBust: Date.now(),
     isRefreshingPdf: false,
+    previewManifest: {
+      project_id: "",
+      page_count: 0,
+      version: "",
+      pages: [],
+      pdf_url: "",
+      compile_ms: 0,
+    },
+    expandedPreviewViewers: {},
 
     // Left Sidebar Initial Prompt card state
     isPromptExpanded: false,
@@ -455,6 +740,7 @@ function scholarApp() {
     // Resizable 3-column split-pane state
     isDesktop: typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
     paneWidths: { ...DEFAULT_PANE_WIDTHS },
+    paneCenterRatio: DEFAULT_CENTER_RATIO,
     resizingPane: null, // null | 'left' | 'center'
     _resizeCleanup: null,
     isRunning: false,
@@ -518,6 +804,14 @@ function scholarApp() {
 
     async init() {
       this.initSplitPanes();
+      window.addEventListener("fineco-preview-expand-state", (evt) => {
+        const vid = evt?.detail?.viewerId;
+        if (!vid) return;
+        this.expandedPreviewViewers = {
+          ...this.expandedPreviewViewers,
+          [vid]: Boolean(evt.detail.expanded),
+        };
+      });
       await Promise.all([
         this.loadApiKeyStatus(true),
         this.loadProjects(),
@@ -947,6 +1241,11 @@ function scholarApp() {
       this.isPromptExpanded = false;
       this.isEditingPrompt = false;
       this.promptEditBuffer = "";
+      window.dispatchEvent(new CustomEvent("fineco-preview-collapse-all"));
+      this.applyPreviewManifest(
+        { page_count: 0, version: "", pages: [], pdf_url: "", compile_ms: 0 },
+        projectId,
+      );
       window.localStorage.setItem("scholaragent_active_project", projectId);
 
       await this.hydrateProjectState(projectId);
@@ -1045,9 +1344,20 @@ function scholarApp() {
           this.projects[idx] = data.project;
         }
 
-        // Refresh PDF cache-bust when compiled PDF is available
-        if (this.exports.pdf) {
+        // Sync Typst SVG preview manifest (auto-fetches if compiled artifacts exist without SVGs yet)
+        if (data.preview && typeof data.preview === "object") {
+          this.applyPreviewManifest(data.preview, projectId);
+        } else {
+          this.applyPreviewManifest(
+            { page_count: 0, version: "", pages: [], pdf_url: "", compile_ms: 0 },
+            projectId,
+          );
+        }
+        if (this.exports.pdf || this.exports.typ) {
           this.pdfCacheBust = Date.now();
+          if (!(data.preview && Array.isArray(data.preview.pages) && data.preview.pages.length > 0)) {
+            this.fetchPreviewManifest(projectId);
+          }
         }
 
         this.$nextTick(() => {
@@ -2609,9 +2919,9 @@ function scholarApp() {
     clampSplitEditorLeftPct(rawPct) {
       const root = document.getElementById("split-editor-body");
       const totalWidth = root?.clientWidth || window.innerWidth || 1440;
-      const minPct = Math.min(68, Math.max(36, (520 / totalWidth) * 100));
-      const maxPct = Math.min(75, ((totalWidth - 320) / totalWidth) * 100);
-      const val = Number(rawPct) || 58;
+      const minPct = Math.min(68, Math.max(32, (420 / totalWidth) * 100));
+      const maxPct = Math.min(75, ((totalWidth - 360) / totalWidth) * 100);
+      const val = Number(rawPct) || DEFAULT_SPLIT_EDITOR_LEFT_PCT;
       return Math.round(Math.max(minPct, Math.min(maxPct, val)) * 10) / 10;
     },
 
@@ -2621,7 +2931,7 @@ function scholarApp() {
         return;
       }
 
-      // Restore persisted split width
+      // Restore persisted split width (default 52% Edit / 48% Preview)
       try {
         const savedPct = window.localStorage.getItem(SPLIT_EDITOR_STORAGE_KEY);
         if (savedPct) {
@@ -2629,10 +2939,10 @@ function scholarApp() {
             parseFloat(savedPct),
           );
         } else {
-          this.splitEditor.leftPct = 58;
+          this.splitEditor.leftPct = DEFAULT_SPLIT_EDITOR_LEFT_PCT;
         }
       } catch {
-        this.splitEditor.leftPct = 58;
+        this.splitEditor.leftPct = DEFAULT_SPLIT_EDITOR_LEFT_PCT;
       }
 
       this.splitEditor.loading = true;
@@ -2682,6 +2992,11 @@ function scholarApp() {
         this.splitEditor.pdfUrl = data.pdf_url || "";
         this.splitEditor.hasMd = Boolean(data.has_md);
         this.splitEditor.hasDocx = Boolean(data.has_docx);
+        if (data.preview && typeof data.preview === "object") {
+          this.applyPreviewManifest(data.preview, this.activeProjectId);
+        } else if (data.has_pdf) {
+          this.fetchPreviewManifest(this.activeProjectId);
+        }
 
         const buffers = {};
         const savedBuffers = {};
@@ -2723,6 +3038,13 @@ function scholarApp() {
         this.$nextTick(() => {
           const ta = document.getElementById("split-editor-textarea");
           if (ta) ta.focus();
+          if (this.previewManifest && this.previewManifest.pages?.length) {
+            window.dispatchEvent(
+              new CustomEvent("fineco-preview-updated", {
+                detail: { ...this.previewManifest },
+              }),
+            );
+          }
         });
       } catch (err) {
         console.error(err);
@@ -3253,10 +3575,6 @@ function scholarApp() {
 
       this.splitEditor.resizing = true;
       document.body.classList.add("is-resizing-panes");
-      const iframe = document.getElementById("split-editor-pdf-iframe");
-      if (iframe) {
-        iframe.style.pointerEvents = "none";
-      }
 
       const onMouseMove = (moveEvt) => {
         const dx = moveEvt.clientX - startX;
@@ -3270,10 +3588,6 @@ function scholarApp() {
         window.removeEventListener("mouseup", cleanup);
         window.removeEventListener("blur", cleanup);
         document.body.classList.remove("is-resizing-panes");
-        const pdfEl = document.getElementById("split-editor-pdf-iframe");
-        if (pdfEl) {
-          pdfEl.style.pointerEvents = "";
-        }
         this.splitEditor.resizing = false;
         this.splitEditor._resizeCleanup = null;
         try {
@@ -3293,7 +3607,9 @@ function scholarApp() {
     },
 
     resetSplitEditorWidth() {
-      this.splitEditor.leftPct = this.clampSplitEditorLeftPct(58);
+      this.splitEditor.leftPct = this.clampSplitEditorLeftPct(
+        DEFAULT_SPLIT_EDITOR_LEFT_PCT,
+      );
       try {
         window.localStorage.setItem(
           SPLIT_EDITOR_STORAGE_KEY,
@@ -3577,8 +3893,11 @@ function scholarApp() {
           this.splitEditor.figures = Array.isArray(data.figures)
             ? data.figures
             : this.splitEditor.figures;
-          if (data.pdf_url) {
-            this.reloadSplitEditorPdfPreservingHash(data.pdf_url);
+          if (data.preview && typeof data.preview === "object") {
+            this.applyPreviewManifest(data.preview, this.activeProjectId);
+          } else if (data.pdf_url) {
+            this.splitEditor.pdfUrl = data.pdf_url;
+            this.fetchPreviewManifest(this.activeProjectId);
           }
           // Sync updated image path in current section if not dirty
           const updatedSec = (data.sections || []).find(
@@ -3776,20 +4095,7 @@ function scholarApp() {
 
     reloadSplitEditorPdfPreservingHash(newPdfUrl) {
       if (!newPdfUrl) return;
-      let existingHash = "";
-      try {
-        const iframe = document.getElementById("split-editor-pdf-iframe");
-        if (iframe && iframe.contentWindow && iframe.contentWindow.location) {
-          existingHash = iframe.contentWindow.location.hash || "";
-        }
-      } catch {
-        // Cross-origin or PDF viewer frame restriction — fallback to current url hash
-      }
-      if (!existingHash && this.splitEditor.pdfUrl.includes("#")) {
-        existingHash = "#" + this.splitEditor.pdfUrl.split("#").slice(1).join("#");
-      }
-      const baseNew = newPdfUrl.split("#")[0];
-      this.splitEditor.pdfUrl = existingHash ? `${baseNew}${existingHash}` : baseNew;
+      this.splitEditor.pdfUrl = String(newPdfUrl).split("#")[0];
     },
 
     async saveSplitEditorSection() {
@@ -3848,8 +4154,11 @@ function scholarApp() {
           this.splitEditor.hasDocx = Boolean(data.exports.docx);
         }
         this.pdfCacheBust = Date.now();
-        if (data.pdf_url) {
-          this.reloadSplitEditorPdfPreservingHash(data.pdf_url);
+        if (data.preview && typeof data.preview === "object") {
+          this.applyPreviewManifest(data.preview, this.activeProjectId);
+        } else if (data.pdf_url) {
+          this.splitEditor.pdfUrl = data.pdf_url;
+          await this.fetchPreviewManifest(this.activeProjectId);
         }
 
         this.showToast(
@@ -4766,22 +5075,81 @@ function scholarApp() {
       );
     },
 
-    refreshPreview() {
-      if (!this.activeProjectId || !this.exports.pdf) return;
+    applyPreviewManifest(manifest, projectId = this.activeProjectId) {
+      const normalized = {
+        project_id: String(projectId || manifest?.project_id || ""),
+        page_count: Number(manifest?.page_count || (Array.isArray(manifest?.pages) ? manifest.pages.length : 0)),
+        version: String(manifest?.version || ""),
+        pages: Array.isArray(manifest?.pages) ? [...manifest.pages] : [],
+        pdf_url: String(manifest?.pdf_url || ""),
+        compile_ms: Number(manifest?.compile_ms || 0),
+      };
+      this.previewManifest = normalized;
+      if (normalized.pdf_url) {
+        this.splitEditor.pdfUrl = normalized.pdf_url;
+      }
+      window.dispatchEvent(
+        new CustomEvent("fineco-preview-updated", { detail: normalized }),
+      );
+    },
+
+    async fetchPreviewManifest(
+      projectId = this.activeProjectId,
+      { forceRefresh = false } = {},
+    ) {
+      if (!projectId) return null;
+      try {
+        const qs = forceRefresh ? "?refresh=true" : "";
+        const res = await fetch(
+          `/api/projects/${encodeURIComponent(projectId)}/preview/manifest${qs}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) return null;
+        const data = await res.json();
+        this.applyPreviewManifest(data, projectId);
+        return data;
+      } catch (err) {
+        console.warn("Unable to load Typst SVG preview manifest:", err);
+        return null;
+      }
+    },
+
+    async refreshPreview() {
+      if (!this.activeProjectId || (!this.exports.pdf && !this.exports.typ)) {
+        return;
+      }
       this.isRefreshingPdf = true;
       this.pdfCacheBust = Date.now();
-      const iframe = document.getElementById("pdf-preview-iframe");
-      if (iframe) {
-        iframe.src = this.pdfIframeSrc;
+      try {
+        await this.fetchPreviewManifest(this.activeProjectId, {
+          forceRefresh: true,
+        });
+      } finally {
+        setTimeout(() => {
+          this.isRefreshingPdf = false;
+        }, 250);
       }
-      setTimeout(() => {
-        this.isRefreshingPdf = false;
-      }, 500);
     },
 
     // -----------------------------------------------------------------
-    // Resizable 3-Column Split Panes (localStorage + iframe pointer lock)
+    // Resizable 3-Column Split Panes (localStorage + proportional default)
     // -----------------------------------------------------------------
+
+    getRemainingWidthForCenterRight(leftPx = this.paneWidths.left) {
+      const root = document.getElementById("workspace-split-root");
+      const totalWidth = root?.clientWidth || window.innerWidth || 1440;
+      const handlesWidth = this.sidebarCollapsed ? 4 : 8;
+      const usedLeft = this.sidebarCollapsed ? 0 : leftPx;
+      return Math.max(
+        PANE_LIMITS.centerMin + PANE_LIMITS.rightMin,
+        totalWidth - usedLeft - handlesWidth,
+      );
+    },
+
+    computeCenterFromRatio(leftPx, ratio = DEFAULT_CENTER_RATIO) {
+      const remaining = this.getRemainingWidthForCenterRight(leftPx);
+      return Math.round(remaining * ratio);
+    },
 
     clampPaneWidths(leftRaw, centerRaw) {
       const root = document.getElementById("workspace-split-root");
@@ -4789,10 +5157,20 @@ function scholarApp() {
       const handlesWidth = this.sidebarCollapsed ? 4 : 8;
 
       let left = Math.round(
-        Math.max(PANE_LIMITS.leftMin, Math.min(PANE_LIMITS.leftMax, Number(leftRaw) || DEFAULT_PANE_WIDTHS.left)),
+        Math.max(
+          PANE_LIMITS.leftMin,
+          Math.min(PANE_LIMITS.leftMax, Number(leftRaw) || DEFAULT_LEFT_WIDTH),
+        ),
+      );
+      const fallbackCenter = this.computeCenterFromRatio(
+        left,
+        this.paneCenterRatio || DEFAULT_CENTER_RATIO,
       );
       let center = Math.round(
-        Math.max(PANE_LIMITS.centerMin, Math.min(PANE_LIMITS.centerMax, Number(centerRaw) || DEFAULT_PANE_WIDTHS.center)),
+        Math.max(
+          PANE_LIMITS.centerMin,
+          Math.min(PANE_LIMITS.centerMax, Number(centerRaw) || fallbackCenter),
+        ),
       );
 
       const usedLeft = this.sidebarCollapsed ? 0 : left;
@@ -4819,29 +5197,73 @@ function scholarApp() {
       return { left, center };
     },
 
+    toggleSidebarCollapsed() {
+      this.sidebarCollapsed = !this.sidebarCollapsed;
+      if (this.isDesktop) {
+        this.$nextTick(() => {
+          const nextCenter = this.computeCenterFromRatio(
+            this.paneWidths.left,
+            this.paneCenterRatio || DEFAULT_CENTER_RATIO,
+          );
+          this.paneWidths = this.clampPaneWidths(
+            this.paneWidths.left,
+            nextCenter,
+          );
+        });
+      }
+    },
+
     initSplitPanes() {
       this.isDesktop = window.innerWidth >= 1024;
       try {
         const raw = window.localStorage.getItem(PANE_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          this.paneWidths = this.clampPaneWidths(parsed.left, parsed.center);
+          const savedLeft = Number(parsed.left) || DEFAULT_LEFT_WIDTH;
+          const savedRatio =
+            typeof parsed.centerRatio === "number" &&
+            parsed.centerRatio >= 0.2 &&
+            parsed.centerRatio <= 0.7
+              ? parsed.centerRatio
+              : null;
+          if (savedRatio !== null) {
+            this.paneCenterRatio = savedRatio;
+          }
+          const initialCenter =
+            savedRatio !== null
+              ? this.computeCenterFromRatio(savedLeft, savedRatio)
+              : Number(parsed.center) ||
+                this.computeCenterFromRatio(savedLeft, DEFAULT_CENTER_RATIO);
+          this.paneWidths = this.clampPaneWidths(savedLeft, initialCenter);
         } else {
+          this.paneCenterRatio = DEFAULT_CENTER_RATIO;
+          const defaultCenter = this.computeCenterFromRatio(
+            DEFAULT_LEFT_WIDTH,
+            DEFAULT_CENTER_RATIO,
+          );
           this.paneWidths = this.clampPaneWidths(
-            DEFAULT_PANE_WIDTHS.left,
-            DEFAULT_PANE_WIDTHS.center,
+            DEFAULT_LEFT_WIDTH,
+            defaultCenter,
           );
         }
       } catch {
-        this.paneWidths = { ...DEFAULT_PANE_WIDTHS };
+        this.paneCenterRatio = DEFAULT_CENTER_RATIO;
+        this.paneWidths = this.clampPaneWidths(
+          DEFAULT_LEFT_WIDTH,
+          this.computeCenterFromRatio(DEFAULT_LEFT_WIDTH, DEFAULT_CENTER_RATIO),
+        );
       }
 
       window.addEventListener("resize", () => {
         this.isDesktop = window.innerWidth >= 1024;
         if (this.isDesktop) {
+          const targetCenter = this.computeCenterFromRatio(
+            this.paneWidths.left,
+            this.paneCenterRatio || DEFAULT_CENTER_RATIO,
+          );
           this.paneWidths = this.clampPaneWidths(
             this.paneWidths.left,
-            this.paneWidths.center,
+            targetCenter,
           );
         }
       });
@@ -4849,9 +5271,22 @@ function scholarApp() {
 
     persistPaneWidths() {
       try {
+        const remaining = this.getRemainingWidthForCenterRight(
+          this.paneWidths.left,
+        );
+        if (remaining > 0) {
+          this.paneCenterRatio = Math.max(
+            0.22,
+            Math.min(0.68, this.paneWidths.center / remaining),
+          );
+        }
         window.localStorage.setItem(
           PANE_STORAGE_KEY,
-          JSON.stringify(this.paneWidths),
+          JSON.stringify({
+            left: this.paneWidths.left,
+            center: this.paneWidths.center,
+            centerRatio: Math.round(this.paneCenterRatio * 1000) / 1000,
+          }),
         );
       } catch {
         // Ignore storage quota errors
@@ -4859,9 +5294,14 @@ function scholarApp() {
     },
 
     resetPaneWidths() {
+      this.paneCenterRatio = DEFAULT_CENTER_RATIO;
+      const defaultCenter = this.computeCenterFromRatio(
+        DEFAULT_LEFT_WIDTH,
+        DEFAULT_CENTER_RATIO,
+      );
       this.paneWidths = this.clampPaneWidths(
-        DEFAULT_PANE_WIDTHS.left,
-        DEFAULT_PANE_WIDTHS.center,
+        DEFAULT_LEFT_WIDTH,
+        defaultCenter,
       );
       this.persistPaneWidths();
     },
@@ -4879,11 +5319,6 @@ function scholarApp() {
       this.resizingPane = which;
       document.body.classList.add("is-resizing-panes");
 
-      const pdfIframe = document.getElementById("pdf-preview-iframe");
-      if (pdfIframe) {
-        pdfIframe.style.pointerEvents = "none";
-      }
-
       const onMouseMove = (moveEvt) => {
         const dx = moveEvt.clientX - startX;
         if (which === "left") {
@@ -4900,10 +5335,6 @@ function scholarApp() {
         window.removeEventListener("mouseup", cleanup);
         window.removeEventListener("blur", cleanup);
         document.body.classList.remove("is-resizing-panes");
-        const iframe = document.getElementById("pdf-preview-iframe");
-        if (iframe) {
-          iframe.style.pointerEvents = "";
-        }
         this.resizingPane = null;
         this._resizeCleanup = null;
         this.persistPaneWidths();
@@ -5116,8 +5547,8 @@ function scholarApp() {
 
     get recentSourceFiles() {
       const files = this.activeProject?.files || [];
-      if (files.length <= 3) return [...files].reverse();
-      return files.slice(-3).reverse();
+      if (files.length <= 2) return [...files].reverse();
+      return files.slice(-2).reverse();
     },
 
     openSourcesTab() {
@@ -5136,6 +5567,12 @@ function scholarApp() {
       const count = (this.profile?.rubric_criteria || []).length;
       if (count === 0) return "Not set";
       return `Active (${this.totalRubricWeight}%)`;
+    },
+
+    get profileRubricChipLabel() {
+      const count = (this.profile?.rubric_criteria || []).length;
+      if (count === 0) return "Rubric off";
+      return `Rubric ${this.totalRubricWeight}%`;
     },
 
     formatFileMetaLine(file) {
@@ -5187,7 +5624,7 @@ function scholarApp() {
     },
 
     rubricTextClass(score) {
-      if (score === null || score === undefined) return "text-[#6b7280]";
+      if (score === null || score === undefined) return "text-[#5d7491]";
       const val = Number(score);
       if (val >= 85) return "status-text-ok";
       if (val >= 70) return "status-text-warn";
@@ -5195,7 +5632,7 @@ function scholarApp() {
     },
 
     rubricBarClass(score) {
-      if (score === null || score === undefined) return "bg-[#6b7280]";
+      if (score === null || score === undefined) return "bg-[#5d7491]";
       const val = Number(score);
       if (val >= 85) return "status-bar-ok";
       if (val >= 70) return "status-bar-warn";
@@ -5266,6 +5703,10 @@ function scholarApp() {
     },
 
     handleGlobalEscape() {
+      if (Object.values(this.expandedPreviewViewers || {}).some(Boolean)) {
+        window.dispatchEvent(new CustomEvent("fineco-preview-collapse-all"));
+        return;
+      }
       if (this.splitEditor.open) {
         if (this.splitEditor.refineResult) {
           this.cancelRefinedSelection();
@@ -5368,7 +5809,16 @@ function scholarApp() {
       const txt = this.activeProjectPrompt;
       if (!txt) return false;
       const newlineCount = (txt.match(/\n/g) || []).length;
-      return txt.length > 165 || newlineCount >= 4;
+      return txt.length > 68 || newlineCount >= 2;
+    },
+
+    handlePromptStripClick() {
+      if (!this.activeProject || this.isEditingPrompt) return;
+      if (this.isPromptLong) {
+        this.isPromptExpanded = !this.isPromptExpanded;
+      } else {
+        this.startEditingPrompt();
+      }
     },
 
     startEditingPrompt() {

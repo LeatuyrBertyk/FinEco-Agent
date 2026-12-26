@@ -98,8 +98,11 @@ from app.schemas.project import (
     StageStatus,
 )
 from app.services.compiler import (
+    PREVIEW_PAGE_FILENAME_RE,
     TYPST_INSTALL_INSTRUCTIONS,
     assemble_markdown_essay,
+    build_or_ensure_preview_manifest,
+    compile_typst_pdf_and_svg_sync,
     find_typst_binary,
     render_typst_document,
     run_typst_compile,
@@ -1107,6 +1110,10 @@ def _collect_project_state_snapshot(
     )
 
     stage3_ckpt = load_stage3_checkpoint(workspace)
+    preview_manifest = build_or_ensure_preview_manifest(
+        workspace,
+        project_id=project.id,
+    )
     return {
         "project": project.model_dump(mode="json"),
         "profile": profile.model_dump(mode="json"),
@@ -1144,6 +1151,7 @@ def _collect_project_state_snapshot(
         "critic_logs": [r.model_dump(mode="json") for r in critic_logs],
         "events": events,
         "preview_markdown": preview_markdown,
+        "preview": preview_manifest,
         "exports": {
             "pdf": workspace.final_essay_pdf.is_file(),
             "md": workspace.final_essay_md.is_file(),
@@ -1445,7 +1453,15 @@ def create_app(
             if outline is None and fallback_sections:
                 outline = Outline(title=project.title, sections=fallback_sections)
 
-        rebuilt = {"md": False, "typ": False, "pdf": False, "docx": False, "warnings": []}
+        rebuilt: dict[str, Any] = {
+            "md": False,
+            "typ": False,
+            "pdf": False,
+            "svg": False,
+            "docx": False,
+            "preview": None,
+            "warnings": [],
+        }
         if not drafts or outline is None:
             return rebuilt
 
@@ -1469,12 +1485,20 @@ def create_app(
             )
             rebuilt["typ"] = workspace.final_essay_typ.is_file()
             if rebuilt["typ"] and find_typst_binary() is not None:
-                proc = run_typst_compile(
+                pdf_proc, svg_proc, manifest = compile_typst_pdf_and_svg_sync(
                     workspace.final_essay_typ,
                     workspace.final_essay_pdf,
+                    workspace.preview_dir,
                     root_dir=workspace.root,
+                    project_id=project.id,
                 )
-                rebuilt["pdf"] = bool(proc.returncode == 0 and workspace.final_essay_pdf.is_file())
+                rebuilt["pdf"] = bool(
+                    pdf_proc.returncode == 0 and workspace.final_essay_pdf.is_file()
+                )
+                rebuilt["svg"] = bool(
+                    svg_proc.returncode == 0 and manifest.get("page_count", 0) > 0
+                )
+                rebuilt["preview"] = manifest
         except Exception as exc:
             logger.warning("Zero-LLM Typst rebuild skipped for %s: %s", project.id, exc)
             rebuilt["warnings"].append(f"Typst rebuild warning: {exc}")
@@ -2514,7 +2538,11 @@ def create_app(
                     }
                 )
 
-        ts_ms = int(time.time() * 1000)
+        preview_manifest = build_or_ensure_preview_manifest(
+            workspace,
+            project_id=project.id,
+        )
+        ts_ms = preview_manifest.get("version") or str(int(time.time() * 1000))
         has_pdf = workspace.final_essay_pdf.is_file()
         return {
             "project_id": project.id,
@@ -2524,7 +2552,9 @@ def create_app(
             "sections": sections_payload,
             "citations": citations_payload,
             "figures": figures_payload,
-            "pdf_url": f"/api/projects/{project.id}/export/pdf?v={ts_ms}" if has_pdf else "",
+            "pdf_url": preview_manifest.get("pdf_url")
+            or (f"/api/projects/{project.id}/export/pdf?v={ts_ms}" if has_pdf else ""),
+            "preview": preview_manifest,
             "has_pdf": has_pdf,
             "has_md": workspace.final_essay_md.is_file(),
             "has_docx": workspace.final_essay_docx.is_file(),
@@ -2593,8 +2623,14 @@ def create_app(
 
         rebuilt = _rebuild_essay_artifacts_sync(project, workspace)
         has_pdf = workspace.final_essay_pdf.is_file()
-        ts_ms = int(time.time() * 1000)
-        pdf_url = f"/api/projects/{project.id}/export/pdf?v={ts_ms}" if has_pdf else ""
+        preview_manifest = rebuilt.get("preview") or build_or_ensure_preview_manifest(
+            workspace,
+            project_id=project.id,
+        )
+        ver = preview_manifest.get("version") or str(int(time.time() * 1000))
+        pdf_url = preview_manifest.get("pdf_url") or (
+            f"/api/projects/{project.id}/export/pdf?v={ver}" if has_pdf else ""
+        )
 
         return {
             "ok": True,
@@ -2605,6 +2641,7 @@ def create_app(
             "issues": verifier_report.errors,
             "checks": [c.model_dump(mode="json") for c in verifier_report.checks],
             "pdf_url": pdf_url,
+            "preview": preview_manifest,
             "rebuilt": rebuilt,
             "exports": {
                 "pdf": has_pdf,
@@ -3543,6 +3580,61 @@ def create_app(
         ]
         save_asset_catalog(workspace, catalog)
         return {"status": "deleted", "asset_path": rel_asset_path}
+
+    @application.get("/api/projects/{project_id}/preview/manifest")
+    def get_typst_preview_manifest(
+        project_id: str,
+        refresh: bool = Query(default=False),
+    ) -> JSONResponse:
+        """Return Typst SVG preview page manifest, auto-compiling SVGs on first request if `.typ` exists."""
+        project, workspace = _require_project(project_id)
+        manifest = build_or_ensure_preview_manifest(
+            workspace,
+            project_id=project.id,
+            force_recompile=refresh,
+        )
+        return JSONResponse(
+            content=manifest,
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @application.get("/api/projects/{project_id}/preview/pages/{filename:path}")
+    def get_typst_preview_page_svg(
+        project_id: str,
+        filename: str,
+    ) -> FileResponse:
+        """Safely serve a single Typst-rendered SVG preview page (`^page-\\d+\\.svg$`)."""
+        _, workspace = _require_project(project_id)
+        if (
+            not filename
+            or "/" in filename
+            or "\\" in filename
+            or ".." in filename
+            or not PREVIEW_PAGE_FILENAME_RE.match(filename)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid preview page filename.",
+            )
+        preview_root = workspace.preview_dir.resolve()
+        target = (workspace.preview_dir / filename).resolve()
+        try:
+            target.relative_to(preview_root)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Preview page path escapes preview directory.",
+            ) from exc
+        if not target.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Preview page not found.",
+            )
+        return FileResponse(
+            path=target,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @application.get(
         "/api/projects/{project_id}/preview-html", response_class=HTMLResponse

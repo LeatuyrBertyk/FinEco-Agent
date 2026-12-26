@@ -925,6 +925,14 @@ class WorkspacePaths:
         return self.output / "final_essay.pdf"
 
     @property
+    def preview_dir(self) -> Path:
+        return self.output / "preview"
+
+    @property
+    def preview_manifest_json(self) -> Path:
+        return self.preview_dir / "manifest.json"
+
+    @property
     def final_essay_tex(self) -> Path:
         return self.output / "final_essay.tex"
 

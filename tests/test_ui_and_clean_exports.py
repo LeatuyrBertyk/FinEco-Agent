@@ -169,18 +169,33 @@ def test_project_initial_prompt_update_api_and_ui_custom_dropdowns(tmp_path: Pat
         assert updated["initial_prompt"] == "Phân tích mô hình hồi quy tuyến tính cổ điển và kiểm định giả thuyết"
         assert updated["topic"] == updated["initial_prompt"]
 
-        # Verify UI HTML has custom dropdowns, prompt card, and zero visible native <select> elements
+        # Verify UI HTML has compact Left Dock (PROJECT, SOURCES, PROFILE), custom dropdowns, and zero visible native <select> elements
         index_html = client.get("/").text
+        assert "left-dock" in index_html
+        assert "dock-project-section" in index_html
+        assert "dock-sources-section" in index_html
+        assert "dock-profile-section" in index_html
         assert "project-selector-dropdown" in index_html
         assert "project-selector-menu" in index_html
         assert "project-initial-prompt-card" in index_html
-        assert "RESEARCH PROMPT" in index_html
+        assert "RESEARCH PROMPT" not in index_html
         assert "edit-project-prompt-btn" in index_html
+        assert "dock-add-sources-btn" in index_html
+        assert "Drop PDF, CSV, XLSX here" in index_html
+        assert "Local only" in index_html
+        assert "dock-edit-profile-btn" in index_html
+        assert "Edit ↗" in index_html
+        assert "dock-profile-chip" in index_html
         assert "ed-dropdown-menu" in index_html
         assert "profile-preset-dropdown-btn" in index_html
         assert "profile-citation-style-btn" in index_html
         assert "linear-gradient" not in index_html
         assert "radial-gradient" not in index_html
+
+        # Verify compact Left Dock default width (248px) and min-width (228px)
+        app_js = client.get("/static/js/app.js").text
+        assert "DEFAULT_LEFT_WIDTH = 248" in app_js
+        assert "leftMin: 228" in app_js
 
         # Every <select> tag in index.html must include class="hidden"
         select_tags = re.findall(r"<select\b[^>]*>", index_html, flags=re.DOTALL)

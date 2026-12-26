@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import json
 import logging
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -134,7 +138,7 @@ class CompileAttemptRecord(BaseModel):
 
 
 class CompilationResult(BaseModel):
-    """Outcome of Stage 6 assembly, Typst rendering, and self-healing PDF compilation."""
+    """Outcome of Stage 6 assembly, Typst rendering, and self-healing PDF + SVG compilation."""
 
     final_essay_md_path: str = ""
     final_essay_typ_path: str = ""
@@ -146,6 +150,10 @@ class CompilationResult(BaseModel):
     attempt_logs: list[CompileAttemptRecord] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     error_message: str = ""
+    preview_page_count: int = Field(default=0, ge=0)
+    preview_version: str = ""
+    compile_ms: int = Field(default=0, ge=0)
+    preview_manifest: dict[str, Any] = Field(default_factory=dict)
 
 
 TypstFixerFn = Callable[[str, str, int], Awaitable[TypstFixPayload | str]]
@@ -1394,6 +1402,117 @@ def _strip_typst_code_fences(raw_text: str) -> str:
     return cleaned + ("\n" if not cleaned.endswith("\n") else "")
 
 
+PREVIEW_PAGE_FILENAME_RE = re.compile(r"^page-(\d+)\.svg$")
+_TYPST_VERSION_RE = re.compile(r"typst\s+(\d+)\.(\d+)", flags=re.IGNORECASE)
+_TYPST_ZERO_PAD_SUPPORT_CACHE: dict[str, bool] = {}
+
+
+def _typst_supports_zero_pad_template(resolved_bin: str) -> bool:
+    """Return True if the Typst CLI binary supports `{0p}` multi-page SVG templates (Typst >= 0.12)."""
+    cached = _TYPST_ZERO_PAD_SUPPORT_CACHE.get(resolved_bin)
+    if cached is not None:
+        return cached
+    try:
+        proc = subprocess.run(
+            [resolved_bin, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+        m = _TYPST_VERSION_RE.search(proc.stdout or proc.stderr or "")
+        if m:
+            major, minor = int(m.group(1)), int(m.group(2))
+            supported = (major, minor) >= (0, 12)
+            _TYPST_ZERO_PAD_SUPPORT_CACHE[resolved_bin] = supported
+            return supported
+    except Exception:
+        pass
+    _TYPST_ZERO_PAD_SUPPORT_CACHE[resolved_bin] = True
+    return True
+
+
+def clear_preview_svgs(preview_dir: Path) -> None:
+    """Create `preview_dir` and delete all stale `page-*.svg` files before recompiling."""
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    for stale in preview_dir.glob("page-*.svg"):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    for tmp_stale in preview_dir.glob(".tmp-page-*.svg"):
+        try:
+            tmp_stale.unlink()
+        except OSError:
+            pass
+
+
+def list_preview_svg_files(preview_dir: Path) -> list[Path]:
+    """Return valid `page-NN.svg` files in `preview_dir` sorted by numeric page order."""
+    if not preview_dir.is_dir():
+        return []
+    matched: list[tuple[int, Path]] = []
+    for candidate in preview_dir.iterdir():
+        if not candidate.is_file():
+            continue
+        m = PREVIEW_PAGE_FILENAME_RE.match(candidate.name)
+        if m:
+            matched.append((int(m.group(1)), candidate))
+    matched.sort(key=lambda item: item[0])
+    return [path for _, path in matched]
+
+
+def _normalize_preview_svg_filenames(preview_dir: Path) -> list[Path]:
+    """Normalize generated SVG page files into consistent zero-padded `page-01.svg`, `page-02.svg`, ... names."""
+    if not preview_dir.is_dir():
+        return []
+
+    raw_items: list[tuple[int, Path]] = []
+    literal_zero_pad = preview_dir / "page-{0p}.svg"
+    if literal_zero_pad.is_file():
+        raw_items.append((1, literal_zero_pad))
+    literal_n = preview_dir / "page-{n}.svg"
+    if literal_n.is_file():
+        raw_items.append((1, literal_n))
+
+    for candidate in preview_dir.iterdir():
+        if not candidate.is_file():
+            continue
+        m = PREVIEW_PAGE_FILENAME_RE.match(candidate.name)
+        if m:
+            raw_items.append((int(m.group(1)), candidate))
+
+    if not raw_items:
+        return []
+
+    raw_items.sort(key=lambda item: item[0])
+    pad_width = max(2, len(str(len(raw_items))))
+    desired: list[tuple[Path, Path]] = []
+    needs_rename = False
+    for idx, (_, src_path) in enumerate(raw_items, start=1):
+        dst_path = preview_dir / f"page-{idx:0{pad_width}d}.svg"
+        desired.append((src_path, dst_path))
+        if src_path.name != dst_path.name:
+            needs_rename = True
+
+    if not needs_rename:
+        return [dst for _, dst in desired]
+
+    staged: list[tuple[Path, Path]] = []
+    for idx, (src_path, dst_path) in enumerate(desired, start=1):
+        tmp_path = preview_dir / f".tmp-page-{idx:04d}.svg"
+        src_path.rename(tmp_path)
+        staged.append((tmp_path, dst_path))
+
+    final_paths: list[Path] = []
+    for tmp_path, dst_path in staged:
+        tmp_path.rename(dst_path)
+        final_paths.append(dst_path)
+    return final_paths
+
+
 def run_typst_compile(
     typst_path: Path,
     pdf_path: Path,
@@ -1426,6 +1545,259 @@ def run_typst_compile(
         timeout=timeout_seconds,
         check=False,
     )
+
+
+def run_typst_compile_svg(
+    typst_path: Path,
+    preview_dir: Path,
+    *,
+    root_dir: Path,
+    typst_bin: str = "typst",
+    timeout_seconds: int = DEFAULT_COMPILE_TIMEOUT_SECONDS,
+) -> tuple[subprocess.CompletedProcess[str], list[Path]]:
+    """Clear old `page-*.svg` files and compile multi-page SVG preview pages via Typst CLI."""
+    resolved_bin = find_typst_binary(typst_bin)
+    if resolved_bin is None:
+        raise FileNotFoundError(f"Typst CLI binary '{typst_bin}' not found.")
+
+    clear_preview_svgs(preview_dir)
+
+    primary_pattern = (
+        "page-{0p}.svg"
+        if _typst_supports_zero_pad_template(resolved_bin)
+        else "page-{n}.svg"
+    )
+    cmd = [
+        resolved_bin,
+        "compile",
+        "--root",
+        str(root_dir.resolve()),
+        str(typst_path.resolve()),
+        str((preview_dir / primary_pattern).resolve()),
+        "--format",
+        "svg",
+    ]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(root_dir.resolve()),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout_seconds,
+        check=False,
+    )
+
+    if (
+        proc.returncode != 0
+        and primary_pattern == "page-{0p}.svg"
+        and "{n}" in (proc.stderr or "")
+    ):
+        _TYPST_ZERO_PAD_SUPPORT_CACHE[resolved_bin] = False
+        clear_preview_svgs(preview_dir)
+        fallback_cmd = [
+            resolved_bin,
+            "compile",
+            "--root",
+            str(root_dir.resolve()),
+            str(typst_path.resolve()),
+            str((preview_dir / "page-{n}.svg").resolve()),
+            "--format",
+            "svg",
+        ]
+        proc = subprocess.run(
+            fallback_cmd,
+            cwd=str(root_dir.resolve()),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_seconds,
+            check=False,
+        )
+
+    if proc.returncode != 0:
+        return proc, []
+
+    page_files = _normalize_preview_svg_filenames(preview_dir)
+    return proc, page_files
+
+
+def write_preview_manifest(
+    preview_dir: Path,
+    *,
+    page_files: Sequence[Path],
+    project_id: str = "",
+    version: str | None = None,
+    compile_ms: int = 0,
+    has_pdf: bool = True,
+) -> dict[str, Any]:
+    """Persist `output/preview/manifest.json` and return normalized preview manifest metadata."""
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    ver = str(version or int(time.time() * 1000))
+    page_names = [p.name for p in page_files]
+    if project_id:
+        pages = [
+            f"/api/projects/{project_id}/preview/pages/{name}?v={ver}"
+            for name in page_names
+        ]
+        pdf_url = f"/api/projects/{project_id}/export/pdf?v={ver}" if has_pdf else ""
+    else:
+        pages = [f"preview/{name}?v={ver}" for name in page_names]
+        pdf_url = ""
+
+    manifest_disk = {
+        "page_count": len(page_names),
+        "version": ver,
+        "page_files": page_names,
+        "pages": pages,
+        "pdf_url": pdf_url,
+        "compile_ms": max(0, int(compile_ms)),
+    }
+    try:
+        (preview_dir / "manifest.json").write_text(
+            json.dumps(manifest_disk, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        logger.warning("Unable to write preview manifest.json: %s", exc)
+
+    return {
+        "page_count": len(page_names),
+        "version": ver,
+        "pages": pages,
+        "pdf_url": pdf_url,
+        "compile_ms": max(0, int(compile_ms)),
+    }
+
+
+def compile_typst_pdf_and_svg_sync(
+    typst_path: Path,
+    pdf_path: Path,
+    preview_dir: Path,
+    *,
+    root_dir: Path,
+    project_id: str = "",
+    typst_bin: str = "typst",
+    timeout_seconds: int = DEFAULT_COMPILE_TIMEOUT_SECONDS,
+) -> tuple[subprocess.CompletedProcess[str], subprocess.CompletedProcess[str], dict[str, Any]]:
+    """Compile PDF and multi-page SVG preview concurrently using two worker threads."""
+    t0 = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pdf_future = pool.submit(
+            run_typst_compile,
+            typst_path,
+            pdf_path,
+            root_dir=root_dir,
+            typst_bin=typst_bin,
+            timeout_seconds=timeout_seconds,
+        )
+        svg_future = pool.submit(
+            run_typst_compile_svg,
+            typst_path,
+            preview_dir,
+            root_dir=root_dir,
+            typst_bin=typst_bin,
+            timeout_seconds=timeout_seconds,
+        )
+        pdf_proc = pdf_future.result()
+        svg_proc, page_files = svg_future.result()
+
+    compile_ms = int(round((time.perf_counter() - t0) * 1000))
+    has_pdf = bool(pdf_proc.returncode == 0 and pdf_path.is_file() and pdf_path.stat().st_size > 0)
+    manifest = write_preview_manifest(
+        preview_dir,
+        page_files=page_files if svg_proc.returncode == 0 else [],
+        project_id=project_id,
+        compile_ms=compile_ms,
+        has_pdf=has_pdf,
+    )
+    return pdf_proc, svg_proc, manifest
+
+
+def build_or_ensure_preview_manifest(
+    workspace: WorkspacePaths,
+    *,
+    project_id: str,
+    typst_bin: str = "typst",
+    force_recompile: bool = False,
+) -> dict[str, Any]:
+    """Return the Typst SVG preview manifest, lazily compiling SVGs if `.typ` exists but SVGs are missing or stale."""
+    preview_dir = workspace.preview_dir
+    has_pdf = workspace.final_essay_pdf.is_file()
+    existing_pages = list_preview_svg_files(preview_dir)
+
+    manifest_data: dict[str, Any] = {}
+    manifest_file = workspace.preview_manifest_json
+    if manifest_file.is_file():
+        try:
+            loaded = json.loads(manifest_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                manifest_data = loaded
+        except Exception:
+            manifest_data = {}
+
+    typ_exists = workspace.final_essay_typ.is_file()
+    svg_stale = False
+    if typ_exists and existing_pages:
+        try:
+            typ_mtime = workspace.final_essay_typ.stat().st_mtime
+            latest_svg_mtime = max(p.stat().st_mtime for p in existing_pages)
+            svg_stale = typ_mtime > latest_svg_mtime + 0.05
+        except OSError:
+            svg_stale = False
+
+    if typ_exists and (force_recompile or not existing_pages or svg_stale):
+        resolved_bin = find_typst_binary(typst_bin)
+        if resolved_bin is not None:
+            t0 = time.perf_counter()
+            try:
+                svg_proc, page_files = run_typst_compile_svg(
+                    workspace.final_essay_typ,
+                    preview_dir,
+                    root_dir=workspace.root,
+                    typst_bin=resolved_bin,
+                )
+                compile_ms = int(round((time.perf_counter() - t0) * 1000))
+                if svg_proc.returncode == 0 and page_files:
+                    return write_preview_manifest(
+                        preview_dir,
+                        page_files=page_files,
+                        project_id=project_id,
+                        compile_ms=compile_ms,
+                        has_pdf=has_pdf,
+                    )
+            except Exception as exc:
+                logger.warning("On-demand Typst SVG preview render failed: %s", exc)
+            existing_pages = list_preview_svg_files(preview_dir)
+
+    if existing_pages:
+        ver = str(manifest_data.get("version") or "").strip()
+        if not ver:
+            try:
+                ver = str(int(max(p.stat().st_mtime for p in existing_pages) * 1000))
+            except OSError:
+                ver = str(int(time.time() * 1000))
+        compile_ms = int(manifest_data.get("compile_ms") or 0)
+        return {
+            "page_count": len(existing_pages),
+            "version": ver,
+            "pages": [
+                f"/api/projects/{project_id}/preview/pages/{p.name}?v={ver}"
+                for p in existing_pages
+            ],
+            "pdf_url": f"/api/projects/{project_id}/export/pdf?v={ver}" if has_pdf else "",
+            "compile_ms": max(0, compile_ms),
+        }
+
+    ver = str(int(time.time() * 1000))
+    return {
+        "page_count": 0,
+        "version": ver,
+        "pages": [],
+        "pdf_url": f"/api/projects/{project_id}/export/pdf?v={ver}" if has_pdf else "",
+        "compile_ms": 0,
+    }
 
 
 async def fix_typst_with_llm(
@@ -1479,10 +1851,13 @@ async def compile_typst_with_self_healing(
     timeout_seconds: int = DEFAULT_COMPILE_TIMEOUT_SECONDS,
     language: str = "vi",
     final_essay_md_path: Path | None = None,
+    preview_dir: Path | None = None,
+    project_id: str = "",
 ) -> CompilationResult:
-    """Compile a `.typ` file to PDF with up to `max_retries` stderr-driven self-healing repairs."""
+    """Compile a `.typ` file to PDF + multi-page SVG preview with up to `max_retries` stderr-driven self-healing repairs."""
     md_path_str = str(final_essay_md_path) if final_essay_md_path is not None else ""
     typ_path_str = str(typst_path)
+    effective_preview_dir = preview_dir or (pdf_path.parent / "preview")
     retries_limit = max(0, max_retries)
 
     if not typst_path.is_file():
@@ -1518,23 +1893,39 @@ async def compile_typst_with_self_healing(
     last_stderr = ""
 
     for retry_idx in range(retries_limit + 1):
+        t0 = time.perf_counter()
+        svg_pages: list[Path] = []
+        svg_returncode = -1
         try:
-            proc = await asyncio.to_thread(
-                run_typst_compile,
-                typst_path,
-                pdf_path,
-                root_dir=root_dir,
-                typst_bin=resolved_bin,
-                timeout_seconds=timeout_seconds,
+            pdf_res, svg_res = await asyncio.gather(
+                asyncio.to_thread(
+                    run_typst_compile,
+                    typst_path,
+                    pdf_path,
+                    root_dir=root_dir,
+                    typst_bin=resolved_bin,
+                    timeout_seconds=timeout_seconds,
+                ),
+                asyncio.to_thread(
+                    run_typst_compile_svg,
+                    typst_path,
+                    effective_preview_dir,
+                    root_dir=root_dir,
+                    typst_bin=resolved_bin,
+                    timeout_seconds=timeout_seconds,
+                ),
             )
-            returncode = proc.returncode
-            raw_err = proc.stderr or proc.stdout or ""
+            returncode = pdf_res.returncode
+            raw_err = pdf_res.stderr or pdf_res.stdout or ""
+            svg_proc, svg_pages = svg_res
+            svg_returncode = svg_proc.returncode
         except subprocess.TimeoutExpired as exc:
             returncode = -1
             raw_err = (
                 f"Typst compilation timed out after {timeout_seconds}s: "
                 f"{exc.stderr or ''}"
             )
+        compile_ms = int(round((time.perf_counter() - t0) * 1000))
 
         if returncode == 0 and pdf_path.is_file() and pdf_path.stat().st_size > 0:
             attempt_logs.append(
@@ -1543,6 +1934,13 @@ async def compile_typst_with_self_healing(
                     returncode=0,
                     stderr_tail="",
                 )
+            )
+            manifest = write_preview_manifest(
+                effective_preview_dir,
+                page_files=svg_pages if svg_returncode == 0 else [],
+                project_id=project_id,
+                compile_ms=compile_ms,
+                has_pdf=True,
             )
             return CompilationResult(
                 final_essay_md_path=md_path_str,
@@ -1554,6 +1952,10 @@ async def compile_typst_with_self_healing(
                 retries_used=retry_idx,
                 attempt_logs=attempt_logs,
                 warnings=warnings,
+                preview_page_count=manifest["page_count"],
+                preview_version=manifest["version"],
+                compile_ms=compile_ms,
+                preview_manifest=manifest,
             )
 
         stderr_tail = (raw_err or "Typst compilation failed with no stderr output.")[
@@ -1784,6 +2186,8 @@ class EssayCompiler:
             timeout_seconds=self.timeout_seconds,
             language=project.language,
             final_essay_md_path=final_md_path,
+            preview_dir=workspace.preview_dir,
+            project_id=project.id,
         )
 
 

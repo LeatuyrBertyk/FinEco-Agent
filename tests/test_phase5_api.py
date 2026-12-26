@@ -388,16 +388,18 @@ def test_ui_index_and_static_assets(phase5_env: Any) -> None:
         assert "cdn.tailwindcss.com" in html_body
         assert "alpinejs" in html_body
         assert "htmx.org" in html_body
-        assert "#141518" in html_body
-        assert "#191b20" in html_body
-        assert "#6b8afd" in html_body
+        assert "#07111e" in html_body
+        assert "#0c1829" in html_body
+        assert "#245b8f" in html_body
+        assert "#38a8d8" in html_body
         assert "FinEco Agent" in html_body
         assert "FinEcon Scholar" not in html_body
         assert "ScholarAgent" not in html_body
         assert "Professor Profile" in html_body
         assert "Approve & Start Drafting" in html_body
-        assert "Live PDF Preview" in html_body
-        assert "pdf-preview-iframe" in html_body
+        assert "Typst Document Preview" in html_body
+        assert "typst-preview-main" in html_body
+        assert "<iframe" not in html_body
         assert "Export Bundle (.zip)" in html_body
         assert "Activity Log" in html_body
         assert "activity-log-raw-toggle" in html_body
@@ -407,9 +409,10 @@ def test_ui_index_and_static_assets(phase5_env: Any) -> None:
         css = client.get("/static/css/custom.css")
         assert css.status_code == 200
         assert "text/css" in css.headers["content-type"]
-        assert "#141518" in css.text
-        assert "#191b20" in css.text
-        assert "#6b8afd" in css.text
+        assert "#07111e" in css.text
+        assert "#0c1829" in css.text
+        assert "#245b8f" in css.text
+        assert "#38a8d8" in css.text
 
         js = client.get("/static/js/app.js")
         assert js.status_code == 200

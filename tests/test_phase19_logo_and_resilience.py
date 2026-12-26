@@ -103,7 +103,7 @@ def _make_settings(tmp_path: Path, **overrides: Any) -> Settings:
 
 
 def test_favicon_svg_and_homepage_render_minimalist_flat_logo(tmp_path: Path) -> None:
-    """`static/favicon.svg` exists, is valid flat Slate Charcoal SVG, and `GET /` embeds the 26x26px brand logo."""
+    """`static/favicon.svg` exists, is valid flat Midnight Navy SVG, and `GET /` embeds the 32x32px brand logo."""
     favicon_path = PROJECT_ROOT / "static" / "favicon.svg"
     assert favicon_path.is_file(), "static/favicon.svg must exist"
 
@@ -112,15 +112,15 @@ def test_favicon_svg_and_homepage_render_minimalist_flat_logo(tmp_path: Path) ->
     assert root.tag.endswith("svg")
     assert root.attrib.get("viewBox") == "0 0 32 32"
 
-    # Flat Slate Charcoal geometry (no gradients, no glow filters)
+    # Flat Deep Midnight Navy geometry (no gradients, no glow filters)
     assert "linearGradient" not in svg_text
     assert "radialGradient" not in svg_text
     assert "<filter" not in svg_text
-    assert "#20232b" in svg_text
-    assert "#383e4c" in svg_text
-    assert "#eceef2" in svg_text
-    assert "#6b8afd" in svg_text
-    assert 'x="3"' in svg_text and 'y="3"' in svg_text and 'rx="6"' in svg_text
+    assert "#0d1b2f" in svg_text
+    assert "#233a58" in svg_text
+    assert "#eef2f6" in svg_text
+    assert "#38a8d8" in svg_text
+    assert 'rx="8"' in svg_text
 
     settings = _make_settings(tmp_path)
     db = Database(settings.resolved_database_path)
@@ -137,9 +137,9 @@ def test_favicon_svg_and_homepage_render_minimalist_flat_logo(tmp_path: Path) ->
         html = home.text
         assert '<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"' in html
         assert 'id="fineco-brand-logo"' in html
-        assert 'width="26"' in html and 'height="26"' in html
+        assert 'width="32"' in html and 'height="32"' in html
         assert 'viewBox="0 0 32 32"' in html
-        assert "#20232b" in html and "#383e4c" in html and "#6b8afd" in html
+        assert "#0d1b2f" in html and "#233a58" in html and "#38a8d8" in html
         assert "FinEco Agent" in html
         assert "bg-gradient-" not in html
         assert "linearGradient" not in html

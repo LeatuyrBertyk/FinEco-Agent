@@ -679,9 +679,9 @@ def test_db_migration_patch_endpoint_and_ui_strict_local_controls(tmp_path: Path
         assert 'id="project-strict-local-toggle"' in html
         assert 'id="project-local-only-badge"' in html
         assert "LOCAL ONLY" in html
-        assert "bg-[#23262d]" in html
-        assert "border-[#323640]" in html
-        assert "text-[#b4bccb]" in html
+        assert "bg-[#0e1d33]" in html
+        assert "border-[#223854]" in html
+        assert "text-[#8ea3bc]" in html
         assert "bg-gradient-" not in html
 
     js_text = (PROJECT_ROOT / "static" / "js" / "app.js").read_text(encoding="utf-8")

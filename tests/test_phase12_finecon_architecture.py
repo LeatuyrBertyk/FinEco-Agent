@@ -614,7 +614,8 @@ def test_finecon_presets_branding_multi_llm_api_and_deterministic_guards(
     assert "Data/Code Model (Gemini)" in home.text
     assert "Prose Writer Model" in home.text
     assert "Financial / Macro Report" in home.text
-    assert "Add sources (PDF, CSV, XLSX)" in home.text
+    assert "Drop PDF, CSV, XLSX here" in home.text
+    assert "+ Add" in home.text
     assert "header-primary-run-btn" in home.text
     assert "Activity Log" in home.text
     assert "activity-log-raw-toggle" in home.text

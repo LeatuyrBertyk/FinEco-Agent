@@ -648,7 +648,7 @@ async def test_one_writer_mcp_pinning_skills_and_observability_api(tmp_path: Pat
 
         index_html = client.get("/").text
         assert "harness-observability-panel" in index_html
-        assert "#141518" in index_html
+        assert "#07111e" in index_html
         assert "linear-gradient" not in index_html
         assert "radial-gradient" not in index_html
 

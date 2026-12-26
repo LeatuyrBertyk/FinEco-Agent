@@ -19,6 +19,7 @@ def test_owner_access_key_protects_api_with_cors_and_allows_bearer_and_query_tok
         GEMINI_API_KEY="",
         APP_ACCESS_KEY="my-super-secret-owner-key",
         CORS_ORIGINS="https://leatuyrbertyk.github.io",
+        SUPABASE_SYNC_ENABLED=False,
         WORKSPACES_DIR=ws,
         RUNS_DIR=tmp_path / "auth_runs",
         DATABASE_PATH=db_path,

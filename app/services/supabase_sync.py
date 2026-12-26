@@ -11,6 +11,7 @@ with Supabase Storage's free 1 GB tier (GitHub login, no credit card required):
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import hashlib
 import json
@@ -57,7 +58,7 @@ class SupabaseStorageClient:
         supabase_url: str,
         service_role_key: str,
         bucket: str = "fineco-agent",
-        timeout_sec: float = 30.0,
+        timeout_sec: float = 120.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.supabase_url = supabase_url.strip().rstrip("/")
@@ -69,6 +70,8 @@ class SupabaseStorageClient:
         parsed = urllib.parse.urlparse(self.supabase_url)
         if not parsed.scheme or not parsed.netloc:
             raise ValueError(f"Invalid SUPABASE_URL: {supabase_url!r}")
+
+        self._shared_client: httpx.Client | None = None
 
     @property
     def _base(self) -> str:
@@ -90,84 +93,103 @@ class SupabaseStorageClient:
         return headers
 
     def _client(self) -> httpx.Client:
-        return httpx.Client(timeout=self.timeout_sec, transport=self._transport)
+        if self._shared_client is None or self._shared_client.is_closed:
+            timeout = httpx.Timeout(
+                connect=20.0,
+                read=self.timeout_sec,
+                write=self.timeout_sec,
+                pool=20.0,
+            )
+            limits = httpx.Limits(max_connections=16, max_keepalive_connections=16)
+            self._shared_client = httpx.Client(
+                timeout=timeout,
+                limits=limits,
+                transport=self._transport,
+            )
+        return self._shared_client
 
     def ensure_bucket(self) -> None:
         """Create the private bucket if it does not already exist (idempotent)."""
-        with self._client() as client:
-            resp = client.post(
-                f"{self._base}/bucket",
-                headers=self._headers({"Content-Type": "application/json"}),
-                json={"id": self.bucket, "name": self.bucket, "public": False},
-            )
-            if resp.status_code in (200, 201, 409):
-                return
-            # Supabase sometimes returns 400 with "already exists"
-            if resp.status_code == 400 and "exist" in resp.text.lower():
-                return
-            resp.raise_for_status()
+        client = self._client()
+        resp = client.post(
+            f"{self._base}/bucket",
+            headers=self._headers({"Content-Type": "application/json"}),
+            json={"id": self.bucket, "name": self.bucket, "public": False},
+        )
+        if resp.status_code in (200, 201, 409):
+            return
+        # Supabase sometimes returns 400 with "already exists"
+        if resp.status_code == 400 and "exist" in resp.text.lower():
+            return
+        resp.raise_for_status()
 
     def list_objects_recursive(self, prefix: str = "") -> list[str]:
         """Recursively list all object keys under `prefix` in the bucket."""
         clean_prefix = prefix.strip("/")
         found: list[str] = []
         queue: list[str] = [clean_prefix]
+        client = self._client()
 
-        with self._client() as client:
-            while queue:
-                current_prefix = queue.pop(0)
-                offset = 0
-                limit = 1000
-                while True:
-                    resp = client.post(
-                        f"{self._base}/object/list/{urllib.parse.quote(self.bucket, safe='')}",
-                        headers=self._headers({"Content-Type": "application/json"}),
-                        json={
-                            "prefix": current_prefix,
-                            "limit": limit,
-                            "offset": offset,
-                            "sortBy": {"column": "name", "order": "asc"},
-                        },
-                    )
-                    if resp.status_code == 404:
-                        return found
-                    resp.raise_for_status()
-                    entries = resp.json()
-                    if not isinstance(entries, list) or not entries:
-                        break
+        while queue:
+            current_prefix = queue.pop(0)
+            offset = 0
+            limit = 1000
+            while True:
+                resp = client.post(
+                    f"{self._base}/object/list/{urllib.parse.quote(self.bucket, safe='')}",
+                    headers=self._headers({"Content-Type": "application/json"}),
+                    json={
+                        "prefix": current_prefix,
+                        "limit": limit,
+                        "offset": offset,
+                        "sortBy": {"column": "name", "order": "asc"},
+                    },
+                )
+                if resp.status_code == 404:
+                    return found
+                resp.raise_for_status()
+                entries = resp.json()
+                if not isinstance(entries, list) or not entries:
+                    break
 
-                    for item in entries:
-                        if not isinstance(item, dict):
-                            continue
-                        name = str(item.get("name") or "").strip("/")
-                        if not name or name == ".emptyFolderPlaceholder":
-                            continue
-                        full_key = f"{current_prefix}/{name}" if current_prefix else name
-                        # Supabase marks virtual directories with id=None and metadata=None
-                        if item.get("id") is None and item.get("metadata") is None:
-                            queue.append(full_key)
-                        else:
-                            found.append(full_key)
+                for item in entries:
+                    if not isinstance(item, dict):
+                        continue
+                    name = str(item.get("name") or "").strip("/")
+                    if not name or name == ".emptyFolderPlaceholder":
+                        continue
+                    full_key = f"{current_prefix}/{name}" if current_prefix else name
+                    # Supabase marks virtual directories with id=None and metadata=None
+                    if item.get("id") is None and item.get("metadata") is None:
+                        queue.append(full_key)
+                    else:
+                        found.append(full_key)
 
-                    if len(entries) < limit:
-                        break
-                    offset += limit
+                if len(entries) < limit:
+                    break
+                offset += limit
 
         return found
 
     def download_object(self, key: str) -> bytes | None:
         """Download object bytes from the private bucket, returning `None` if not found."""
         url = f"{self._base}/object/{urllib.parse.quote(self.bucket, safe='')}/{_encode_object_path(key)}"
-        with self._client() as client:
-            resp = client.get(url, headers=self._headers())
-            if resp.status_code == 404:
-                return None
-            if resp.status_code == 400 and (
-                "not_found" in resp.text.lower() or "not found" in resp.text.lower()
-            ):
-                return None
-            resp.raise_for_status()
-            return resp.content
+        client = self._client()
+        for attempt in range(3):
+            try:
+                resp = client.get(url, headers=self._headers())
+                if resp.status_code == 404:
+                    return None
+                if resp.status_code == 400 and (
+                    "not_found" in resp.text.lower() or "not found" in resp.text.lower()
+                ):
+                    return None
+                resp.raise_for_status()
+                return resp.content
+            except (httpx.TimeoutException, httpx.TransportError):
+                if attempt == 2:
+                    raise
+        return None
 
     def upload_object(
         self,
@@ -176,21 +198,27 @@ class SupabaseStorageClient:
         *,
         content_type: str | None = None,
     ) -> None:
-        """Create or overwrite (`x-upsert: true`) an object in the bucket."""
+        """Create or overwrite (`x-upsert: true`) an object in the bucket with retries."""
         guessed_ct = content_type or mimetypes.guess_type(key)[0] or "application/octet-stream"
         url = f"{self._base}/object/{urllib.parse.quote(self.bucket, safe='')}/{_encode_object_path(key)}"
-        with self._client() as client:
-            resp = client.post(
-                url,
-                headers=self._headers(
-                    {
-                        "Content-Type": guessed_ct,
-                        "x-upsert": "true",
-                    }
-                ),
-                content=data,
-            )
-            resp.raise_for_status()
+        client = self._client()
+        for attempt in range(3):
+            try:
+                resp = client.post(
+                    url,
+                    headers=self._headers(
+                        {
+                            "Content-Type": guessed_ct,
+                            "x-upsert": "true",
+                        }
+                    ),
+                    content=data,
+                )
+                resp.raise_for_status()
+                return
+            except (httpx.TimeoutException, httpx.TransportError):
+                if attempt == 2:
+                    raise
 
     def delete_objects(self, keys: list[str]) -> None:
         """Batch-delete object keys from the bucket (ignores empty list or 404)."""
@@ -198,15 +226,15 @@ class SupabaseStorageClient:
         if not clean_keys:
             return
         url = f"{self._base}/object/{urllib.parse.quote(self.bucket, safe='')}"
-        with self._client() as client:
-            resp = client.request(
-                "DELETE",
-                url,
-                headers=self._headers({"Content-Type": "application/json"}),
-                json={"prefixes": clean_keys},
-            )
-            if resp.status_code not in (200, 204, 404):
-                resp.raise_for_status()
+        client = self._client()
+        resp = client.request(
+            "DELETE",
+            url,
+            headers=self._headers({"Content-Type": "application/json"}),
+            json={"prefixes": clean_keys},
+        )
+        if resp.status_code not in (200, 204, 404):
+            resp.raise_for_status()
 
 
 class SupabaseStorageSync:
@@ -296,6 +324,9 @@ class SupabaseStorageSync:
             except OSError:
                 continue
             rel_posix = path.relative_to(ws_root).as_posix()
+            # Skip transient Typst SVG preview cache (auto-recompiled from final_essay.typ on demand)
+            if "/output/preview/" in f"/{rel_posix}":
+                continue
             files[f"{ws_prefix}{rel_posix}"] = path
         return files
 
@@ -359,11 +390,13 @@ class SupabaseStorageSync:
                     self._remote_md5s[self.db_remote_key] = self._last_db_md5
                     restored_db = True
 
-                # 2. Restore `workspace/**` files
+                # 2. Restore `workspace/**` files in parallel (8 concurrent workers for fast Render boot)
                 ws_prefix = self.workspace_remote_prefix
                 remote_keys = self.client.list_objects_recursive(prefix=ws_prefix.rstrip("/"))
                 self.workspaces_dir.mkdir(parents=True, exist_ok=True)
+                ws_resolved = self.workspaces_dir.resolve()
 
+                to_download: list[tuple[str, Path]] = []
                 for key in remote_keys:
                     if not key.startswith(ws_prefix) or key.endswith("/"):
                         continue
@@ -372,7 +405,7 @@ class SupabaseStorageSync:
                         continue
                     target = (self.workspaces_dir / rel).resolve()
                     try:
-                        target.relative_to(self.workspaces_dir.resolve())
+                        target.relative_to(ws_resolved)
                     except ValueError:
                         continue
 
@@ -380,14 +413,25 @@ class SupabaseStorageSync:
                     if target.is_file() and expected_md5 and _md5_file(target) == expected_md5:
                         self._remote_md5s[key] = expected_md5
                         continue
+                    to_download.append((key, target))
 
+                def _download_one(item: tuple[str, Path]) -> tuple[str, str | None]:
+                    key, target = item
+                    assert self.client is not None
                     blob = self.client.download_object(key)
                     if blob is None:
-                        continue
+                        return key, None
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(blob)
-                    self._remote_md5s[key] = hashlib.md5(blob).hexdigest()
-                    restored_files += 1
+                    return key, hashlib.md5(blob).hexdigest()
+
+                if to_download:
+                    workers = min(8, len(to_download))
+                    with ThreadPoolExecutor(max_workers=workers) as pool:
+                        for key, md5_val in pool.map(_download_one, to_download):
+                            if md5_val is not None:
+                                self._remote_md5s[key] = md5_val
+                                restored_files += 1
 
                 self._synced_files_count = len(self._iter_local_workspace_files())
                 self._last_restore_at = _utc_now_iso()
@@ -438,7 +482,7 @@ class SupabaseStorageSync:
                         self._remote_md5s[self.db_remote_key] = db_md5
                         uploaded_db = True
 
-                # 2. Incremental upload of `workspace/**`
+                # 2. Incremental upload of `workspace/**` (checkpoint manifest every 25 files)
                 local_files = self._iter_local_workspace_files()
                 for key, local_path in local_files.items():
                     if not local_path.is_file():
@@ -450,6 +494,14 @@ class SupabaseStorageSync:
                     self.client.upload_object(key, blob)
                     self._remote_md5s[key] = local_md5
                     uploaded_files += 1
+                    if uploaded_files % 25 == 0:
+                        self.client.upload_object(
+                            self.manifest_remote_key,
+                            json.dumps(
+                                self._remote_md5s, ensure_ascii=False, sort_keys=True
+                            ).encode("utf-8"),
+                            content_type="application/json",
+                        )
 
                 # 3. Prune deleted workspace files from Supabase Storage
                 if prune_deleted:

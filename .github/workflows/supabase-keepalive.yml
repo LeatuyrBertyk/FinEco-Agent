@@ -1,0 +1,122 @@
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    # Runs every Monday, Wednesday, and Friday at 02:17 UTC (09:17 ICT, every 2-3 days).
+    # Off-peak minute (:17) avoids top-of-the-hour GitHub Actions cron congestion.
+    - cron: "17 2 * * 1,3,5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    name: Ping FinEco Supabase & Keep Schedule Active
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Send lightweight keep-alive query to Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEEPALIVE_KEY || secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_TABLE: ${{ vars.SUPABASE_KEEPALIVE_TABLE || 'keep_alive' }}
+          SUPABASE_BUCKET: ${{ vars.SUPABASE_BUCKET || 'fineco-agent' }}
+        run: |
+          set -euo pipefail
+
+          BASE_URL="${SUPABASE_URL%/}"
+          if [[ -z "${BASE_URL}" || -z "${SUPABASE_KEY}" ]]; then
+            echo "::error::Missing required repository secrets: SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_KEEPALIVE_KEY)."
+            exit 1
+          fi
+
+          # Support both new opaque keys (sb_secret_* / sb_publishable_*) and legacy JWT keys.
+          # New sb_* keys must ONLY be passed in the `apikey` header (not Authorization: Bearer).
+          AUTH_HEADERS=(-H "apikey: ${SUPABASE_KEY}")
+          if [[ "${SUPABASE_KEY}" != sb_* ]] && [[ "${SUPABASE_KEY}" == *.*.* ]]; then
+            AUTH_HEADERS+=(-H "Authorization: Bearer ${SUPABASE_KEY}")
+          fi
+
+          # 1) Primary ping: lightweight SELECT on a Postgres table via PostgREST.
+          # Supabase counts real Postgres queries to reset the 7-day inactivity timer.
+          TABLE_URL="${BASE_URL}/rest/v1/${SUPABASE_TABLE}?select=id&limit=1"
+          TABLE_HTTP=$(curl -sS -o /tmp/table_resp.txt -w "%{http_code}" \
+            --connect-timeout 15 --max-time 30 \
+            -X GET "${TABLE_URL}" \
+            "${AUTH_HEADERS[@]}" \
+            -H "Accept: application/json") || TABLE_HTTP="000"
+
+          if [[ "${TABLE_HTTP}" == "200" ]]; then
+            echo "Keep-alive succeeded via PostgREST table '${SUPABASE_TABLE}' (HTTP 200)."
+            exit 0
+          fi
+
+          # 2) Fallback when keep_alive table does not exist yet (404 / PGRST205):
+          # Query Storage object metadata (hits Postgres storage.objects) + PostgREST root.
+          if [[ "${TABLE_HTTP}" == "404" ]]; then
+            echo "::warning::Table '${SUPABASE_TABLE}' not found (HTTP 404). Create a minimal 'keep_alive' table in Supabase SQL Editor for the most reliable Postgres keep-alive."
+
+            STORAGE_HTTP=$(curl -sS -o /tmp/storage_resp.txt -w "%{http_code}" \
+              --connect-timeout 15 --max-time 30 \
+              -X POST "${BASE_URL}/storage/v1/object/list/${SUPABASE_BUCKET}" \
+              "${AUTH_HEADERS[@]}" \
+              -H "Content-Type: application/json" \
+              -d '{"prefix":"","limit":1,"offset":0}') || STORAGE_HTTP="000"
+
+            REST_HTTP=$(curl -sS -o /tmp/rest_resp.txt -w "%{http_code}" \
+              --connect-timeout 15 --max-time 30 \
+              -X GET "${BASE_URL}/rest/v1/" \
+              "${AUTH_HEADERS[@]}" \
+              -H "Accept: application/json") || REST_HTTP="000"
+
+            if [[ "${STORAGE_HTTP}" == "200" || "${REST_HTTP}" == "200" ]]; then
+              echo "Fallback keep-alive succeeded (Storage list HTTP ${STORAGE_HTTP}, REST root HTTP ${REST_HTTP})."
+              exit 0
+            fi
+
+            echo "::error::Fallback keep-alive failed (Storage list HTTP ${STORAGE_HTTP}, REST root HTTP ${REST_HTTP})."
+            head -c 300 /tmp/storage_resp.txt || true
+            echo ""
+            exit 1
+          fi
+
+          echo "::error::Supabase keep-alive failed with HTTP ${TABLE_HTTP}. The project may be paused or credentials may be invalid."
+          head -c 300 /tmp/table_resp.txt || true
+          echo ""
+          exit 1
+
+      - name: Checkout repository (for 60-day schedule auto-renewal)
+        if: always()
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Auto-renew GitHub Actions 60-day inactivity timer
+        if: always()
+        run: |
+          set -euo pipefail
+
+          LAST_COMMIT_TS=$(git log -1 --format=%ct)
+          NOW_TS=$(date +%s)
+          DAYS_SINCE=$(( (NOW_TS - LAST_COMMIT_TS) / 86400 ))
+
+          echo "Days since last commit on default branch: ${DAYS_SINCE}"
+
+          if (( DAYS_SINCE < 45 )); then
+            echo "Repository is active (< 45 days). No keep-alive commit needed."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # [skip ci] avoids re-triggering CI; [skip render] prevents Render from rebuilding Docker.
+          git commit --allow-empty -m "chore(ci): auto-renew 60-day workflow schedule [skip ci] [skip render]"
+          git push origin HEAD:main
+          echo "Pushed empty heartbeat commit to reset GitHub's 60-day inactivity timer."
